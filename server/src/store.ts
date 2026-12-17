@@ -19,6 +19,8 @@ import {
   type ProjectState,
   type ProxyAnswer,
   type Settings,
+  type Span,
+  type SpanKind,
   type Stage,
   type Task,
 } from './types.js';
@@ -69,6 +71,8 @@ const PROFILE_LABELS = {
 } as const;
 
 const FEED_LIMIT = 300;
+const SPAN_LIMIT = 3000;
+const SPAN_EDIT_LIMIT = 400;
 const RETIRED_LIMIT = 200;
 /** A started agent that has not joined after this long is assumed not to be coming. */
 const SPAWN_GRACE_MS = 120_000;
@@ -110,6 +114,9 @@ export class Project extends EventEmitter {
         for (const a of this.state.agents) this.letGo(a);
         this.state.resting = false;
         this.state.retired ??= [];
+        // Whatever was going on when the earlier session ended, ended then.
+        this.state.spans ??= [];
+        for (const span of this.state.spans) span.to ??= this.state.updatedAt;
         // The Worker of the earlier session is gone too: what it had taken is handed out again,
         // and it is told again when the stage is done.
         for (const t of this.state.tasks) {
@@ -170,6 +177,7 @@ export class Project extends EventEmitter {
       overrides: [],
       feed: [],
       feedSeq: 0,
+      spans: [],
       stageDoneTold: null,
       createdAt: now,
       updatedAt: now,
@@ -324,6 +332,7 @@ export class Project extends EventEmitter {
 
   setPlan(plan: Plan): void {
     this.require().plan = plan;
+    this.markEdit(0);
     this.commit({ type: 'plan_saved' });
   }
 
@@ -772,6 +781,7 @@ export class Project extends EventEmitter {
       touched.edits += 1;
       touched.lastEditAt = now;
     }
+    this.markEdit(a.n);
     for (const t of s.tasks) {
       if (t.status === 'working' && t.agent === a.n && (t.file === null || t.file === rel)) t.stepsDone = Math.max(t.stepsDone, 2);
     }
@@ -1056,6 +1066,41 @@ export class Project extends EventEmitter {
     if (gone.length > 0) this.commit({ type: 'agents_reaped', agents: gone.map((a) => a.n) });
   }
 
+  /** An edit landed: a tick inside whatever the agent is doing now. */
+  private markEdit(n: number): void {
+    const span = this.require().spans.find((x) => x.agent === n && x.to === null);
+    if (span && span.edits.length < SPAN_EDIT_LIMIT) span.edits.push(this.iso());
+  }
+
+  /**
+   * Bring the timeline in line with who holds what. Called on every change, so a span is
+   * closed however the work ended: finished, handed back, or its agent gone.
+   */
+  private syncSpans(): void {
+    const s = this.require();
+    const now = this.iso();
+    const want = (n: number): { kind: SpanKind; target: string | null } | null => {
+      if (n > 0 && !s.agents.find((a) => a.n === n)?.live) return null;
+      const task = s.tasks.find((t) => t.status === 'working' && t.agent === n);
+      if (task) return { kind: task.kind, target: task.id };
+      if (n === 0) return s.stage === 'planning' && !s.finished && !s.resting ? { kind: 'plan', target: null } : null;
+      const piece = s.pieces.find((p) => p.agent === n && (p.status === 'building' || p.status === 'polishing'));
+      return piece ? { kind: piece.status === 'building' ? 'write' : 'polish', target: piece.id } : null;
+    };
+    const open = new Map<number, Span>();
+    for (const span of s.spans) if (span.to === null) open.set(span.agent, span);
+    for (const n of new Set([0, ...s.agents.map((a) => a.n), ...open.keys()])) {
+      const next = want(n);
+      const cur = open.get(n);
+      if (cur && next && cur.kind === next.kind && cur.target === next.target) continue;
+      // Work that was handed out and taken back in the same instant never showed: leave no trace of it.
+      if (cur && cur.from === now && cur.edits.length === 0) s.spans.splice(s.spans.indexOf(cur), 1);
+      else if (cur) cur.to = now;
+      if (next) s.spans.push({ agent: n, ...next, from: now, to: null, edits: [] });
+    }
+    if (s.spans.length > SPAN_LIMIT) s.spans.splice(0, s.spans.length - SPAN_LIMIT);
+  }
+
   private newTask(input: Pick<Task, 'kind' | 'text' | 'anchor' | 'file' | 'piece' | 'decision' | 'for'>): Task {
     const s = this.require();
     const task: Task = {
@@ -1094,6 +1139,7 @@ export class Project extends EventEmitter {
   /** Persist, append to the logs, and notify listeners. */
   private commit(event: Record<string, unknown> | null, decision = false): void {
     const s = this.require();
+    this.syncSpans();
     s.updatedAt = this.iso();
     fs.mkdirSync(this.metaDir, { recursive: true });
     const file = path.join(this.metaDir, 'state.json');

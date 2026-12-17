@@ -192,6 +192,25 @@ export interface FeedItem {
   data: Record<string, unknown>;
 }
 
+export type SpanKind = 'plan' | 'write' | 'polish' | TaskKind;
+
+/**
+ * One stretch of the timeline: one agent doing one kind of work on one thing.
+ * Opened when the work is handed out, closed when it is finished or the agent is gone.
+ */
+export interface Span {
+  /** 0 is the Worker. */
+  agent: number;
+  kind: SpanKind;
+  /** The piece or task worked on. Null while the Worker writes the plan. */
+  target: string | null;
+  from: string;
+  /** Null while the work is going on. */
+  to: string | null;
+  /** When each edit inside the span finished. For the Worker: when the plan was saved. */
+  edits: string[];
+}
+
 /** A case where the user's pick differed from the Proxy's. Fed back to the Proxy later. */
 export interface OverrideRecord {
   decisionId: string;
@@ -224,6 +243,8 @@ export interface ProjectState {
   overrides: OverrideRecord[];
   feed: FeedItem[];
   feedSeq: number;
+  /** Who did what, when: the rows of the timeline. Oldest first. */
+  spans: Span[];
   /** The build stage whose completion the Worker has already been told about. */
   stageDoneTold: BuildStage | null;
   createdAt: string;

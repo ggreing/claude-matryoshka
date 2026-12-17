@@ -1,36 +1,66 @@
 // Matryoshka workspace. Shows the state the server sends and posts what the user does.
-// No inline styles or scripts: the page is served with a strict content security policy.
+// No inline styles or scripts in the markup: the page is served with a strict content security
+// policy. Positions on the timeline are therefore set from script after the markup is in place.
 
 const token = new URLSearchParams(location.search).get('t') ?? '';
 const $ = (id) => document.getElementById(id);
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
-/** Replace an element's content only when it changed, so focus and hover survive frequent updates. */
+/** Replace an element's content only when it changed, so focus, hover and scroll survive frequent updates. */
 const lastHtml = new WeakMap();
 function setHtml(el, html) {
-  if (lastHtml.get(el) === html) return;
+  if (lastHtml.get(el) === html) return false;
   lastHtml.set(el, html);
+  // What had the keyboard focus is found again in the new markup, by its id or its data attributes.
+  const active = el.contains(document.activeElement) ? focusKey(document.activeElement) : null;
   el.innerHTML = html;
+  if (active) el.querySelector(active)?.focus({ preventScroll: true });
+  return true;
+}
+function focusKey(node) {
+  if (node.id) return `#${CSS.escape(node.id)}`;
+  const data = Object.entries(node.dataset)
+    .map(([k, v]) => `[data-${k.replace(/[A-Z]/g, (c) => `-${c.toLowerCase()}`)}="${CSS.escape(v)}"]`)
+    .join('');
+  return data ? node.tagName.toLowerCase() + data : null;
 }
 
 const STAGE_NAMES = { planning: '기획', design: '디자인', develop: '개발' };
+const PIECE_STATUS = { waiting: '대기', building: '만드는 중', polishing: '다듬는 중', done: '끝' };
+const SPAN_NAMES = { plan: '기획서', write: '쓰기', polish: '다듬기', memo: '내 메모', redo: '결정 변경', check: '점검 고침' };
 const QUESTIONS = [
-  { key: 'pace', title: '무엇이 더 중요한가요?', options: [['fast', '빨리 완성'], ['balanced', '균형'], ['quality', '완성도']] },
-  { key: 'mood', title: '어떤 분위기를 원하나요?', options: [['warm', '따뜻하고 친근'], ['minimal', '깔끔하고 미니멀'], ['bold', '선명하고 대담']] },
-  { key: 'scope', title: '기능은 어느 쪽이 좋나요?', options: [['minimal', '꼭 필요한 것만'], ['moderate', '적당히'], ['rich', '풍부하게']] },
+  { key: 'pace', title: '무엇이 더 중요한가요?', options: [['fast', '빨리 완성'], ['balanced', '균형'], ['quality', '완성도']], use: '조각을 얼마나 다듬을지, 대리인이 얼마나 확신해야 그냥 진행할지에 씁니다' },
+  { key: 'mood', title: '어떤 분위기를 원하나요?', options: [['warm', '따뜻하고 친근'], ['minimal', '깔끔하고 미니멀'], ['bold', '선명하고 대담']], use: '디자인 단계의 색, 글꼴, 배치를 고를 때 씁니다' },
+  { key: 'scope', title: '기능은 어느 쪽이 좋나요?', options: [['minimal', '꼭 필요한 것만'], ['moderate', '적당히'], ['rich', '풍부하게']], use: '기획 단계에서 기능을 넣을지 뺄지 고를 때 씁니다' },
 ];
 const SPAWN_GRACE_MS = 120000;
-const FLASH_MS = 2500;
+const NOW_AT = 0.9; // where "now" sits on the timeline once the window is full
+const CHECK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
+const COMMAND = '/matryoshka:start';
 
 let state = null;
 /** Server clock minus this browser's clock, so elapsed times do not depend on the user's clock. */
 let skew = 0;
 let connected = false;
 let everConnected = false;
-// Screen names are trimmed by the server, so a name with a leading space can never be a screen.
-const PLAN = ' plan';
-const ui = { tab: null, tabChosen: false, stage: null, stageChosen: false, target: null, startupSeen: false, allDecisions: false };
+/** The server turned the address down: a wrong or missing access token. */
+let refused = false;
+let lostAt = 0;
+const ui = {
+  tab: null,
+  tabChosen: false,
+  sawPieces: false,
+  boardStage: null,
+  boardStageChosen: false,
+  /** Where the next memo goes: null for the whole thing, or { piece } / { label }. */
+  target: null,
+  answers: { pace: 'auto', mood: 'auto', scope: 'auto' },
+  allDecisions: false,
+  window: 300,
+  hot: null,
+  copied: 0,
+};
 
 // ---------------------------------------------------------------- server
 
@@ -39,16 +69,20 @@ async function post(route, body) {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-mx-token': token },
     body: JSON.stringify(body ?? {}),
+  }).catch(() => {
+    throw new Error('서버에 닿지 못했습니다. 다시 연결되면 한 번 더 해 주세요.');
   });
   if (!res.ok) {
     const detail = await res.json().catch(() => ({}));
-    throw new Error(detail.error || `요청이 실패했습니다 (${res.status}).`);
+    throw new Error(`반영하지 못했습니다${detail.error ? `: ${detail.error}` : ` (${res.status})`}`);
   }
   return res.json();
 }
 
 function connect() {
   const source = new EventSource(`/api/events?t=${encodeURIComponent(token)}`);
+  let opened = false;
+  source.onopen = () => (opened = true);
   source.addEventListener('state', (event) => {
     const data = JSON.parse(event.data);
     state = data.state;
@@ -58,14 +92,40 @@ function connect() {
     render();
   });
   source.onerror = () => {
+    if (connected) lostAt = Date.now();
     connected = false;
+    // The browser retries by itself unless the server answered with a refusal; then it gives up for good.
+    if (source.readyState === EventSource.CLOSED) {
+      if (!opened && !everConnected) refused = true;
+      else setTimeout(connect, 3000);
+    }
     render();
   };
 }
 
 const serverNow = () => Date.now() + skew;
+/** The moment the screen shows: frozen at the last word from the server while the connection is down. */
+const shownNow = () => (connected || !lostAt ? serverNow() : lostAt + skew);
 
-// ---------------------------------------------------------------- derived
+// ---------------------------------------------------------------- words and numbers
+
+const nn = (n) => String(n).padStart(2, '0');
+const av = (n) => (n ? `<i class="an a${n}${n > 10 ? ' twin' : ''}">${nn(n)}</i>` : '<b>작업자</b>');
+/** Seconds since the project started, for a timestamp. */
+const at = (iso) => Math.max(0, (Date.parse(iso) - Date.parse(state.createdAt)) / 1000);
+function clock(sec) {
+  const s = Math.max(0, Math.floor(sec));
+  const m = Math.floor(s / 60);
+  const ss = String(s % 60).padStart(2, '0');
+  return m >= 60 ? `${Math.floor(m / 60)}:${String(m % 60).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
+}
+function dur(sec) {
+  const s = Math.max(1, Math.round(sec));
+  if (s < 60) return `${s}초`;
+  const m = Math.floor(s / 60);
+  if (m < 60) return s % 60 ? `${m}분 ${s % 60}초` : `${m}분`;
+  return `${Math.floor(m / 60)}시간 ${m % 60}분`;
+}
 
 function memoNumbers() {
   const map = new Map();
@@ -73,37 +133,61 @@ function memoNumbers() {
   for (const t of state.tasks) if (t.kind === 'memo') map.set(t.id, ++n);
   return map;
 }
+const pieceById = (id) => state.pieces.find((p) => p.id === id);
+const optionLabel = (d, key) => `${key} ${d.options.find((o) => o.key === key)?.label ?? ''}`.trim();
+const isUnsure = (d) => d.status === 'needs_user' || d.flags.includes('unsure');
+const planning = () => state.stage === 'start' || state.stage === 'planning';
+const buildStage = () => (state.stage === 'design' || state.stage === 'develop' ? state.stage : state.stage === 'done' ? 'develop' : null);
 
-/** What one agent is doing now, in the words shown in the list. */
-function agentLine(n) {
-  const a = state.agents.find((x) => x.n === n);
-  const numbers = memoNumbers();
-  const task = state.tasks.find((t) => t.status === 'working' && t.agent === n);
-  const piece = state.pieces.find((p) => p.agent === n && (p.status === 'building' || p.status === 'polishing'));
-  // Only questions about what it holds now: one left behind by an agent that ended does not count.
-  const pending = state.decisions.filter((d) => d.askedBy === n && d.status !== 'decided' && (d.piece ?? null) === (piece?.id ?? null));
-  const asking = pending.length > 0;
-  const askingSt = pending.some((d) => d.status === 'needs_user') ? '내 답을 기다리는 중' : '대리인에게 묻는 중';
-  if (a?.live && task) {
-    const name = task.kind === 'memo' ? `메모 ${numbers.get(task.id)}` : (task.anchor?.label ?? '결정 변경');
-    return { work: name, st: task.kind === 'memo' ? '메모 고치는 중' : '다시 만드는 중', cls: 'user', say: a.say };
-  }
-  if (a?.live && piece) {
-    const st = asking ? askingSt : piece.status === 'polishing' ? '다듬는 중' : '만드는 중';
-    return { work: piece.name, st, cls: '', say: a.say };
-  }
-  if (a?.live) return { work: '', st: asking ? askingSt : '다음 일을 받는 중', cls: '', say: '' };
-  if (a?.spawnedAt && serverNow() - Date.parse(a.spawnedAt) < SPAWN_GRACE_MS) return { work: '', st: '시작하는 중', cls: '', say: '' };
-  return { work: '', st: '쉬는 중', cls: 'idle', say: '' };
+/** Where a memo was left, in words. */
+function whereOf(task) {
+  const piece = task.piece ? pieceById(task.piece) : null;
+  if (piece) return `${piece.screen} › ${piece.name}`;
+  return task.anchor?.label ?? '전체';
+}
+/** What a task is called on the timeline and in the lists. */
+function taskName(task, numbers) {
+  if (task.kind === 'memo') return `메모 ${numbers.get(task.id)}`;
+  if (task.kind === 'redo') return '결정 변경';
+  return '점검 고침';
 }
 
-const dot = (n) => `<i class="dot ag-${n}${n > 10 ? ' ring' : ''}" aria-hidden="true"></i>`;
-const clock = (iso) => new Date(iso).toLocaleTimeString('ko-KR', { hour: '2-digit', minute: '2-digit', hour12: false });
-
-function elapsed() {
-  const sec = Math.max(0, Math.floor((serverNow() - Date.parse(state.createdAt)) / 1000));
-  const m = Math.floor(sec / 60);
-  return m >= 60 ? `${Math.floor(m / 60)}시간 ${m % 60}분` : `${m}분 ${String(sec % 60).padStart(2, '0')}초`;
+/** What one agent is doing now: the piece or task it holds, a line of words, and what was counted. */
+function agentLine(n, numbers) {
+  const a = state.agents.find((x) => x.n === n);
+  const task = state.tasks.find((t) => t.status === 'working' && t.agent === n);
+  const piece = state.pieces.find((p) => p.agent === n && (p.status === 'building' || p.status === 'polishing'));
+  const span = state.spans.findLast((x) => x.agent === n && x.to === null);
+  const count = `수정 ${span ? span.edits.length : 0}`;
+  // Only questions about what it holds now: one left behind by an agent that ended does not count.
+  const pending = state.decisions.filter((d) => d.askedBy === n && d.status !== 'decided' && (d.piece ?? null) === (piece?.id ?? null));
+  const asking = pending.some((d) => d.status === 'needs_user') ? '내 답을 기다리는 중' : pending.length ? '대리인에게 묻는 중' : '';
+  const next = state.tasks.find((t) => t.status === 'waiting' && t.kind === 'memo' && t.file && piece && t.file === piece.file);
+  const tail = next ? ` · 다음은 메모 ${numbers.get(next.id)}` : '';
+  if (a?.live && task) {
+    const target = task.piece ? pieceById(task.piece)?.name : null;
+    const what = task.kind === 'memo' ? `메모 ${numbers.get(task.id)} 고치는 중` : task.kind === 'redo' ? '바뀐 결정대로 다시 만드는 중' : '점검에서 나온 오류를 고치는 중';
+    return { name: target ?? (task.kind === 'memo' ? '전체' : taskName(task, numbers)), st: what, pg: task.kind === 'memo' ? '메모' : count, cls: task.kind === 'check' ? '' : ' is-memo' };
+  }
+  if (a?.live && piece) {
+    const doing = piece.status === 'polishing' ? '다듬기' : '';
+    const st = asking || [doing, a.say || (doing ? '' : '만드는 중')].filter(Boolean).join(' · ');
+    return { name: piece.name, st: st + tail, pg: count, cls: asking ? ' is-ask' : '' };
+  }
+  if (a?.live) return { name: '맡은 것 없음', st: asking || '다음 일을 받는 중', pg: '', cls: ' is-idle' };
+  if (a?.spawnedAt && serverNow() - Date.parse(a.spawnedAt) < SPAWN_GRACE_MS) return { name: '시작하는 중', st: '작업자가 부르는 중', pg: '', cls: ' is-idle' };
+  const last = state.spans.findLast((x) => x.agent === n);
+  if (n > state.settings.agents) return { name: '빠짐', st: '에이전트 수를 줄여서 빠졌습니다', pg: '쉼', cls: ' gone' };
+  if (!last) return { name: '쉬는 중', st: planning() ? '디자인 단계부터 일합니다' : '일이 생기면 작업자가 부릅니다', pg: '쉼', cls: ' is-idle' };
+  return { name: spanName(last, numbers), st: '끝냈습니다', pg: '끝', cls: ' is-idle' };
+}
+function spanName(span, numbers) {
+  if (span.kind === 'plan') return '기획서';
+  if (span.kind === 'write' || span.kind === 'polish') return pieceById(span.target)?.name ?? '조각';
+  const task = state.tasks.find((t) => t.id === span.target);
+  if (!task) return SPAN_NAMES[span.kind];
+  const piece = task.piece ? pieceById(task.piece) : null;
+  return `${taskName(task, numbers)}${piece ? ` · ${piece.name}` : ''}`;
 }
 
 // ---------------------------------------------------------------- render
@@ -112,344 +196,531 @@ function render() {
   const app = $('app');
   if (!state) {
     app.dataset.view = everConnected ? 'none' : 'loading';
-    $('empty-text').textContent = everConnected
-      ? '아직 프로젝트가 없습니다. Claude Code에서 /matryoshka:start "만들고 싶은 것"을 실행하세요.'
-      : token
-        ? '불러오는 중…'
-        : '주소에 접근 정보가 없습니다. Claude Code가 알려 준 주소로 다시 열어 주세요.';
+    $('blank-text').textContent = everConnected
+      ? `아직 프로젝트가 없습니다. Claude Code에서 ${COMMAND} "만들고 싶은 것"을 실행하세요.`
+      : !token || refused
+        ? '이 주소로는 열 수 없습니다. Claude Code가 알려 준 주소로 다시 열어 주세요.'
+        : '불러오는 중…';
     return;
   }
   app.dataset.view = 'work';
+  app.classList.toggle('off', !connected);
+  app.classList.toggle('paused', state.paused);
+  app.classList.toggle('rest', state.resting && !state.finished);
   document.title = `${state.request.slice(0, 30)} · Matryoshka`;
+  const numbers = memoNumbers();
   renderTop();
-  renderRoster();
-  renderFeed();
-  renderCentre();
-  renderMemos();
-  renderDecisions();
-  renderStartup();
+  renderPreview(numbers);
+  renderMine(numbers);
+  renderTimeline(numbers);
+  renderFeed(numbers);
 }
 
 function renderTop() {
   $('request').textContent = state.request;
   $('request').title = state.request;
-  const count = state.settings.agents;
-  $('count').textContent = String(count);
-  $('count-minus').disabled = count <= 1;
-  $('count-plus').disabled = count >= 20;
-
   const order = ['planning', 'design', 'develop'];
-  const at = state.stage === 'done' ? 3 : Math.max(0, order.indexOf(state.stage));
-  setHtml($('steps'), order
-    .map((s, i) => {
-      const cls = i < at ? 'past' : i === at ? 'now' : 'todo';
-      const label = i < at ? `${STAGE_NAMES[s]} 끝남` : STAGE_NAMES[s];
-      return `${i ? '<li class="bar" aria-hidden="true"></li>' : ''}<li class="${cls}"${i === at ? ' aria-current="step"' : ''}>${label}</li>`;
-    })
+  const now = state.stage === 'done' ? 3 : Math.max(0, order.indexOf(state.stage));
+  setHtml($('stages'), order
+    .map((s, i) => `<li class="${i < now ? 'past' : i === now ? 'now' : ''}"${i === now ? ' aria-current="step"' : ''}>${STAGE_NAMES[s]}</li>`)
     .join(''));
-
-  const working = state.agents.some((a) => a.live);
-  const status = $('status');
-  let text;
-  if (!connected) text = '연결 끊김';
-  else if (state.finished) text = '완료';
-  else if (state.paused) text = '잠시 멈춤';
-  else if (state.resting) text = '쉬는 중';
-  else if (state.stage === 'done' && !working && !state.tasks.some((t) => t.status !== 'done')) text = `다 만들었습니다 · ${elapsed()}`;
-  else text = `작업 중 · ${elapsed()}`;
-  status.textContent = text;
-  status.classList.toggle('live', connected && text.startsWith('작업 중'));
-
-  $('pause').textContent = state.paused ? '다시 시작' : '잠시 멈춤';
-  $('pause').disabled = state.finished;
   $('finish').disabled = state.finished;
+  $('finish').textContent = state.finished ? '완료함' : '완료';
 
-  const banner = $('banner');
-  let message = '';
-  if (!connected) message = '연결이 끊겼습니다. Claude Code를 닫았다면 같은 폴더에서 /matryoshka:start 를 다시 실행하세요.';
-  else if (state.finished) message = '완료했습니다. 만든 것은 프로젝트 폴더에 있습니다. 더 고치려면 Claude Code에서 /matryoshka:start 를 다시 실행하세요.';
-  else if (state.resting) message = '오래 아무 일이 없어 쉬고 있습니다. 이어서 하려면 Claude Code 창에 아무 말이나 입력하세요(예: 계속).';
-  else if (state.paused) message = '잠시 멈췄습니다. 에이전트는 하던 조각까지만 끝내고 쉽니다. 메모는 계속 남길 수 있습니다.';
-  banner.hidden = !message;
-  banner.textContent = message;
-}
-
-function renderRoster() {
-  const top = Math.max(state.settings.agents, ...state.agents.filter((a) => a.live).map((a) => a.n), 0);
-  let busy = 0;
-  const rows = [];
-  for (let n = 1; n <= top; n++) {
-    const line = agentLine(n);
-    if (line.cls !== 'idle') busy += 1;
-    rows.push(
-      `<li class="${line.cls}"${line.say ? ` title="${esc(line.say)}"` : ''}>${dot(n)}<b>${n}</b><span class="work">${esc(line.work)}</span><span class="st">${line.st}</span></li>`,
-    );
+  const band = $('band');
+  let html = '';
+  let calm = false;
+  if (!connected) {
+    html = `<b>연결이 끊겼습니다</b><span>다시 연결하는 중입니다. 화면은 끊기기 전 모습입니다.</span><span>Claude Code를 닫았다면 같은 폴더에서 <code>${COMMAND}</code> 를 다시 실행하면 이어서 합니다.</span>`;
+  } else if (state.finished) {
+    calm = true;
+    html = `<b>완료했습니다</b><span>만든 것은 프로젝트 폴더에 있습니다. 더 고치려면 Claude Code에서 <code>${COMMAND}</code> 를 다시 실행하세요.</span>`;
   }
-  $('roster-h').textContent = `에이전트 ${state.settings.agents}명`;
-  $('busy').textContent = busy ? `일하는 중 ${busy}명` : state.stage === 'planning' ? '디자인 단계부터 일합니다' : '모두 쉬는 중';
-  setHtml($('roster'), rows.join(''));
+  band.hidden = !html;
+  band.classList.toggle('calm', calm);
+  setHtml(band, html);
 }
 
-function who(item) {
-  if (item.who === 'user') return '<strong class="me">나</strong>';
-  if (item.who === 'worker') return '<strong>작업자</strong>';
-  return `<strong>${dot(item.agent)}에이전트 ${item.agent}</strong>`;
+// ---- the cell that shows what is being made
+
+function tabsFor() {
+  const list = [];
+  if (!state.profile && !state.finished) list.push('start');
+  list.push('plan', 'pieces');
+  return list;
 }
 
-function decisionNest(d) {
-  const label = (key) => esc(d.options.find((o) => o.key === key)?.label ?? key);
-  let answer;
-  if (d.status === 'open') answer = '<span class="small">대리인이 고르는 중…</span>';
-  else if (!d.proxy) answer = `<span class="tag">${d.askedBy ? `에이전트 ${d.askedBy}` : '작업자'}의 결정</span> ${esc(d.chosen)} ${label(d.chosen)}`;
-  else {
-    const pct = Math.round(d.proxy.confidence * 100);
-    const note =
-      d.status === 'needs_user'
-        ? ' · 확신이 낮아 답을 기다립니다'
-        : d.flags.includes('unsure')
-          ? ' · 확신이 낮지만 일단 진행'
-          : d.flags.includes('disagreement')
-            ? ' · 의견 갈림'
-            : '';
-    answer = `<span class="tag">대리인</span> ${esc(d.proxy.choice)} ${label(d.proxy.choice)} <span class="small num">· 확신 ${pct}%${note}</span><p class="small">${esc(d.proxy.reason)}</p>`;
-    if (d.decidedBy === 'user' && d.chosen !== d.proxy.choice) answer += `<p><span class="tag">나</span> ${esc(d.chosen)} ${label(d.chosen)} <span class="small">· 내가 바꿈</span></p>`;
+function renderPreview(numbers) {
+  const tabs = tabsFor();
+  const hasPieces = state.pieces.length > 0;
+  // The tab stays where the user put it. It moves on its own only twice: off the first
+  // questions once they are answered, and to the board the first time pieces exist.
+  if (hasPieces && !ui.sawPieces) {
+    ui.sawPieces = true;
+    // Not from under someone who is still answering the first questions.
+    if (!ui.tabChosen && ui.tab !== 'start') ui.tab = 'pieces';
   }
-  return `<div><p>${esc(d.question)}</p><div class="nest"><div>${answer}</div></div></div>`;
-}
-
-function feedBody(item) {
-  const d = item.data;
-  const numbers = memoNumbers();
-  const task = d.task ? state.tasks.find((t) => t.id === d.task) : null;
-  const memo = task?.kind === 'memo';
-  const taskName = memo ? `메모 ${numbers.get(task.id)}번` : '';
-  const decision = d.decision ? state.decisions.find((x) => x.id === d.decision) : null;
-  switch (item.kind) {
-    case 'request':
-      return `<p>${esc(d.text)}</p>`;
-    case 'stage':
-      return `<p>${d.stage === 'done' ? '모든 조각을 다 만들었습니다. 메모는 계속 받을 수 있습니다.' : `${STAGE_NAMES[d.stage]} 단계를 시작합니다.`}${d.text ? ` ${esc(d.text)}` : ''}</p>`;
-    case 'split':
-      return `<p>‘${esc(d.screen)}’ 화면을 조각 ${d.pieces.length}개로 나눴습니다.${d.text ? ` ${esc(d.text)}` : ''}</p><p class="small">${d.pieces.map(esc).join(' · ')}</p>`;
-    case 'say':
-      return `<p>${esc(d.text)}</p>`;
-    case 'ask':
-      return `<p class="small">대리인에게 물었습니다</p>${d.decisions
-        .map((id) => state.decisions.find((x) => x.id === id))
-        .filter(Boolean)
-        .map(decisionNest)
-        .join('')}`;
-    case 'memo':
-      return `<p><span class="tag">${taskName}</span> ${esc(task?.text)}</p>${task?.anchor?.label ? `<p class="small">${esc(task.anchor.label)} 조각</p>` : ''}`;
-    case 'task_taken':
-      return `<p>${memo ? `${taskName}을 맡았습니다.` : '바뀐 결정에 맞춰 다시 만듭니다.'}</p>${!memo && task ? `<p class="small">${esc(task.text)}</p>` : ''}`;
-    case 'task_done':
-      return `<p>${memo ? `${taskName}을 반영했습니다.` : '바뀐 결정대로 다시 만들었습니다.'}</p>${task?.summary ? `<p class="small">${esc(task.summary)}</p>` : ''}`;
-    case 'changed':
-      return `<p>결정을 바꿨습니다: ${esc(decision?.question)}</p><p class="small">${esc(d.from)} → ${esc(d.to)}</p>`;
-    case 'confirmed':
-      return `<p>결정을 그대로 두기로 했습니다: ${esc(decision?.question)}</p>`;
-    case 'count':
-      return `<p>에이전트를 ${d.agents}명으로 바꿨습니다.</p>`;
-    case 'pause':
-      return `<p>${d.on ? '잠시 멈췄습니다.' : '다시 시작했습니다.'}</p>`;
-    case 'finished':
-      return '<p>완료를 눌렀습니다.</p>';
-    default:
-      return '';
-  }
-}
-
-let lastFeedKey = '';
-function renderFeed() {
-  // Decisions inside a feed line change after the line is written, so the key covers them too.
-  const key = `${state.feedSeq}:${state.decisions.map((d) => `${d.status}${d.chosen}`).join()}:${state.tasks.map((t) => t.status).join()}`;
-  if (key === lastFeedKey) return;
-  lastFeedKey = key;
-  const wrap = $('feedwrap');
-  const atBottom = wrap.scrollHeight - wrap.scrollTop - wrap.clientHeight < 40;
-  setHtml($('feed'), state.feed
-    .map((item) => `<li><div class="who">${who(item)}<time datetime="${item.at}">${clock(item.at)}</time></div>${feedBody(item)}</li>`)
-    .join(''));
-  if (atBottom) wrap.scrollTop = wrap.scrollHeight;
-}
-
-function screens() {
-  const names = [];
-  for (const p of state.pieces) if (!names.includes(p.screen)) names.push(p.screen);
-  return names;
-}
-
-function renderCentre() {
-  const names = screens();
-  const buildStage = state.stage === 'design' || state.stage === 'develop' ? state.stage : null;
-  // Follow the work until the user picks a tab themselves.
-  if (!ui.tabChosen || (ui.tab !== PLAN && !names.includes(ui.tab))) {
-    const liveScreen = state.pieces.find((p) => p.status === 'building' || p.status === 'polishing')?.screen;
-    ui.tab = names.length === 0 ? PLAN : (liveScreen ?? (names.includes(ui.tab) ? ui.tab : names[names.length - 1]));
-  }
-  const stagesHere = ui.tab === PLAN ? [] : ['design', 'develop'].filter((s) => state.pieces.some((p) => p.screen === ui.tab && p.stage === s));
-  // Follow the stage being built until the user picks one themselves.
-  if (!ui.stageChosen || !stagesHere.includes(ui.stage)) {
-    ui.stageChosen = false;
-    ui.stage = buildStage && stagesHere.includes(buildStage) ? buildStage : (stagesHere.at(-1) ?? null);
+  if (!tabs.includes(ui.tab) || (ui.tab === 'pieces' && !hasPieces)) {
+    ui.tab = ui.tab === null && tabs[0] === 'start' ? 'start' : hasPieces ? 'pieces' : 'plan';
+    ui.tabChosen = false;
   }
 
-  const tab = (id, label, note, live) =>
-    `<button type="button" role="tab" data-tab="${esc(id)}" aria-selected="${ui.tab === id}">${esc(label)}${note ? ` <em class="${live ? 'live' : ''}">${note}</em>` : ''}</button>`;
-  setHtml($('tabs'), tab(PLAN, '기획서', state.stage === 'planning' ? '쓰는 중' : '', state.stage === 'planning') +
-    names
-      .map((name) => {
-        const mine = state.pieces.filter((p) => p.screen === name);
-        const active = mine.some((p) => p.status === 'building' || p.status === 'polishing');
-        const left = mine.filter((p) => p.status === 'waiting').length;
-        return tab(name, name, active ? '만드는 중' : left ? '기다리는 중' : '끝남', active);
-      })
-      .join(''));
-  setHtml($('seg'), stagesHere.length > 1
-      ? stagesHere.map((s) => `<button type="button" data-stage="${s}" aria-pressed="${ui.stage === s}">${STAGE_NAMES[s]}</button>`).join('')
-      : '');
-  setHtml($('stage'), ui.tab === PLAN ? planSheet() : boardSheet(ui.tab, ui.stage));
-}
-
-function planSheet() {
-  const plan = state.plan;
-  if (!plan) return '<div class="sheet"><header><h3>기획서</h3></header><p class="wait">작업자가 기획서를 쓰고 있습니다. 쓰는 대로 여기에 나타납니다.</p></div>';
-  const feat = plan.features
-    .map((f) => `<li class="${f.status === 'excluded' ? 'out' : ''}"><span>${f.status === 'must' ? '넣습니다' : '이번에는 뺍니다'}</span><span>${esc(f.label)}</span></li>`)
-    .join('');
-  const checks = plan.checks.map((c) => `<div><dt>“${esc(c.quote)}”</dt><dd>${esc(c.reflectedAs)}</dd></div>`).join('');
-  return `<div class="sheet"><header><h3>기획서</h3><span class="small">${state.stage === 'planning' ? '작업자가 쓰는 중' : '기획 끝남'}</span></header>
-    <div class="plan">
-      <p class="summary">${esc(plan.summary)}</p>
-      ${plan.screens.length ? `<h4>화면 ${plan.screens.length}개</h4><ol class="flow">${plan.screens.map((s) => `<li>${esc(s)}</li>`).join('')}</ol>` : ''}
-      ${feat ? `<h4>기능</h4><ul class="feat">${feat}</ul>` : ''}
-      ${checks ? `<h4>요청하신 내용이 들어갔는지</h4><dl class="checks">${checks}</dl>` : ''}
-    </div></div>`;
-}
-
-function boardSheet(screen, stage) {
-  const numbers = memoNumbers();
-  const mine = state.pieces.filter((p) => p.screen === screen && p.stage === stage);
-  const done = mine.filter((p) => p.status === 'done').length;
-  const now = serverNow();
-  const rows = mine
-    .map((p) => {
-      const active = p.status === 'building' || p.status === 'polishing';
-      const agent = p.agent ? state.agents.find((a) => a.n === p.agent) : null;
-      const editing = active && agent?.editing && agent.file === p.file;
-      const flash = !editing && p.lastEditAt && now - Date.parse(p.lastEditAt) < FLASH_MS;
-      const cls = [p.agent ? `ag-${p.agent}` : '', editing ? 'editing' : '', flash ? 'flash' : '', ui.target === p.id ? 'picked' : ''].join(' ');
-      const by = p.agent ? `<span class="by">${dot(p.agent)}${p.agent}</span>` : '<span class="by none"><i class="dot" aria-hidden="true"></i>–</span>';
-      const label = { waiting: '기다리는 중', building: '만드는 중', polishing: '다듬는 중', done: '끝남' }[p.status];
-      const pins = state.tasks
-        .filter((t) => t.kind === 'memo' && t.piece === p.id)
-        .map((t) => `<span class="pin mini ${t.status === 'working' ? 'busy' : t.status === 'done' ? 'done' : ''}" title="메모 ${numbers.get(t.id)}">${numbers.get(t.id)}</span>`)
-        .join('');
-      const say = active && agent?.say ? `<p class="say">${esc(agent.say)}</p>` : !active && p.summary ? `<p class="say">${esc(p.summary)}</p>` : '';
-      return `<li class="${cls}">
-        ${by}
-        <div><span class="pname">${esc(p.name)}</span>${pins ? `<span class="pins">${pins}</span>` : ''}<span class="pfile mono">${esc(p.file)}</span></div>
-        <div class="pstate ${p.status}"><strong>${label}</strong><span class="num">${p.edits ? `수정 ${p.edits}번` : ''}</span></div>
-        <button type="button" class="btn small" data-memo="${p.id}" aria-label="${esc(p.name)} 조각에 메모 남기기">메모</button>
-        ${say}
-      </li>`;
+  const label = { start: '시작 질문', plan: '기획서', pieces: '조각' };
+  setHtml($('tabs'), tabs
+    .map((id) => {
+      const off = id === 'pieces' && !hasPieces;
+      const n = id === 'pieces' && hasPieces ? `<span class="tn">${state.pieces.filter((p) => p.stage === boardStage()).length}</span>` : '';
+      return `<button type="button" role="tab" class="tab" data-tab="${id}" aria-controls="body" aria-selected="${ui.tab === id}" tabindex="${ui.tab === id ? 0 : -1}"${off ? ' disabled title="디자인 단계에서 조각을 나누면 열립니다"' : ''}>${label[id]}${n}</button>`;
     })
+    .join(''));
+
+  const stage = boardStage();
+  const mine = state.pieces.filter((p) => p.stage === stage);
+  const done = mine.filter((p) => p.status === 'done' || p.status === 'polishing').length;
+  const working = state.agents.some((a) => a.live);
+  let st;
+  if (state.finished) st = '완료';
+  else if (state.resting) st = '쉬는 중';
+  else if (planning()) st = state.profile ? '기획서 쓰는 중' : '기획서 쓰는 중 · 답하지 않아도 진행합니다';
+  else if (state.stage === 'done') st = working ? '메모를 반영하는 중' : '다 만들었습니다';
+  else st = mine.length && done === mine.length ? '다듬는 중' : `${STAGE_NAMES[state.stage]} 중`;
+  const stagesWithPieces = ['design', 'develop'].filter((s) => state.pieces.some((p) => p.stage === s));
+  const seg = ui.tab === 'pieces' && stagesWithPieces.length > 1
+    ? `<span class="seg" role="group" aria-label="어느 단계의 조각을 볼지">${stagesWithPieces.map((s) => `<button type="button" data-board="${s}" aria-pressed="${stage === s}">${STAGE_NAMES[s]}</button>`).join('')}</span>`
+    : '';
+  const bar = mine.length
+    ? `<span>만든 조각 ${done}/${mine.length}</span><span class="pbar" aria-hidden="true">${mine
+        .map((p) => `<i class="${p.status === 'done' ? 'done' : p.status === 'waiting' ? '' : `on a${p.agent}`}" title="${esc(p.name)} · ${PIECE_STATUS[p.status]}"></i>`)
+        .join('')}</span>`
+    : '';
+  setHtml($('pv-st'), `${seg}<span class="st">${st}</span>${bar}`);
+
+  const body = $('body');
+  const changedTab = body.dataset.tab !== ui.tab;
+  body.dataset.tab = ui.tab;
+  setHtml(body, ui.tab === 'start' ? startSheet() : ui.tab === 'plan' ? planSheet(numbers) : boardSheet(numbers, stage));
+  if (changedTab) body.scrollTop = 0;
+}
+
+/** The stage whose pieces the board shows: the one being built, until the user picks another. */
+function boardStage() {
+  const have = ['design', 'develop'].filter((s) => state.pieces.some((p) => p.stage === s));
+  if (ui.boardStageChosen && have.includes(ui.boardStage)) return ui.boardStage;
+  ui.boardStageChosen = false;
+  const now = buildStage();
+  ui.boardStage = now && have.includes(now) ? now : (have.at(-1) ?? 'design');
+  return ui.boardStage;
+}
+
+function startSheet() {
+  const count = state.settings.agents;
+  return `<div class="doc"><div class="doc-h"><h1>작업은 이미 시작됐습니다</h1><p>세 가지를 알려 주시면 대리인이 그 기준으로 고릅니다. 답하지 않아도 진행합니다.</p></div>
+    ${QUESTIONS.map((q, i) => `<section class="sec"><h3>질문 ${i + 1}</h3><div class="q"><b id="q-${q.key}">${q.title}</b><div class="choice" role="group" aria-labelledby="q-${q.key}">${[...q.options, ['auto', '알아서']]
+      .map(([value, text]) => `<button type="button" data-q="${q.key}" data-v="${value}" aria-pressed="${ui.answers[q.key] === value}">${text}</button>`)
+      .join('')}</div><small>${q.use}</small></div></section>`).join('')}
+    <section class="sec"><h3>에이전트</h3><div class="q"><b id="q-count">동시에 몇 명이 만들까요?</b><span class="count" role="group" aria-labelledby="q-count"><button type="button" data-count="-1" aria-label="에이전트 한 명 줄이기"${count <= 1 ? ' disabled' : ''}>−</button><output>${count}</output><button type="button" data-count="1" aria-label="에이전트 한 명 늘리기"${count >= 20 ? ' disabled' : ''}>+</button></span><small>1명에서 20명까지. 늘리면 빨리 끝나지만 구독 사용량도 그만큼 빨리 줄어듭니다. 아래 칸에서 언제든 바꿀 수 있습니다.</small></div></section>
+    <section class="sec"><h3></h3><div class="go"><button type="button" class="ok" id="go">이대로 진행</button><button type="button" class="tb" id="skip">건너뛰기</button></div></section></div>`;
+}
+
+/** Memos left on one line of the plan, as number marks. */
+function planMarks(label, numbers) {
+  return state.tasks
+    .filter((t) => t.kind === 'memo' && !t.piece && t.anchor?.label === label)
+    .map((t) => `<i class="no${t.status === 'done' ? ' done' : ''}" title="메모 ${numbers.get(t.id)}">${numbers.get(t.id)}</i>${t.status === 'done' ? '' : `<span class="new">메모 ${numbers.get(t.id)} ${t.status === 'working' ? '반영 중' : '기다리는 중'}</span>`}`)
     .join('');
-  return `<div class="sheet"><header><h3>${esc(screen)}</h3><span class="small num">조각 ${mine.length}개 중 ${done}개 끝남 · ${STAGE_NAMES[stage] ?? ''}</span></header><ol class="pieces">${rows}</ol></div>`;
+}
+function planSheet(numbers) {
+  const plan = state.plan;
+  const writing = planning() && !state.finished && !state.resting ? '<p class="writing">작업자가 쓰는 중</p>' : '';
+  if (!plan) return `<div class="doc"><section class="sec"><h3>한 줄 정의</h3><div>${writing || '<p class="writing">기획서가 없습니다</p>'}</div></section></div>`;
+  const row = (group, text, i) => {
+    const label = `기획서 › ${group} › ${text}`.slice(0, 120);
+    const picked = ui.target?.label === label;
+    return `<li class="${picked ? 'picked' : ''}"><span class="ix">${i + 1}</span><span class="tx">${esc(text)}</span>${planMarks(label, numbers)}<button type="button" class="mbtn" data-memo-label="${esc(label)}" aria-label="${esc(text)}에 메모 남기기">메모</button></li>`;
+  };
+  const list = (title, group, items, cls = '') =>
+    items.length ? `<section class="sec"><h3>${title}<small>${items.length}개</small></h3><ol class="rows${cls}">${items.map((x, i) => row(group, x, i)).join('')}</ol></section>` : '';
+  const must = plan.features.filter((f) => f.status === 'must').map((f) => f.label);
+  const out = plan.features.filter((f) => f.status === 'excluded').map((f) => f.label);
+  const checks = plan.checks.map((c) => `<dt>“${esc(c.quote)}”</dt><dd>${esc(c.reflectedAs)}</dd>`).join('');
+  return `<div class="doc">
+    <section class="sec"><h3>한 줄 정의</h3><div>${plan.summary ? `<p class="sum">${esc(plan.summary)}</p>` : writing}</div></section>
+    ${list('화면', '화면', plan.screens)}${list('넣을 것', '넣을 것', must)}${list('이번에는 뺄 것', '이번에는 뺄 것', out, ' out')}
+    ${checks || writing ? `<section class="sec"><h3>요청 대조<small>요청의 말 → 기획</small></h3><div>${checks ? `<dl class="chk">${checks}</dl>` : ''}${checks ? '' : writing}</div></section>` : ''}
+    ${checks && writing ? `<section class="sec"><h3></h3><div>${writing}</div></section>` : ''}</div>`;
 }
 
-function renderMemos() {
-  const numbers = memoNumbers();
-  const memos = state.tasks.filter((t) => t.kind === 'memo');
-  const open = memos.filter((t) => t.status !== 'done').length;
-  $('memo-h').textContent = `내 메모 ${memos.length}개`;
-  $('memo-sum').textContent = memos.length ? (open ? `${open}개 처리 중` : '모두 끝남') : '';
-  setHtml($('queue'), memos.length
-    ? memos
-        .map((t) => {
-          const n = numbers.get(t.id);
-          const whoHas = t.agent === 0 ? '작업자' : `에이전트 ${t.agent}`;
-          let line;
-          let prog = '';
-          if (t.status === 'waiting') {
-            const owner = t.file ? state.pieces.find((p) => p.file === t.file && (p.status === 'building' || p.status === 'polishing'))?.agent : null;
-            const fixer = t.file ? state.tasks.find((x) => x.status === 'working' && x.file === t.file && x.agent > 0)?.agent : null;
-            const unbuilt = t.file ? state.pieces.some((p) => p.file === t.file && p.status === 'waiting' && p.stage === state.stage) : false;
-            line = t.for === 'worker' ? '기다리는 중 · 작업자가 곧 봅니다'
-              : owner ? `기다리는 중 · 그 조각을 만드는 에이전트 ${owner}에게 갑니다`
-              : fixer ? `기다리는 중 · 같은 파일을 고치는 에이전트 ${fixer} 다음 차례입니다`
-              : unbuilt ? '기다리는 중 · 그 조각을 만들 때 함께 반영합니다'
-              : '기다리는 중 · 먼저 끝나는 에이전트가 맡습니다';
-          } else if (t.status === 'working') {
-            const step = ['읽는 중', '고치는 중', '확인하는 중'][t.stepsDone] ?? '확인하는 중';
-            line = `${whoHas} · ${step}`;
-            prog = `<div class="prog" role="img" aria-label="세 단계 중 ${t.stepsDone}단계">${[1, 2, 3].map((i) => `<span class="${i <= t.stepsDone ? 'on' : ''}"></span>`).join('')}</div>`;
-          } else line = `끝남 · ${whoHas}`;
-          return `<li><span class="pin ${t.status === 'working' ? 'busy' : t.status === 'done' ? 'done' : ''}">${n}</span>
-            <div class="body"><p class="t">${esc(t.text)}</p>${t.anchor?.label ? `<p class="small">${esc(t.anchor.label)} 조각</p>` : ''}
-            <p class="small">${line}</p>${prog}${t.status === 'done' && t.summary ? `<p class="small">${esc(t.summary)}</p>` : ''}</div></li>`;
-        })
-        .join('')
-    : '<li class="none">아직 메모가 없습니다.</li>');
-
-  const target = ui.target ? state.pieces.find((p) => p.id === ui.target) : null;
-  if (!target) ui.target = null;
-  $('target').hidden = !target;
-  if (target) setHtml($('target'), `<span><b>${esc(target.name)}</b> 조각에 남깁니다</span><button type="button" id="untarget">지정 취소</button>`);
+function boardSheet(numbers, stage) {
+  const mine = state.pieces.filter((p) => p.stage === stage);
+  const groups = [];
+  for (const p of mine) if (!groups.includes(p.screen)) groups.push(p.screen);
+  const row = (p) => {
+    const active = p.status === 'building' || p.status === 'polishing';
+    const agent = p.agent ? state.agents.find((a) => a.n === p.agent) : null;
+    const editing = active && agent?.editing && agent.file === p.file;
+    const memos = state.tasks.filter((t) => t.kind === 'memo' && t.piece === p.id);
+    const open = memos.find((t) => t.status === 'working') ?? memos.find((t) => t.status === 'waiting');
+    const marks = memos.map((t) => `<i class="no${t.status === 'done' ? ' done' : ''}" title="메모 ${numbers.get(t.id)}">${numbers.get(t.id)}</i>`).join('');
+    let doing = '';
+    if (open?.status === 'working') doing = `${av(open.agent)}메모 ${numbers.get(open.id)} 고치는 중`;
+    else if (open) doing = `메모 ${numbers.get(open.id)} · ${esc(waitReason(open))}`;
+    else if (active) doing = esc([p.status === 'polishing' ? '다듬기' : '', agent?.say].filter(Boolean).join(' · '));
+    else if (p.summary) doing = esc(p.summary);
+    return `<div class="pr s-${p.status}${open ? ' has-memo' : ''}${editing ? ' editing' : ''}${p.agent ? ` a${p.agent}` : ''}${ui.target?.piece === p.id ? ' picked' : ''}" data-piece="${esc(p.id)}"${active && p.agent ? ` data-a="${p.agent}"` : ''}>
+      <span class="nm"><span>${esc(p.name)}</span>${marks}</span><span class="fl" title="${esc(p.file)}"><bdi>${esc(p.file)}</bdi></span><span class="sx">${PIECE_STATUS[p.status]}</span><span class="ac">${p.agent ? av(p.agent) : ''}</span><span class="sy">${doing}</span><span class="ed">${p.edits || ''}</span><button type="button" class="mbtn" data-memo-piece="${esc(p.id)}" aria-label="${esc(p.name)} 조각에 메모 남기기">메모</button></div>`;
+  };
+  return `<div class="pb"><div class="pb-top"><span>조각</span><span class="c-fl">파일</span><span>상태</span><span>에이전트</span><span class="c-sy">지금 하는 일</span><span class="r">수정</span><span></span></div>
+    ${groups
+      .map((g) => {
+        const list = mine.filter((p) => p.screen === g);
+        const count = (s) => list.filter((p) => p.status === s).length;
+        const parts = [`조각 ${list.length}`, ...['done', 'polishing', 'building', 'waiting'].map((s) => (count(s) ? `${PIECE_STATUS[s]} ${count(s)}` : ''))];
+        return `<div class="pg-h"><b>${esc(g)}</b><span>${parts.filter(Boolean).join(' · ')}</span></div>${list.map(row).join('')}`;
+      })
+      .join('')}
+    <p class="pb-foot">${STAGE_NAMES[stage]} 단계의 조각입니다. 한 파일은 한 조각만 고칩니다. 화면에 보이지 않는 조각에도 여기에서 메모를 남길 수 있습니다.</p></div>`;
 }
 
-function decisionBlock(d) {
+// ---- what is waiting on me
+
+/** Why a waiting memo has not been picked up yet, and who will. */
+function waitReason(t) {
+  if (state.finished) return '완료를 눌러 아무도 맡지 않습니다';
+  if (state.resting) return '작업자가 쉬는 중이라 아직 아무도 맡지 않았습니다';
+  if (t.for === 'worker') return '작업자가 곧 봅니다';
+  const owner = t.file ? state.pieces.find((p) => p.file === t.file && (p.status === 'building' || p.status === 'polishing'))?.agent : null;
+  if (owner) return '하던 편집을 끝내면 바로 고칩니다';
+  const fixer = t.file ? state.tasks.find((x) => x.status === 'working' && x.file === t.file && x.agent > 0)?.agent : null;
+  if (fixer) return '같은 파일을 고치는 일이 끝나면 맡습니다';
+  if (t.file && state.pieces.some((p) => p.file === t.file && p.status === 'waiting' && p.stage === state.stage)) return '그 조각을 만들 때 함께 반영합니다';
+  if (state.paused) return '멈춤을 풀면 먼저 끝나는 에이전트가 맡습니다';
+  return '먼저 손이 비는 에이전트가 맡습니다';
+}
+function waitOwner(t) {
+  if (!t.file || state.resting || state.finished) return 0;
+  return (
+    state.pieces.find((p) => p.file === t.file && (p.status === 'building' || p.status === 'polishing'))?.agent ??
+    state.tasks.find((x) => x.status === 'working' && x.file === t.file && x.agent > 0)?.agent ??
+    0
+  );
+}
+
+function decisionCard(d) {
   const redo = state.tasks.find((t) => t.kind === 'redo' && t.decision === d.id && t.status !== 'done');
-  const where = [d.askedBy ? `에이전트 ${d.askedBy}` : '작업자', state.pieces.find((p) => p.id === d.piece)?.name].filter(Boolean).join(' · ');
+  const who = d.askedBy ? `에이전트 ${nn(d.askedBy)}` : '작업자';
+  const pct = d.proxy ? `대리인의 확신 ${Math.round(d.proxy.confidence * 100)}%` : `${who}의 결정`;
+  let cls = ' plain';
+  let head = pct;
+  let why;
+  if (d.status === 'needs_user') {
+    cls = '';
+    head = d.unsure === 'disagreement' ? '내 답을 기다립니다 · 의견이 갈렸습니다' : `내 답을 기다립니다 · ${pct}`;
+    why = `${who}가 물었고, 이 조각은 답을 기다리는 중입니다. 다른 조각은 계속 만듭니다.`;
+  } else if (redo) {
+    cls = ' mine-d';
+    head = '내가 바꾼 결정';
+    why = redo.status === 'working' ? `바꾼 대로 그 부분만 다시 만드는 중입니다 · ${redo.agent ? `에이전트 ${nn(redo.agent)}` : '작업자'}` : '바꾼 대로 다시 만들 차례를 기다리는 중입니다.';
+  } else if (d.flags.includes('unsure') && d.decidedBy !== 'user') {
+    cls = '';
+    const split = d.unsure === 'disagreement';
+    head = split ? '확인 필요 · 의견이 갈렸습니다' : `확인 필요 · ${pct}`;
+    why = `${split ? `${who}는 ${esc(d.recommendation)}를 권했고 대리인은 ${esc(d.proxy.choice)}를 골랐습니다.` : `${who}가 물었습니다.`} 기다리지 않고 ${esc(d.chosen)}로 만들었습니다. 바꾸면 그 부분만 다시 만듭니다.`;
+  } else {
+    why = d.decidedBy === 'user' ? '내가 골랐습니다.' : d.proxy ? esc(d.proxy.reason) : '대리인에게 묻지 않고 정했습니다.';
+  }
   const options = d.options
     .map((o) => {
       const chosen = d.chosen === o.key;
-      const proxy = d.proxy?.choice === o.key;
-      let note = '';
-      if (chosen) note = d.decidedBy === 'user' ? '내가 고름' : d.flags.includes('unsure') ? '일단 진행 중' : '적용됨';
-      else if (proxy) note = d.status === 'needs_user' ? '대리인의 의견' : '대리인이 골랐던 것';
-      return `<button type="button" class="opt" data-decision="${d.id}" data-choice="${esc(o.key)}" aria-pressed="${chosen}"><span>${esc(o.key)} ${esc(o.label)}</span>${note ? `<small>${note}</small>` : ''}</button>`;
+      let note;
+      if (chosen) note = d.decidedBy === 'user' ? '내가 고름' : '지금 이대로';
+      else if (d.status === 'needs_user') note = d.proxy?.choice === o.key ? '대리인의 의견' : '이걸로 정하기';
+      else note = d.proxy?.choice === o.key && d.decidedBy === 'user' ? '대리인이 골랐던 것' : '이걸로 바꾸기';
+      return `<button type="button" class="${chosen ? 'cur-pick' : ''}" data-decision="${esc(d.id)}" data-choice="${esc(o.key)}" aria-pressed="${chosen}"${o.tradeoff ? ` title="${esc(o.tradeoff)}"` : ''}><b>${esc(o.key)} ${esc(o.label)}</b><span>${note}</span></button>`;
     })
     .join('');
-  const proxyLine = d.proxy ? `대리인 확신 ${Math.round(d.proxy.confidence * 100)}% · ${esc(d.proxy.reason)}` : '';
-  const redoLine = redo ? (redo.status === 'working' ? `바뀐 결정에 맞춰 다시 만드는 중 · ${redo.agent ? `에이전트 ${redo.agent}` : '작업자'}` : '바뀐 결정에 맞춰 다시 만들 차례를 기다리는 중') : '';
-  return `<p class="q">${esc(d.question)}</p><p class="small">${esc(where)}</p>${proxyLine ? `<p class="small">${proxyLine}</p>` : ''}
-    <div class="opts">${options}</div>${redoLine ? `<p class="small">${redoLine}</p>` : ''}`;
+  return `<div class="dcard${cls}"><p class="dk">${head}</p><p class="dq">${esc(d.question)}</p><p class="dw">${why}</p><div class="opts">${options}</div></div>`;
 }
 
-function renderDecisions() {
+function renderMine(numbers) {
+  const memos = state.tasks.filter((t) => t.kind === 'memo');
+  const open = memos.filter((t) => t.status !== 'done').length;
+  $('memo-n').textContent = memos.length ? (open ? `처리 중 ${open}` : '모두 반영') : '';
+  const low = $('low');
+  low.setAttribute('aria-pressed', String(state.settings.stopOnLowConfidence));
+  setHtml(low, `확신이 낮으면 멈춤 <b>${state.settings.stopOnLowConfidence ? '켬' : '끔'}</b>`);
+
   const settled = state.decisions.filter((d) => d.status !== 'open');
-  const unsure = settled.filter((d) => d.status === 'needs_user' || d.flags.includes('unsure'));
-  // A decision the user changed stays in view until the part built on it has been redone.
-  const redoing = settled.filter((d) => !unsure.includes(d) && state.tasks.some((t) => t.kind === 'redo' && t.decision === d.id && t.status !== 'done'));
-  const rest = settled.filter((d) => !unsure.includes(d) && !redoing.includes(d));
-  const waiting = unsure.some((d) => d.status === 'needs_user');
-  let head;
-  if (unsure.length) {
-    head = `<h2>대리인이 확신하지 못한 결정 ${unsure.length}건</h2><p class="small">${waiting ? '답을 기다리는 결정이 있습니다. 다른 조각은 계속 만들고 있습니다.' : '일단 대리인의 선택으로 만들고 있습니다. 바꾸면 그 부분만 다시 만듭니다.'}</p>`;
-  } else if (redoing.length) {
-    head = `<h2>바꾼 결정 ${redoing.length}건</h2><p class="small">바꾼 결정에 맞춰 그 부분만 다시 만들고 있습니다.</p>`;
-  } else {
-    head = `<h2>결정</h2><p class="small">${settled.length ? '대리인이 확신하지 못한 결정은 없습니다.' : '아직 정한 것이 없습니다. 정할 것이 생기면 대리인이 대신 고릅니다.'}</p>`;
-  }
-  const others = rest.length
-    ? `<details id="all-decisions"${ui.allDecisions ? ' open' : ''}><summary>다른 결정 ${rest.length}건 보기</summary>${rest.map(decisionBlock).join('')}</details>`
+  const redoing = (d) => state.tasks.some((t) => t.kind === 'redo' && t.decision === d.id && t.status !== 'done');
+  // On top: what waits for me, what the proxy was not sure of and I have not looked at, what I changed and is being redone.
+  const mine = settled
+    .filter((d) => d.status === 'needs_user' || (d.flags.includes('unsure') && d.decidedBy !== 'user') || redoing(d))
+    .sort((a, b) => Number(b.status === 'needs_user') - Number(a.status === 'needs_user'));
+  const rest = settled.filter((d) => !mine.includes(d));
+  const more = rest.length
+    ? `<button type="button" class="dmore" id="dmore" aria-expanded="${ui.allDecisions}"><span>${mine.length ? '그 밖에 ' : ''}정해진 결정 ${rest.length}건</span><span>${ui.allDecisions ? '접기' : '보기 · 바꾸기'}</span></button>${ui.allDecisions ? rest.toReversed().map(decisionCard).join('') : ''}`
     : '';
-  setHtml($('unsure'), `${head}${[...unsure, ...redoing].map(decisionBlock).join('')}${others}
-    <label class="check"><input type="checkbox" id="stop-low"${state.settings.stopOnLowConfidence ? ' checked' : ''}> 확신이 낮으면 멈추고 묻기</label>`);
+  setHtml($('decide'), mine.map(decisionCard).join('') + more);
+
+  const now = shownNow();
+  const order = [...memos].reverse().sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done'));
+  setHtml($('memos'), order.length
+    ? order
+        .map((t) => {
+          const n = numbers.get(t.id);
+          let st;
+          if (t.status === 'done') {
+            st = `<span class="ms">${av(t.agent)}<span>고쳤습니다 · ${dur((Date.parse(t.doneAt) - Date.parse(t.createdAt)) / 1000)}</span></span>${t.summary ? `<p class="msum">${esc(t.summary)}</p>` : ''}`;
+          } else if (t.status === 'working') {
+            st = `<span class="ms">${av(t.agent)}<span>고치는 중 · ${dur((now - Date.parse(t.takenAt)) / 1000)}째</span></span>`;
+          } else {
+            const owner = waitOwner(t);
+            const held = state.resting || state.finished;
+            st = `<span class="ms ${held ? 'held' : 'wait'}">${owner ? av(owner) : ''}<span>${esc(waitReason(t))}</span></span>`;
+          }
+          return `<div class="memo${t.status === 'done' ? ' done' : ''}"><span class="no${t.status === 'done' ? ' done' : ''}">${t.status === 'done' ? CHECK : n}</span><span class="mb"><span class="mt">${esc(t.text)}</span><span class="mw">${esc(whereOf(t))}</span></span>${st}</div>`;
+        })
+        .join('')
+    : '<p class="empty">아직 남긴 메모가 없습니다. 기획서의 항목이나 조각 옆의 “메모”를 누르거나 아래에 적으면, 작업을 멈추지 않고 반영합니다.</p>');
+
+  // The target of the next memo: gone if the thing it pointed at is gone.
+  if (ui.target?.piece && !pieceById(ui.target.piece)) ui.target = null;
+  const target = $('target');
+  const name = ui.target?.piece ? `${pieceById(ui.target.piece).screen} › ${pieceById(ui.target.piece).name}` : ui.target?.label;
+  target.hidden = !name;
+  setHtml(target, name ? `<span><b>${esc(name)}</b>에 남깁니다</span><button type="button" class="tb" id="untarget">전체로</button>` : '');
+  $('whole').placeholder = name ? '여기에 남길 메모' : '전체에 남길 메모';
 }
 
-function renderStartup() {
-  const dialog = $('startup');
-  if (state.profile || ui.startupSeen || state.finished || dialog.open) return;
-  ui.startupSeen = true;
-  setHtml($('questions'), QUESTIONS.map(
-    (q) => `<fieldset class="q"><legend><h3>${q.title}</h3></legend><div class="choices">${[...q.options, ['auto', '잘 모르겠어요(알아서)']]
-      .map(([value, label]) => `<label><input type="radio" name="${q.key}" value="${value}"${value === 'auto' ? ' checked' : ''}><span>${label}</span></label>`)
-      .join('')}</div></fieldset>`,
-  ).join(''));
-  dialog.showModal();
+// ---- who did what, when
+
+function renderTimeline(numbers) {
+  const pause = $('pause');
+  pause.setAttribute('aria-pressed', String(state.paused));
+  pause.disabled = state.finished;
+  $('pause-l').textContent = state.paused ? '이어서 하기' : '잠시 멈춤';
+  const now = shownNow();
+  const nowSec = (now - Date.parse(state.createdAt)) / 1000;
+  $('clock-t').textContent = clock(nowSec);
+  const working = state.agents.some((a) => a.live) || planning();
+  $('clock-l').textContent = !connected ? '끊김' : state.finished ? '완료' : state.resting ? '쉬는 중' : state.paused ? '멈춤' : working ? '작업 중' : '기다리는 중';
+  const count = state.settings.agents;
+  $('count').textContent = String(count);
+  $('dec').disabled = count <= 1;
+  $('inc').disabled = count >= 20;
+
+  const lead = $('lead');
+  const resting = state.resting && !state.finished;
+  lead.classList.toggle('rest', resting);
+  if (resting) {
+    setHtml(lead, `<b>작업자 쉬는 중</b><span>새 메모는 터미널에서 <code>${COMMAND}</code> 를 실행하면 이어서 처리합니다</span><button type="button" class="cp" id="copy">${Date.now() - ui.copied < 2000 ? '복사했습니다' : '명령 복사'}</button>`);
+  } else {
+    const last = state.feed.findLast((f) => f.who === 'worker');
+    setHtml(lead, `<b>작업자</b><span>${last ? esc(feedWords(last, numbers).line) : '기획을 시작합니다'}</span>`);
+  }
+  const stage = buildStage();
+  const waiting = state.pieces.filter((p) => p.stage === stage && p.status === 'waiting');
+  setHtml($('waitlist'), waiting.length ? `<b>대기 ${waiting.length}</b>${waiting.slice(0, 6).map((p) => `<i>${esc(p.name)}</i>`).join('')}` : '');
+  for (const b of $('win').querySelectorAll('button')) b.setAttribute('aria-pressed', String(String(ui.window) === b.dataset.win));
+
+  // The window: its length is fixed, and "now" stays near the right edge once enough time has passed.
+  const body = $('tl-body');
+  const W = body.clientWidth;
+  const span = ui.window === 'all' ? Math.max(60, nowSec / NOW_AT) : ui.window;
+  const t0 = ui.window === 'all' ? 0 : Math.max(0, nowSec - span * NOW_AT);
+  const pps = W / span;
+  const x = (t) => (t - t0) * pps;
+
+  // Rows: the Worker alone while it plans; then one per agent. An agent above the count stays, dimmed, while it still shows.
+  const plans = planning();
+  const shown = (n) => state.spans.some((s) => s.agent === n && (s.to === null || at(s.to) >= t0));
+  const top = Math.max(count, ...state.agents.filter((a) => a.live || (a.n > count && shown(a.n))).map((a) => a.n), 0);
+  const rows = plans ? [0] : Array.from({ length: top }, (_, i) => i + 1);
+  const gone = (n) => n > count && !state.agents.find((a) => a.n === n)?.live;
+
+  setHtml($('roster'), rows
+    .map((n) => {
+      if (n === 0) {
+        const task = state.tasks.find((t) => t.status === 'working' && t.agent === 0);
+        const open = state.spans.findLast((s) => s.agent === 0 && s.to === null);
+        const st = task ? (task.kind === 'memo' ? `메모 ${numbers.get(task.id)} 반영하는 중` : '바뀐 결정대로 고치는 중') : state.plan ? '기획서를 고쳐 쓰는 중' : '기획서를 쓰는 중';
+        const saves = state.spans.filter((s) => s.agent === 0 && s.kind === 'plan').reduce((sum, s) => sum + s.edits.length, 0);
+        return `<button type="button" class="ag lead-row${task ? ' is-memo' : ''}${open ? '' : ' is-idle'}" data-a="0"><i class="sw"></i><span class="nn">00</span><span class="nm">작업자</span><span class="st">${open ? st : state.stage === 'start' ? '시작하는 중' : plans ? '쉬는 중' : '끝냈습니다'}</span><span class="pg">${plans && saves ? `저장 ${saves}` : ''}</span></button>`;
+      }
+      const line = agentLine(n, numbers);
+      return `<button type="button" class="ag a${n}${n > 10 ? ' twin' : ''}${line.cls}" data-a="${n}"><i class="sw"></i><span class="nn">${nn(n)}</span><span class="nm">${esc(line.name)}</span><span class="st" title="${esc(line.st)}">${esc(line.st)}</span><span class="pg">${line.pg}</span></button>`;
+    })
+    .join('') + (plans ? `<p class="tl-note">에이전트 ${count}명은 디자인 단계부터 일합니다.</p>` : ''));
+
+  if (!W) return;
+  const step = span <= 90 ? 10 : span <= 450 ? 30 : span <= 1800 ? 60 : span <= 7200 ? 300 : 1800;
+  // A label on every tick that has room for one: the same ticks keep their labels as the window slides.
+  const every = Math.max(span <= 90 ? 1 : span <= 450 ? 2 : span <= 1800 ? 5 : 1, Math.ceil((nowSec >= 3600 ? 58 : 46) / (step * pps)));
+  const flags = state.tasks.filter((t) => t.kind === 'memo' && at(t.createdAt) >= t0).map((t) => ({ id: numbers.get(t.id), t: at(t.createdAt) }));
+  const groups = [];
+  for (const f of flags) {
+    const g = groups.at(-1);
+    if (g && x(f.t) - x(g.t) < 17) Object.assign(g, { to: f.id, t: f.t });
+    else groups.push({ from: f.id, to: f.id, t: f.t });
+  }
+  let ruler = '';
+  for (let t = Math.ceil(t0 / step) * step, i = Math.round(t / step); t < t0 + span; t += step, i++) {
+    const px = x(t);
+    const hide = i % every !== 0 || px > W - 34 || Math.abs(px + 14 - x(nowSec)) < 38 || groups.some((g) => x(g.t) > px && x(g.t) - 20 < px + 44);
+    ruler += `<span class="tk" data-x="${px.toFixed(1)}">${hide ? '' : clock(t)}</span>`;
+  }
+  for (const g of groups) ruler += `<span class="flag" data-x="${x(g.t).toFixed(1)}" title="메모를 남긴 때">${g.from === g.to ? g.from : `${g.from}–${g.to}`}</span>`;
+  ruler += `<span class="nowtag" data-x="${x(nowSec).toFixed(1)}">${connected ? '지금' : '끊긴 때'}</span>`;
+  if (setHtml($('tl-ruler'), ruler)) place($('tl-ruler'));
+
+  // The rows carry times, not pixels, so the markup stays the same from one second to the next
+  // and only positions move: a bar under the pointer is not replaced while its tooltip is read.
+  // What has slid out of the window is dropped in steps of half a minute.
+  const cut = Math.floor(t0 / 30) * 30;
+  const ticks = pps > 0.6;
+  let grid = '';
+  for (let t = Math.ceil(cut / step) * step; t < cut + span + 30; t += step) grid += `<i class="grid" data-t="${t}"></i>`;
+  const tracks = rows
+    .map((n) => {
+      const clips = state.spans
+        .filter((s) => s.agent === n && (s.to === null || at(s.to) >= cut))
+        .map((s) => {
+          const live = s.to === null;
+          const from = at(s.from);
+          const marks = ticks ? s.edits.map((e) => `<b class="e" data-t="${at(e).toFixed(1)}"></b>`).join('') : '';
+          const parts = [spanName(s, numbers), s.kind === 'write' || s.kind === 'polish' ? SPAN_NAMES[s.kind] : '', live ? '하는 중' : dur(at(s.to) - from), `${s.kind === 'plan' ? '저장' : '수정'} ${s.edits.length}`];
+          return `<i class="clip c-${s.kind}${live ? ' live' : ''}${live && n > 10 ? ' twin' : ''}" data-f="${from.toFixed(1)}" data-e="${live ? '' : at(s.to).toFixed(1)}" title="${esc(parts.filter(Boolean).join(' · '))}">${marks}</i>`;
+        })
+        .join('');
+      const asks = state.decisions
+        .filter((d) => d.askedBy === n && at(d.createdAt) >= cut)
+        .map((d) => `<i class="ask${isUnsure(d) ? ' unsure' : ''}" data-t="${at(d.createdAt).toFixed(1)}" title="대리인에게 물은 때 · ${esc(d.question)}"></i>`)
+        .join('');
+      return `<div class="trk a${n}${gone(n) ? ' gone' : ''}" data-a="${n}">${clips}${asks}</div>`;
+    })
+    .join('');
+  setHtml($('tl-tracks'), grid + tracks);
+  const move = (el) => {
+    const px = x(Number(el.dataset.t));
+    el.hidden = px < 0 || px > W;
+    if (!el.hidden) el.style.transform = `translateX(${px.toFixed(1)}px)`;
+  };
+  for (const row of $('tl-tracks').children) {
+    if (row.classList.contains('grid')) {
+      move(row);
+      continue;
+    }
+    for (const clip of row.children) {
+      if (clip.classList.contains('ask')) {
+        move(clip);
+        continue;
+      }
+      const right = x(clip.dataset.e ? Number(clip.dataset.e) : nowSec);
+      clip.hidden = right < 0;
+      if (clip.hidden) continue;
+      const left = Math.max(0, x(Number(clip.dataset.f)));
+      const width = Math.max(2, right - left - 1.5);
+      clip.style.transform = `translateX(${left.toFixed(1)}px)`;
+      clip.style.width = `${width.toFixed(1)}px`;
+      for (const mark of clip.children) {
+        const px = x(Number(mark.dataset.t)) - left;
+        mark.hidden = px <= 1 || px >= width - 1;
+        if (!mark.hidden) mark.style.transform = `translateX(${px.toFixed(1)}px)`;
+      }
+    }
+  }
+  $('tl-now').style.transform = `translateX(${x(nowSec).toFixed(1)}px)`;
+  markHot();
+}
+
+/** Put what was just drawn where its data says: the markup itself may not carry styles. */
+function place(root) {
+  for (const el of root.querySelectorAll('[data-x]')) el.style.transform = `translateX(${el.dataset.x}px)`;
+}
+function markHot() {
+  for (const el of document.querySelectorAll('#roster [data-a], #tl-tracks [data-a], #body .pr[data-a]')) el.classList.toggle('hot', el.dataset.a === ui.hot);
+}
+
+// ---- what was said
+
+/** One line of the conversation in words: who it is about, the line, and a smaller line under it. */
+function feedWords(item, numbers) {
+  const d = item.data;
+  const task = d.task ? state.tasks.find((t) => t.id === d.task) : null;
+  const decision = d.decision ? state.decisions.find((x) => x.id === d.decision) : null;
+  const name = task ? taskName(task, numbers) : '';
+  const extra = d.text ? ` ${d.text}` : '';
+  switch (item.kind) {
+    case 'request':
+      return { head: '요청', line: d.text };
+    case 'stage':
+      return { line: (d.stage === 'done' ? '모든 조각을 다 만들었습니다. 메모는 계속 받습니다.' : `${STAGE_NAMES[d.stage]} 단계를 시작합니다.`) + extra };
+    case 'split':
+      return { line: `‘${d.screen}’ 화면을 조각 ${d.pieces.length}개로 나눴습니다.${extra}`, sub: d.pieces.join(' · ') };
+    case 'say':
+      return { line: d.text };
+    case 'memo':
+      return { head: task ? `${name} · ${whereOf(task)}` : '메모', line: task?.text ?? '' };
+    case 'task_taken':
+      if (task?.kind === 'memo') return { line: `${name}를 맡았습니다.` };
+      return { line: task?.kind === 'check' ? '점검에서 나온 오류를 고칩니다.' : '바뀐 결정에 맞춰 그 부분을 다시 만듭니다.', sub: task?.text };
+    case 'task_done':
+      return { line: task?.kind === 'memo' ? `${name}를 고쳤습니다.` : task?.kind === 'check' ? '점검에서 나온 오류를 고쳤습니다.' : '바뀐 결정대로 다시 만들었습니다.', sub: task?.summary };
+    case 'changed':
+      return { head: '결정 변경', line: decision?.question ?? '', sub: `${d.from} → ${d.to}` };
+    case 'confirmed':
+      return { head: '결정', line: `그대로 둡니다: ${decision?.question ?? ''}` };
+    case 'count':
+      return { head: '에이전트 수', line: `${d.agents}명으로 바꿨습니다.` };
+    case 'pause':
+      return { head: d.on ? '잠시 멈춤' : '이어서 하기', line: d.on ? '새 일을 나눠 주지 않습니다. 에이전트는 하던 조각까지만 끝냅니다.' : '다시 일을 나눠 줍니다.' };
+    case 'finished':
+      return { head: '완료', line: '완료를 눌렀습니다.' };
+    default:
+      return { line: '' };
+  }
+}
+
+function answerNest(d) {
+  if (d.status === 'open') return '<div class="ans"><p class="wait">대리인에게 묻는 중</p></div>';
+  let html;
+  if (!d.proxy) {
+    html = `<div class="ah"><b class="opt">${esc(optionLabel(d, d.chosen))}</b><span>${d.askedBy ? `에이전트 ${nn(d.askedBy)}` : '작업자'}가 정함</span></div><p>대리인에게 묻지 않고 정했습니다.</p>`;
+  } else {
+    const reason = d.unsure === 'disagreement' ? '물은 쪽이 권한 것과 달라' : '확신이 낮아';
+    const note = d.status === 'needs_user' ? ` ${reason} 이 조각은 내 답을 기다립니다.` : d.flags.includes('unsure') ? ` ${reason} 내 메모 칸 맨 위에 따로 올렸습니다.` : '';
+    html = `<div class="ah"><b class="opt">${esc(optionLabel(d, d.proxy.choice))}</b><span>대리인</span><span class="pct">확신 ${Math.round(d.proxy.confidence * 100)}%</span></div><p>${esc(d.proxy.reason)}${note}</p>`;
+  }
+  if (d.decidedBy === 'user' && d.chosen !== d.proxy?.choice) html += `<p class="mine-pick"><b>나</b> ${esc(optionLabel(d, d.chosen))}로 바꿨습니다.</p>`;
+  return `<div class="ans${isUnsure(d) && d.decidedBy !== 'user' ? ' low' : ''}">${html}</div>`;
+}
+
+let lastFeedKey = '';
+function renderFeed(numbers) {
+  const answered = state.decisions.filter((d) => d.proxy && d.decidedBy !== 'asker').length;
+  $('proxy-st').textContent = answered ? `대리인이 ${answered}건을 대신 답했습니다` : '';
+  // Decisions and tasks inside a line change after the line is written, so the key covers them too.
+  const key = `${state.feedSeq}:${state.decisions.map((d) => `${d.status}${d.chosen}`).join()}:${state.tasks.map((t) => t.status).join()}`;
+  if (key === lastFeedKey) return;
+  lastFeedKey = key;
+  const feed = $('feed');
+  const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 60;
+  const who = (item) => (item.who === 'user' ? '<b>나</b>' : item.who === 'worker' ? '<b>작업자</b>' : av(item.agent));
+  const line = (time, head, body, cls = '') => `<div class="fi${cls}"><time>${time}</time><div class="fb"><div class="fh">${head}</div>${body}</div></div>`;
+  setHtml(feed, state.feed
+    .map((item) => {
+      const time = clock(at(item.at));
+      if (item.kind === 'ask') {
+        return item.data.decisions
+          .map((id) => state.decisions.find((x) => x.id === id))
+          .filter(Boolean)
+          .map((d) => line(time, `${who(item)}<span>대리인에게</span>`, `<p>${esc(d.question)}</p>${answerNest(d)}`))
+          .join('');
+      }
+      const w = feedWords(item, numbers);
+      return line(time, `${who(item)}${w.head ? `<span>${esc(w.head)}</span>` : ''}`, `<p>${esc(w.line)}</p>${w.sub ? `<p class="sub">${esc(w.sub)}</p>` : ''}`, item.who === 'user' ? ' me' : '');
+    })
+    .join(''));
+  if (atBottom) feed.scrollTop = feed.scrollHeight;
 }
 
 // ---------------------------------------------------------------- actions
@@ -460,27 +731,37 @@ function fail(err) {
   box.hidden = false;
 }
 const act = (promise) => promise.then(() => ($('error').hidden = true), fail);
+const setCount = (delta) => act(post('/api/settings', { agents: state.settings.agents + delta }));
 
-$('count-minus').addEventListener('click', () => act(post('/api/settings', { agents: state.settings.agents - 1 })));
-$('count-plus').addEventListener('click', () => act(post('/api/settings', { agents: state.settings.agents + 1 })));
+$('dec').addEventListener('click', () => setCount(-1));
+$('inc').addEventListener('click', () => setCount(1));
 $('pause').addEventListener('click', () => act(post('/api/pause', { on: !state.paused })));
+$('low').addEventListener('click', () => act(post('/api/settings', { stopOnLowConfidence: !state.settings.stopOnLowConfidence })));
 $('finish').addEventListener('click', () => {
   if (confirm('완료할까요? 에이전트는 하던 조각까지만 끝내고 멈춥니다.')) act(post('/api/finish'));
 });
+$('tl-toggle').addEventListener('click', () => {
+  const min = $('app').classList.toggle('tl-min');
+  $('tl-toggle').setAttribute('aria-expanded', String(!min));
+  $('tl-toggle').setAttribute('aria-label', min ? '타임라인 펴기' : '타임라인 접기');
+  render();
+});
 
-$('compose').addEventListener('submit', (event) => {
+$('composer').addEventListener('submit', (event) => {
   event.preventDefault();
-  const input = $('memo');
+  const input = $('whole');
   const text = input.value.trim();
   if (!text) return input.focus();
-  const anchor = ui.target ? { piece: ui.target } : null;
+  const target = ui.target;
   input.value = '';
   ui.target = null;
   render();
   act(
-    post('/api/memos', { text, anchor }).catch((err) => {
-      // Give the words back rather than lose them, unless the user has typed something new.
+    post('/api/memos', { text, anchor: target }).catch((err) => {
+      // Give the words and the place back rather than lose them, unless the user has moved on.
       if (!input.value) input.value = text;
+      ui.target ??= target;
+      render();
       throw err;
     }),
   );
@@ -488,53 +769,93 @@ $('compose').addEventListener('submit', (event) => {
 
 document.addEventListener('click', (event) => {
   const el = event.target.closest('button');
-  if (!el) return;
-  if (el.dataset.tab) {
-    ui.tab = el.dataset.tab;
+  if (!el || !state) return;
+  const d = el.dataset;
+  if (d.tab) {
+    ui.tab = d.tab;
     ui.tabChosen = true;
-    ui.stageChosen = false;
     render();
-  } else if (el.dataset.stage) {
-    ui.stage = el.dataset.stage;
-    ui.stageChosen = true;
+  } else if (d.board) {
+    ui.boardStage = d.board;
+    ui.boardStageChosen = true;
     render();
-  } else if (el.dataset.memo) {
-    ui.target = el.dataset.memo;
+  } else if (d.win) {
+    ui.window = d.win === 'all' ? 'all' : Number(d.win);
     render();
-    $('memo').focus();
+  } else if (d.memoPiece || d.memoLabel) {
+    ui.target = d.memoPiece ? { piece: d.memoPiece } : { label: d.memoLabel };
+    render();
+    $('whole').focus();
   } else if (el.id === 'untarget') {
     ui.target = null;
     render();
-    $('memo').focus();
-  } else if (el.dataset.decision) {
-    act(post(`/api/decisions/${el.dataset.decision}/choose`, { choice: el.dataset.choice }));
+    $('whole').focus();
+  } else if (d.decision) {
+    if (el.getAttribute('aria-pressed') !== 'true' || state.decisions.find((x) => x.id === d.decision)?.decidedBy !== 'user') {
+      act(post(`/api/decisions/${d.decision}/choose`, { choice: d.choice }));
+    }
+  } else if (el.id === 'dmore') {
+    ui.allDecisions = !ui.allDecisions;
+    render();
+  } else if (d.q) {
+    ui.answers[d.q] = d.v;
+    render();
+  } else if (d.count) {
+    setCount(Number(d.count));
+  } else if (el.id === 'go') {
+    act(post('/api/profile', ui.answers));
+  } else if (el.id === 'skip') {
+    act(post('/api/profile', { pace: 'auto', mood: 'auto', scope: 'auto' }));
+  } else if (el.classList.contains('ag')) {
+    showWorkOf(Number(d.a));
+  } else if (el.id === 'copy') {
+    navigator.clipboard?.writeText(COMMAND).then(() => {
+      ui.copied = Date.now();
+      render();
+    }, () => {});
   }
 });
 
-document.addEventListener('change', (event) => {
-  if (event.target.id === 'stop-low') act(post('/api/settings', { stopOnLowConfidence: event.target.checked }));
-});
-document.addEventListener('toggle', (event) => {
-  if (event.target.id === 'all-decisions') ui.allDecisions = event.target.open;
-}, true);
-
-function sendProfile(values) {
-  $('startup').close();
-  act(post('/api/profile', values));
-}
-$('startup-form').addEventListener('submit', (event) => {
+// Tabs follow the arrow keys, as tabs do.
+$('tabs').addEventListener('keydown', (event) => {
+  if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+  const tabs = [...$('tabs').querySelectorAll('button:not(:disabled)')];
+  const next = tabs[(tabs.indexOf(document.activeElement) + (event.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length];
+  if (!next) return;
   event.preventDefault();
-  const data = new FormData(event.target);
-  sendProfile({ pace: data.get('pace'), mood: data.get('mood'), scope: data.get('scope') });
+  next.focus();
+  next.click();
 });
-$('skip').addEventListener('click', () => sendProfile({ pace: 'auto', mood: 'auto', scope: 'auto' }));
-$('startup').addEventListener('cancel', () => sendProfile({ pace: 'auto', mood: 'auto', scope: 'auto' }));
 
-// The clock and the "just edited" outlines change with time, not only with server events.
+/** Pressing an agent's row shows what it holds: its piece on the board, or the plan for the Worker. */
+function showWorkOf(n) {
+  const task = state.tasks.find((t) => t.status === 'working' && t.agent === n);
+  const piece = (task?.piece && pieceById(task.piece)) || state.pieces.find((p) => p.agent === n && (p.status === 'building' || p.status === 'polishing'));
+  if (n > 0 && !piece) return;
+  ui.tab = piece ? 'pieces' : 'plan';
+  ui.tabChosen = true;
+  if (piece) Object.assign(ui, { boardStage: piece.stage, boardStageChosen: true });
+  render();
+  if (piece) document.querySelector(`.pr[data-piece="${CSS.escape(piece.id)}"]`)?.scrollIntoView({ block: 'nearest' });
+}
+
+// A row of the list, its row of the timeline and its piece on the board answer together.
+function setHot(event) {
+  const row = event.type === 'mouseleave' || event.type === 'focusout' ? null : event.target.closest('[data-a]');
+  const hot = row ? row.dataset.a : null;
+  if (hot === ui.hot) return;
+  ui.hot = hot;
+  markHot();
+}
+for (const type of ['mouseover', 'mouseleave', 'focusin', 'focusout']) $('tl-scroll').addEventListener(type, setHot);
+
+addEventListener('resize', () => state && render());
+// The clock, the timeline and "32초째" move with time, not only with server events.
 setInterval(() => {
-  if (!state || !connected) return;
-  renderTop();
-  if (state.pieces.some((p) => p.lastEditAt && serverNow() - Date.parse(p.lastEditAt) < FLASH_MS + 1500)) renderCentre();
+  if (!state) return;
+  const numbers = memoNumbers();
+  renderTimeline(numbers);
+  if (state.tasks.some((t) => t.status === 'working' && t.kind === 'memo')) renderMine(numbers);
 }, 1000);
 
 connect();

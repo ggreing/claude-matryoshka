@@ -663,3 +663,76 @@ describe('agents that end, restarts and shared files', () => {
     expect(p.decisionsById([d!.id])[0]).toMatchObject({ status: 'decided', chosen: 'B', decidedBy: 'asker' });
   });
 });
+
+describe('the timeline', () => {
+  const spans = () => p.snapshot().spans.map((x) => `${x.agent}:${x.kind}:${x.target ?? '-'}:${x.to === null ? 'open' : 'closed'}:${x.edits.length}`);
+
+  it('keeps one open span for the Worker while it plans, and marks each save of the plan', () => {
+    p.init('빵집 사이트');
+    expect(spans()).toEqual(['0:plan:-:open:0']);
+    now += 30_000;
+    p.setPlan({ summary: 's', screens: ['홈'], features: [], checks: [] });
+    const memo = p.addMemo('품절 표시');
+    now += 5_000;
+    p.workerWork(); // takes the memo
+    expect(spans()).toEqual(['0:plan:-:closed:1', `0:memo:${memo.id}:open:0`]);
+    now += 20_000;
+    p.resolveTask(0, memo.id, 'done');
+    expect(spans().at(-1)).toBe('0:plan:-:open:0');
+    p.setStage('design');
+    expect(spans().every((x) => x.endsWith(':0') || x.includes('closed'))).toBe(true);
+    expect(p.snapshot().spans.filter((x) => x.to === null)).toEqual([]);
+  });
+
+  it('opens a span when work is handed out, ticks on each edit, and closes it when the work ends', () => {
+    const [piece] = building(1);
+    start(1);
+    p.nextTask(1);
+    now += 10_000;
+    p.hookPreEdit('id-1', abs(piece!.file));
+    p.hookPostEdit('id-1', abs(piece!.file));
+    now += 10_000;
+    p.hookPostEdit('id-1', abs(piece!.file));
+    expect(spans()).toEqual([`1:write:${piece!.id}:open:2`]);
+    const from = p.snapshot().spans[0]!.from;
+    now += 5_000;
+    p.finishPiece(1, piece!.id, 'ok');
+    const done = p.snapshot().spans[0]!;
+    expect(done.agent).toBe(1);
+    expect(Date.parse(done.to!) - Date.parse(from)).toBe(25_000);
+    // Nothing else to build: the same piece comes back for a polish pass, as a span of its own.
+    expect(p.nextTask(1).kind).toBe('polish');
+    expect(spans()).toEqual([`1:write:${piece!.id}:closed:2`, `1:polish:${piece!.id}:open:0`]);
+  });
+
+  it('shows a memo that arrives in the middle of a piece as its own span, then goes back to the piece', () => {
+    const [piece] = building(1);
+    start(1);
+    p.nextTask(1);
+    const memo = p.addMemo('더 크게', { piece: piece!.id });
+    now += 1_000;
+    p.hookPostEdit('id-1', abs(piece!.file)); // the memo is delivered to the owner here
+    expect(spans()).toEqual([`1:write:${piece!.id}:closed:1`, `1:memo:${memo.id}:open:0`]);
+    now += 1_000;
+    p.resolveTask(1, memo.id, 'bigger');
+    expect(spans().at(-1)).toBe(`1:write:${piece!.id}:open:0`);
+  });
+
+  it('closes the span of an agent that went silent, and everything that was open when the server restarts', () => {
+    building(2, 2);
+    start(1);
+    start(2);
+    p.nextTask(1);
+    p.nextTask(2);
+    now += 61_000;
+    p.report(2, 'still here');
+    p.workerWork(); // agent 1 is reaped
+    expect(p.snapshot().spans.filter((x) => x.to === null).map((x) => x.agent)).toEqual([2]);
+    const before = p.snapshot().updatedAt;
+    now += 3_600_000;
+    p = open();
+    const after = p.snapshot().spans;
+    expect(after.every((x) => x.to !== null)).toBe(true);
+    expect(after.find((x) => x.agent === 2)!.to).toBe(before);
+  });
+});

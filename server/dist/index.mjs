@@ -36709,6 +36709,8 @@ var PROFILE_LABELS = {
   scope: { minimal: "only what is essential", moderate: "a moderate set", rich: "feature-rich", auto: "no preference" }
 };
 var FEED_LIMIT = 300;
+var SPAN_LIMIT = 3e3;
+var SPAN_EDIT_LIMIT = 400;
 var RETIRED_LIMIT = 200;
 var SPAWN_GRACE_MS = 12e4;
 var MAX_CONTINUATIONS = 3;
@@ -36733,6 +36735,8 @@ var Project = class extends EventEmitter {
         for (const a of this.state.agents) this.letGo(a);
         this.state.resting = false;
         this.state.retired ??= [];
+        this.state.spans ??= [];
+        for (const span of this.state.spans) span.to ??= this.state.updatedAt;
         for (const t of this.state.tasks) {
           if (t.status === "working" && t.agent === 0) {
             t.status = "waiting";
@@ -36786,6 +36790,7 @@ var Project = class extends EventEmitter {
       overrides: [],
       feed: [],
       feedSeq: 0,
+      spans: [],
       stageDoneTold: null,
       createdAt: now,
       updatedAt: now
@@ -36921,6 +36926,7 @@ var Project = class extends EventEmitter {
   // ---------------------------------------------------------------- the Worker
   setPlan(plan) {
     this.require().plan = plan;
+    this.markEdit(0);
     this.commit({ type: "plan_saved" });
   }
   setStage(stage, note) {
@@ -37322,6 +37328,7 @@ var Project = class extends EventEmitter {
       touched.edits += 1;
       touched.lastEditAt = now;
     }
+    this.markEdit(a.n);
     for (const t of s.tasks) {
       if (t.status === "working" && t.agent === a.n && (t.file === null || t.file === rel)) t.stepsDone = Math.max(t.stepsDone, 2);
     }
@@ -37567,6 +37574,38 @@ var Project = class extends EventEmitter {
     for (const a of gone) this.letGo(a);
     if (gone.length > 0) this.commit({ type: "agents_reaped", agents: gone.map((a) => a.n) });
   }
+  /** An edit landed: a tick inside whatever the agent is doing now. */
+  markEdit(n) {
+    const span = this.require().spans.find((x) => x.agent === n && x.to === null);
+    if (span && span.edits.length < SPAN_EDIT_LIMIT) span.edits.push(this.iso());
+  }
+  /**
+   * Bring the timeline in line with who holds what. Called on every change, so a span is
+   * closed however the work ended: finished, handed back, or its agent gone.
+   */
+  syncSpans() {
+    const s = this.require();
+    const now = this.iso();
+    const want = (n) => {
+      if (n > 0 && !s.agents.find((a) => a.n === n)?.live) return null;
+      const task = s.tasks.find((t) => t.status === "working" && t.agent === n);
+      if (task) return { kind: task.kind, target: task.id };
+      if (n === 0) return s.stage === "planning" && !s.finished && !s.resting ? { kind: "plan", target: null } : null;
+      const piece = s.pieces.find((p) => p.agent === n && (p.status === "building" || p.status === "polishing"));
+      return piece ? { kind: piece.status === "building" ? "write" : "polish", target: piece.id } : null;
+    };
+    const open2 = /* @__PURE__ */ new Map();
+    for (const span of s.spans) if (span.to === null) open2.set(span.agent, span);
+    for (const n of /* @__PURE__ */ new Set([0, ...s.agents.map((a) => a.n), ...open2.keys()])) {
+      const next = want(n);
+      const cur = open2.get(n);
+      if (cur && next && cur.kind === next.kind && cur.target === next.target) continue;
+      if (cur && cur.from === now && cur.edits.length === 0) s.spans.splice(s.spans.indexOf(cur), 1);
+      else if (cur) cur.to = now;
+      if (next) s.spans.push({ agent: n, ...next, from: now, to: null, edits: [] });
+    }
+    if (s.spans.length > SPAN_LIMIT) s.spans.splice(0, s.spans.length - SPAN_LIMIT);
+  }
   newTask(input2) {
     const s = this.require();
     const task = {
@@ -37601,6 +37640,7 @@ var Project = class extends EventEmitter {
   /** Persist, append to the logs, and notify listeners. */
   commit(event, decision = false) {
     const s = this.require();
+    this.syncSpans();
     s.updatedAt = this.iso();
     fs.mkdirSync(this.metaDir, { recursive: true });
     const file2 = path.join(this.metaDir, "state.json");
