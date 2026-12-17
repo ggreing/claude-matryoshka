@@ -1,0 +1,665 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { Project, type NextWork } from '../src/store.js';
+
+let dir: string;
+let now: number;
+let p: Project;
+
+const open = () => new Project(dir, { now: () => now, staleMs: 60_000 });
+const pieces = (n: number, prefix = 'P') =>
+  Array.from({ length: n }, (_, i) => ({ name: `${prefix}${i + 1}`, file: `src/${prefix}${i + 1}.tsx`, brief: `build ${prefix}${i + 1}` }));
+const abs = (file: string) => path.join(dir, file);
+/** Start agent n the way Claude Code would: the hook binds its id, then it joins. */
+const start = (n: number) => {
+  p.bindAgent(`id-${n}`, n);
+  p.join(n);
+};
+const pieceOf = (w: NextWork) => {
+  if (w.kind !== 'piece' && w.kind !== 'polish') throw new Error(`expected a piece, got ${w.kind}`);
+  return w.piece;
+};
+const decide = (extra: Partial<{ impact: 'low' | 'medium' | 'high'; recommendation: string }> = {}) => ({
+  question: '전화번호 형식을 확인할까요?',
+  options: [
+    { key: 'A', label: '간단히 확인' },
+    { key: 'B', label: '확인 안 함' },
+  ],
+  impact: 'medium' as const,
+  recommendation: 'A',
+  ...extra,
+});
+
+beforeEach(() => {
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mx-store-')));
+  now = Date.parse('2026-12-17T00:00:00Z');
+  p = open();
+});
+afterEach(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+/** A project in the design stage with `count` pieces registered. */
+function building(count: number, agents = 10) {
+  p.init('동네 빵집 예약 사이트');
+  if (agents !== 10) p.setSettings({ agents });
+  p.setStage('design');
+  return p.addPieces('design', '홈', pieces(count), { shared: 'tokens are in src/tokens.css' });
+}
+
+describe('starting', () => {
+  it('needs a request, starts in planning without waiting for the preference answers', () => {
+    expect(() => p.snapshot()).toThrow(/matryoshka:start/);
+    expect(() => p.init('  ')).toThrow(/Describe/);
+    expect(p.init('빵집 사이트')).toEqual({ resumed: false });
+    const s = p.snapshot();
+    expect(s).toMatchObject({ stage: 'planning', profile: null, settings: { agents: 10, stopOnLowConfidence: false } });
+    expect(s.feed[0]).toMatchObject({ who: 'user', kind: 'request' });
+    expect(p.init('other')).toEqual({ resumed: true });
+    expect(p.snapshot().request).toBe('빵집 사이트');
+  });
+
+  it('keeps the number of agents between 1 and 20', () => {
+    p.init('x');
+    expect(() => p.setSettings({ agents: 0 })).toThrow(/between 1 and 20/);
+    expect(() => p.setSettings({ agents: 21 })).toThrow();
+    expect(() => p.setSettings({ agents: 2.5 })).toThrow();
+    p.setSettings({ agents: 20 });
+    expect(p.snapshot().settings.agents).toBe(20);
+  });
+
+  it('sets aside state written by an older version', () => {
+    fs.mkdirSync(path.join(dir, '.matryoshka'));
+    fs.writeFileSync(path.join(dir, '.matryoshka', 'state.json'), JSON.stringify({ version: 1, request: 'old' }));
+    p = open();
+    expect(p.exists).toBe(false);
+    expect(fs.existsSync(path.join(dir, '.matryoshka', 'state.v1.json'))).toBe(true);
+  });
+});
+
+describe('splitting work into pieces', () => {
+  it('gives one file to one piece', () => {
+    building(2);
+    expect(() => p.addPieces('design', '홈', [{ name: 'again', file: './src/P1.tsx', brief: '' }])).toThrow(/One file, one piece/);
+    expect(() => p.addPieces('design', '홈', [{ name: 'out', file: '../x.tsx', brief: '' }])).toThrow(/outside/);
+    expect(() => p.addPieces('design', '홈', [{ name: 'meta', file: '.matryoshka/x', brief: '' }])).toThrow();
+    // The same file can be a piece again in the next stage.
+    expect(p.addPieces('develop', '홈', [{ name: 'P1 동작', file: 'src/P1.tsx', brief: '' }])).toHaveLength(1);
+  });
+
+  it('tells the Worker to start as many agents as there is work, up to the setting', () => {
+    building(12);
+    expect(p.workerWork()).toEqual({ status: 'spawn', agents: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] });
+    // Asked once: the agents are on their way.
+    expect(p.workerWork()).toBeNull();
+    expect(p.workerHasWork()).toBe(false);
+  });
+
+  it('starts fewer agents when there is less work, and asks again for agents that never came', () => {
+    building(3);
+    expect(p.workerWork()).toEqual({ status: 'spawn', agents: [1, 2, 3] });
+    start(1);
+    p.nextTask(1);
+    now += 121_000;
+    p.report(1, '만드는 중');
+    expect(p.workerWork()).toEqual({ status: 'spawn', agents: [2, 3] });
+  });
+
+  it('starts nobody during planning or while paused', () => {
+    p.init('x');
+    expect(p.workerWork()).toBeNull();
+    p.setStage('design');
+    p.addPieces('design', '홈', pieces(2));
+    p.setPaused(true);
+    expect(p.workerWork()).toBeNull();
+    p.setPaused(false);
+    expect(p.workerWork()).toEqual({ status: 'spawn', agents: [1, 2] });
+  });
+});
+
+describe('ten agents at once', () => {
+  it('hands every agent its own piece, and the next piece to whoever finishes first', () => {
+    building(12);
+    p.workerWork();
+    const taken = new Map<number, string>();
+    for (let n = 1; n <= 10; n++) {
+      start(n);
+      const w = p.nextTask(n);
+      expect(w).toMatchObject({ kind: 'piece', brief: 'tokens are in src/tokens.css', again: false });
+      taken.set(n, pieceOf(w).id);
+    }
+    expect(new Set(taken.values()).size).toBe(10);
+    expect(p.snapshot().agents.filter((a) => a.live)).toHaveLength(10);
+
+    p.finishPiece(7, taken.get(7)!, '끝');
+    expect(pieceOf(p.nextTask(7)).name).toBe('P11');
+    p.finishPiece(3, taken.get(3)!, '끝');
+    expect(pieceOf(p.nextTask(3)).name).toBe('P12');
+    const s = p.snapshot();
+    expect(s.pieces.filter((x) => x.status === 'building')).toHaveLength(10);
+    expect(s.pieces.filter((x) => x.status === 'done')).toHaveLength(2);
+  });
+
+  it('gives unfinished work back to an agent that asks for more', () => {
+    building(2);
+    start(1);
+    const first = pieceOf(p.nextTask(1));
+    expect(p.nextTask(1)).toMatchObject({ kind: 'piece', piece: { id: first.id }, again: true });
+    expect(() => p.finishPiece(2, first.id, '')).toThrow(/not yours/);
+  });
+
+  it('polishes finished pieces according to the pace preference, then reports the stage once', () => {
+    building(2, 2);
+    p.setProfile({ pace: 'balanced', mood: 'auto', scope: 'auto' });
+    start(1);
+    start(2);
+    const a = pieceOf(p.nextTask(1));
+    const b = pieceOf(p.nextTask(2));
+    p.finishPiece(1, a.id, '');
+    // No piece is waiting, so the finished one gets its polish pass.
+    const polish = p.nextTask(1);
+    expect(polish).toMatchObject({ kind: 'polish', piece: { id: a.id } });
+    p.finishPiece(1, a.id, '');
+    expect(p.nextTask(1)).toEqual({ kind: 'none', reason: 'no_work' });
+    expect(p.workerHasWork()).toBe(false);
+    p.finishPiece(2, b.id, '');
+    expect(p.nextTask(2)).toMatchObject({ kind: 'polish', piece: { id: b.id } });
+    p.finishPiece(2, b.id, '');
+    expect(p.nextTask(2)).toEqual({ kind: 'none', reason: 'no_work' });
+    expect(p.snapshot().pieces.map((x) => x.polish)).toEqual([1, 1]);
+    expect(p.workerWork()).toEqual({ status: 'stage_done', stage: 'design' });
+    expect(p.workerWork()).toBeNull();
+  });
+
+  it('skips polishing when the user wants it fast', () => {
+    building(1, 1);
+    p.setProfile({ pace: 'fast', mood: 'auto', scope: 'auto' });
+    start(1);
+    p.finishPiece(1, pieceOf(p.nextTask(1)).id, '');
+    expect(p.nextTask(1)).toEqual({ kind: 'none', reason: 'no_work' });
+    expect(p.workerWork()).toEqual({ status: 'stage_done', stage: 'design' });
+  });
+
+  it('follows a change of the number of agents while work is going on', () => {
+    building(6, 2);
+    expect(p.workerWork()).toEqual({ status: 'spawn', agents: [1, 2] });
+    start(1);
+    start(2);
+    const one = pieceOf(p.nextTask(1));
+    const two = pieceOf(p.nextTask(2));
+    p.setSettings({ agents: 4 });
+    expect(p.workerWork()).toEqual({ status: 'spawn', agents: [3, 4] });
+    p.setSettings({ agents: 1 });
+    // Agent 2 finishes what it has, then rests. Agent 1 carries on.
+    p.finishPiece(2, two.id, '');
+    expect(p.nextTask(2)).toEqual({ kind: 'none', reason: 'reduced' });
+    p.finishPiece(1, one.id, '');
+    expect(p.nextTask(1).kind).toBe('piece');
+    expect(p.snapshot().feed.filter((f) => f.kind === 'count').map((f) => f.data.agents)).toEqual([2, 4, 1]);
+  });
+
+  it('hands out no new work while paused', () => {
+    building(3);
+    start(1);
+    const one = pieceOf(p.nextTask(1));
+    p.setPaused(true);
+    p.finishPiece(1, one.id, '');
+    expect(p.nextTask(1)).toEqual({ kind: 'none', reason: 'paused' });
+    expect(p.snapshot().agents[0]!.live).toBe(false);
+  });
+});
+
+describe('memo = task', () => {
+  it('goes to the first agent that finishes, ahead of the remaining pieces', () => {
+    const [first] = building(4, 2);
+    start(1);
+    start(2);
+    const one = pieceOf(p.nextTask(1));
+    pieceOf(p.nextTask(2));
+    p.finishPiece(1, one.id, '');
+    pieceOf(p.nextTask(1)); // agent 1 moves on to P3
+    const memo = p.addMemo('버튼을 더 크게 해 주세요', { piece: first!.id });
+    expect(memo).toMatchObject({ kind: 'memo', status: 'waiting', for: 'agent', file: 'src/P1.tsx', piece: first!.id, anchor: { label: 'P1' } });
+
+    // Agent 2 finishes first, so it takes the memo even though agent 1 built that piece.
+    p.finishPiece(2, 'pc_002', '');
+    const w = p.nextTask(2);
+    expect(w).toMatchObject({ kind: 'task', task: { id: memo.id, status: 'working', agent: 2 }, again: false });
+
+    p.hookPreEdit('id-2', abs('src/P1.tsx'));
+    expect(p.snapshot().tasks[0]!.stepsDone).toBe(1);
+    p.hookPostEdit('id-2', abs('src/P1.tsx'));
+    expect(p.snapshot().tasks[0]!.stepsDone).toBe(2);
+    p.resolveTask(2, memo.id, '버튼을 44px로 키움');
+    expect(p.snapshot().tasks[0]).toMatchObject({ status: 'done', stepsDone: 3, summary: '버튼을 44px로 키움' });
+    expect(p.snapshot().feed.map((f) => f.kind).slice(-3)).toEqual(['memo', 'task_taken', 'task_done']);
+    expect(p.nextTask(2).kind).toBe('piece');
+  });
+
+  it('goes to the agent still editing that file, through its next report', () => {
+    building(3, 3);
+    for (const n of [1, 2, 3]) start(n);
+    const one = pieceOf(p.nextTask(1));
+    const two = pieceOf(p.nextTask(2));
+    const memo = p.addMemo('제목을 굵게', { piece: one.id });
+
+    // Agent 2 is free first but must not touch agent 1's file.
+    p.finishPiece(2, two.id, '');
+    expect(p.nextTask(2)).toMatchObject({ kind: 'piece', piece: { name: 'P3' } });
+    expect(p.snapshot().tasks[0]!.status).toBe('waiting');
+
+    expect(p.report(1, '머리글을 만드는 중')).toMatchObject([{ id: memo.id, status: 'working', agent: 1 }]);
+    expect(p.report(1, '계속')).toEqual([]);
+    expect(() => p.finishPiece(1, one.id, '')).toThrow(/Handle task_001 first/);
+    p.resolveTask(1, memo.id, '굵게 함');
+    p.finishPiece(1, one.id, '');
+  });
+
+  it('slips into the context of the agent editing that file, after its next edit', () => {
+    building(1, 1);
+    start(1);
+    const one = pieceOf(p.nextTask(1));
+    expect(p.hookPostEdit('id-1', abs(one.file))).toEqual({});
+    p.addMemo('색을 더 진하게', { piece: one.id });
+    const { context } = p.hookPostEdit('id-1', abs(one.file));
+    expect(context).toMatch(/task_001: 색을 더 진하게/);
+    expect(p.hookPostEdit('id-1', abs(one.file))).toEqual({});
+    expect(p.snapshot().pieces[0]).toMatchObject({ edits: 3 });
+    expect(p.snapshot().agents[0]).toMatchObject({ edits: 3, file: 'src/P1.tsx', editing: false });
+  });
+
+  it('without a place can be taken by anyone, and wakes an agent when all are resting', () => {
+    building(1, 3);
+    start(1);
+    p.finishPiece(1, pieceOf(p.nextTask(1)).id, '');
+    p.setProfile({ pace: 'fast', mood: 'auto', scope: 'auto' });
+    expect(p.nextTask(1)).toEqual({ kind: 'none', reason: 'no_work' });
+    p.workerWork(); // stage_done
+    p.setStage('done');
+    expect(p.workerHasWork()).toBe(false);
+
+    p.addMemo('전체적으로 글자를 키워 주세요');
+    expect(p.workerWork()).toEqual({ status: 'spawn', agents: [1] });
+    start(1);
+    expect(p.nextTask(1)).toMatchObject({ kind: 'task', task: { file: null } });
+  });
+
+  it('during planning goes to the Worker', () => {
+    p.init('x');
+    const memo = p.addMemo('결제는 빼 주세요');
+    expect(memo.for).toBe('worker');
+    expect(p.workerWork()).toMatchObject({ status: 'tasks', tasks: [{ id: memo.id, status: 'working', agent: 0 }] });
+    expect(p.workerWork()).toBeNull();
+    p.resolveTask(0, memo.id, '결제를 뺌');
+    expect(p.snapshot().tasks[0]!.status).toBe('done');
+  });
+
+  it('rejects empty and oversized memos and unknown places', () => {
+    building(1);
+    expect(() => p.addMemo('  ')).toThrow(/empty/);
+    expect(() => p.addMemo('x'.repeat(2001))).toThrow(/too long/);
+    expect(() => p.addMemo('x', { piece: 'pc_999' })).toThrow(/Unknown piece/);
+    expect(p.addMemo('x', { source: 'src/P1.tsx:42:8' })).toMatchObject({ file: 'src/P1.tsx', piece: 'pc_001' });
+  });
+});
+
+describe('keeping agents out of each other’s files', () => {
+  it('refuses an edit to a file another agent is editing', () => {
+    building(2, 2);
+    start(1);
+    start(2);
+    const one = pieceOf(p.nextTask(1));
+    const two = pieceOf(p.nextTask(2));
+    expect(p.hookPreEdit('id-1', abs(one.file))).toEqual({});
+    expect(p.snapshot().agents[0]).toMatchObject({ file: one.file, editing: true });
+    expect(p.hookPreEdit('id-1', abs(two.file)).deny).toMatch(/Agent 2 is editing src\/P2.tsx/);
+    // Shared files and new helper files belong to nobody.
+    expect(p.hookPreEdit('id-1', abs('src/helpers.ts'))).toEqual({});
+    // The Worker and subagents that never joined are let through.
+    expect(p.hookPreEdit(null, abs(two.file))).toEqual({});
+    expect(p.hookPreEdit('stranger', abs(two.file))).toEqual({});
+    expect(p.hookPreEdit('id-1', '/etc/hosts')).toEqual({});
+  });
+
+  it('lets an agent edit a finished piece only while it holds a task on it', () => {
+    building(2, 2);
+    start(1);
+    start(2);
+    const one = pieceOf(p.nextTask(1));
+    p.finishPiece(1, one.id, '');
+    p.addMemo('고쳐 주세요', { piece: one.id });
+    expect(p.nextTask(1)).toMatchObject({ kind: 'task' });
+    expect(p.hookPreEdit('id-2', abs(one.file)).deny).toMatch(/Agent 1/);
+    expect(p.hookPreEdit('id-1', abs(one.file))).toEqual({});
+  });
+});
+
+describe('agents ending', () => {
+  it('are kept going while they hold a piece or more work waits, up to a limit', () => {
+    building(2, 1);
+    start(1);
+    const one = pieceOf(p.nextTask(1));
+    expect(p.hookSubagentStop('id-1').block).toMatch(/not finished piece pc_001/);
+    p.finishPiece(1, one.id, '');
+    expect(p.hookSubagentStop('id-1').block).toMatch(/More work is waiting/);
+    expect(p.hookSubagentStop('id-1').block).toBeDefined();
+    // Three times in a row without asking for work: let it go.
+    expect(p.hookSubagentStop('id-1')).toEqual({});
+    expect(p.snapshot().agents[0]!.live).toBe(false);
+    expect(p.hookSubagentStop('unknown')).toEqual({});
+    expect(p.hookSubagentStop(null)).toEqual({});
+  });
+
+  it('hand their unfinished work back', () => {
+    building(1, 1);
+    p.setProfile({ pace: 'fast', mood: 'auto', scope: 'auto' });
+    start(1);
+    const one = pieceOf(p.nextTask(1));
+    for (let i = 0; i < 4; i++) p.hookSubagentStop('id-1');
+    expect(p.snapshot().pieces[0]).toMatchObject({ status: 'waiting', agent: null });
+    expect(p.workerWork()).toEqual({ status: 'spawn', agents: [1] });
+    start(1);
+    expect(p.nextTask(1)).toMatchObject({ kind: 'piece', piece: { id: one.id }, again: false });
+  });
+
+  it('are let go after a long silence', () => {
+    building(1, 1);
+    start(1);
+    p.nextTask(1);
+    now += 61_000;
+    p.workerWork();
+    const s = p.snapshot();
+    expect(s.agents[0]!.live).toBe(false);
+    expect(s.pieces[0]!.status).toBe('waiting');
+  });
+
+  it('are not running after the session is reopened', () => {
+    building(2, 2);
+    start(1);
+    p.nextTask(1);
+    p = open();
+    const s = p.snapshot();
+    expect(s.agents.every((a) => !a.live)).toBe(true);
+    expect(s.pieces.every((x) => x.status === 'waiting')).toBe(true);
+    expect(p.init('ignored')).toEqual({ resumed: true });
+    expect(p.workerWork()).toEqual({ status: 'spawn', agents: [1, 2] });
+  });
+});
+
+describe('decisions that do not stop the work', () => {
+  const ask = (n = 1, piece: string | null = 'pc_001') => p.openDecisions({ agent: n, piece }, [decide()])[0]!;
+
+  it('applies an unsure answer and shows it, without waiting', () => {
+    building(1, 1);
+    start(1);
+    p.nextTask(1);
+    const d = ask();
+    expect(d).toMatchObject({ stage: 'design', piece: 'pc_001', askedBy: 1, status: 'open' });
+    expect(JSON.stringify(p.proxyContext([d.id]))).not.toContain('recommendation');
+    expect(p.submitChoices([{ id: d.id, choice: 'A', confidence: 0.62, reason: '간단하게와 조금 어긋남' }])).toEqual({ recorded: [d.id], errors: [] });
+    expect(p.decisionsById([d.id])[0]).toMatchObject({ status: 'decided', chosen: 'A', decidedBy: 'proxy', flags: ['unsure'], unsure: 'low_confidence' });
+    expect(p.snapshot().tasks).toHaveLength(0);
+  });
+
+  it('turns a changed decision into a redo task for that piece only', () => {
+    building(2, 2);
+    start(1);
+    start(2);
+    const one = pieceOf(p.nextTask(1));
+    const d = ask(1, one.id);
+    p.submitChoices([{ id: d.id, choice: 'A', confidence: 0.62, reason: 'r' }]);
+    p.finishPiece(1, one.id, '');
+
+    p.userChoose(d.id, 'B');
+    const s = p.snapshot();
+    expect(s.decisions[0]).toMatchObject({ chosen: 'B', decidedBy: 'user', flags: ['user_changed'] });
+    expect(s.tasks[0]).toMatchObject({ kind: 'redo', status: 'waiting', piece: one.id, file: one.file, decision: d.id, for: 'agent' });
+    expect(s.tasks[0]!.text).toBe('전화번호 형식을 확인할까요? → 확인 안 함');
+    expect(s.overrides).toMatchObject([{ proxyChoiceLabel: '간단히 확인', userChoiceLabel: '확인 안 함' }]);
+    expect(s.feed.at(-1)).toMatchObject({ kind: 'changed', data: { from: '간단히 확인', to: '확인 안 함' } });
+    expect(p.proxyContext([d.id]).times_the_user_overruled_you).toHaveLength(1);
+
+    // Changing again before anyone took it updates the same task.
+    p.userChoose(d.id, 'A');
+    expect(p.snapshot().tasks).toHaveLength(1);
+    expect(p.snapshot().tasks[0]!.text).toMatch(/간단히 확인$/);
+    expect(p.nextTask(1)).toMatchObject({ kind: 'task', task: { kind: 'redo' }, decision: { chosen: 'A' } });
+  });
+
+  it('lets the user confirm an unsure choice by picking it', () => {
+    building(1, 1);
+    const d = ask(1, null);
+    p.submitChoices([{ id: d.id, choice: 'A', confidence: 0.5, reason: 'r' }]);
+    p.userChoose(d.id, 'A');
+    expect(p.snapshot().decisions[0]).toMatchObject({ chosen: 'A', decidedBy: 'user', flags: [] });
+    expect(p.snapshot().tasks).toHaveLength(0);
+    expect(p.snapshot().feed.at(-1)!.kind).toBe('confirmed');
+  });
+
+  it('sends a changed planning decision to the Worker', () => {
+    p.init('x');
+    const d = p.openDecisions({ agent: 0 }, [decide()])[0]!;
+    expect(d).toMatchObject({ stage: 'planning', piece: null, askedBy: 0 });
+    p.submitChoices([{ id: d.id, choice: 'A', confidence: 0.9, reason: 'r' }]);
+    p.userChoose(d.id, 'B');
+    expect(p.workerWork()).toMatchObject({ status: 'tasks', tasks: [{ kind: 'redo', for: 'worker', decision: d.id }] });
+  });
+
+  it('waits for the user only when they turned that on', () => {
+    building(1, 1);
+    p.setSettings({ stopOnLowConfidence: true });
+    start(1);
+    p.nextTask(1);
+    const d = ask();
+    expect(() => p.userChoose(d.id, 'A')).toThrow(/still deciding/);
+    p.submitChoices([{ id: d.id, choice: 'A', confidence: 0.5, reason: 'r' }]);
+    expect(p.decisionsById([d.id])[0]).toMatchObject({ status: 'needs_user', chosen: null });
+    p.userChoose(d.id, 'B');
+    expect(p.decisionsById([d.id])[0]).toMatchObject({ status: 'decided', chosen: 'B', decidedBy: 'user', flags: [] });
+    // The agent was waiting for this answer, so nothing has to be redone.
+    expect(p.snapshot().tasks).toHaveLength(0);
+  });
+
+  it('asks the proxy about four decisions per call at most', () => {
+    building(1, 1);
+    const created = p.openDecisions({ agent: 1, piece: 'pc_001' }, Array.from({ length: 5 }, () => decide({ recommendation: 'B' })));
+    expect(created.map((d) => d.status)).toEqual(['open', 'open', 'open', 'open', 'decided']);
+    expect(created[4]).toMatchObject({ chosen: 'B', decidedBy: 'asker', flags: ['over_cap'] });
+  });
+
+  it('rejects malformed decisions and answers', () => {
+    building(1, 1);
+    expect(() => p.openDecisions({ agent: 1 }, [])).toThrow(/at least one/);
+    expect(() => p.openDecisions({ agent: 1 }, [decide({ recommendation: 'Z' })])).toThrow(/recommendation/);
+    expect(() => p.openDecisions({ agent: 1, piece: 'pc_404' }, [decide()])).toThrow(/Unknown piece/);
+    const d = ask();
+    const result = p.submitChoices([
+      { id: 'dp_999', choice: 'A', confidence: 0.9, reason: 'r' },
+      { id: d.id, choice: 'Z', confidence: 0.9, reason: 'r' },
+      { id: d.id, choice: 'A', confidence: 1.5, reason: 'r' },
+    ]);
+    expect(result.recorded).toEqual([]);
+    expect(result.errors).toHaveLength(3);
+    expect(() => p.userChoose(d.id, 'Z')).toThrow(/Unknown option/);
+  });
+});
+
+describe('the Worker waiting', () => {
+  it('is asked to keep waiting while the project is running, once per stop', () => {
+    expect(p.hookStop(false)).toEqual({});
+    building(1, 1);
+    expect(p.hookStop(false).block).toMatch(/wait_for_work/);
+    expect(p.hookStop(true)).toEqual({});
+    p.rest();
+    expect(p.hookStop(false)).toEqual({});
+    p.workerWork();
+    expect(p.snapshot().resting).toBe(false);
+    p.finish();
+    expect(p.hookStop(false)).toEqual({});
+    expect(p.workerWork()).toEqual({ status: 'finished' });
+  });
+
+  it('is free to stop once everything is built and nothing waits', () => {
+    building(1, 1);
+    p.setProfile({ pace: 'fast', mood: 'auto', scope: 'auto' });
+    start(1);
+    p.finishPiece(1, pieceOf(p.nextTask(1)).id, '');
+    p.nextTask(1);
+    p.workerWork();
+    p.setStage('done');
+    expect(p.busy()).toBe(false);
+    expect(p.hookStop(false)).toEqual({});
+  });
+
+  it('wakes a waiter when work arrives', async () => {
+    p.init('x');
+    const waiting = p.waitFor(() => p.workerHasWork(), 5_000);
+    p.addMemo('결제는 빼 주세요');
+    expect(await waiting).toBe(true);
+    expect(await p.waitFor(() => false, 20)).toBe(false);
+    const aborted = new AbortController();
+    const cancelled = p.waitFor(() => false, 5_000, aborted.signal);
+    aborted.abort();
+    expect(await cancelled).toBe(false);
+  });
+});
+
+describe('records', () => {
+  it('writes state, the activity log and the decision log into .matryoshka/', () => {
+    building(1, 1);
+    const d = p.openDecisions({ agent: 1, piece: 'pc_001' }, [decide()])[0]!;
+    p.submitChoices([{ id: d.id, choice: 'A', confidence: 0.9, reason: 'r' }]);
+    const meta = path.join(dir, '.matryoshka');
+    expect(JSON.parse(fs.readFileSync(path.join(meta, 'state.json'), 'utf8')).version).toBe(2);
+    const lines = (name: string) =>
+      fs
+        .readFileSync(path.join(meta, name), 'utf8')
+        .trim()
+        .split('\n')
+        .map((l) => JSON.parse(l).type);
+    expect(lines('activity.jsonl')).toEqual(expect.arrayContaining(['project_started', 'pieces_added', 'decisions_opened', 'proxy_answered']));
+    expect(lines('decisions.jsonl')).toEqual(['decisions_opened', 'proxy_answered']);
+  });
+});
+
+describe('agents that end, restarts and shared files', () => {
+  it('does not call back an agent it already let go, and refuses edits from the one it replaced', () => {
+    building(1, 2);
+    start(1);
+    start(2);
+    const piece = pieceOf(p.nextTask(2));
+    expect(p.nextTask(1)).toMatchObject({ kind: 'none' });
+    p.finishPiece(2, piece.id, 'done');
+    // The finished piece can be polished, so there is work again, but agent 1 was told to end.
+    expect(p.hookSubagentStop('id-1')).toEqual({});
+    // Until it asks for work again, it holds nothing and may not edit.
+    expect(p.hookPreEdit('id-1', abs('src/P1.tsx')).deny).toMatch(/next_task/);
+    // A new subagent takes number 1: the old one is retired for good.
+    p.bindAgent('id-1b', 1);
+    p.join(1);
+    expect(pieceOf(p.nextTask(1)).id).toBe(piece.id);
+    expect(p.hookPreEdit('id-1', abs('src/P1.tsx')).deny).toMatch(/taken over/);
+    expect(p.hookSubagentStop('id-1')).toEqual({});
+    expect(p.hookPreEdit('id-1b', abs('src/P1.tsx'))).toEqual({});
+  });
+
+  it('keeps an agent that is waiting for the user alive', () => {
+    building(1);
+    p.setSettings({ stopOnLowConfidence: true });
+    start(1);
+    const piece = pieceOf(p.nextTask(1));
+    const [d] = p.openDecisions({ agent: 1, piece: piece.id }, [decide()]);
+    p.submitChoices([{ id: d!.id, choice: 'A', confidence: 0.2, reason: 'not sure' }]);
+    expect(p.decisionsById([d!.id])[0]!.status).toBe('needs_user');
+    for (let i = 0; i < 5; i++) {
+      now += 50_000;
+      p.stillAsking([d!.id]);
+      p.workerWork();
+    }
+    expect(p.snapshot().pieces[0]).toMatchObject({ status: 'building', agent: 1 });
+  });
+
+  it('gives a memo on a piece nobody has started to whoever builds that piece', () => {
+    const [p1, p2] = building(2);
+    start(1);
+    start(2);
+    expect(pieceOf(p.nextTask(1)).id).toBe(p1!.id);
+    const memo = p.addMemo('더 크게', { piece: p2!.id });
+    // Agent 2 gets the piece, not the memo on its own: otherwise two agents would share the file.
+    expect(pieceOf(p.nextTask(2)).id).toBe(p2!.id);
+    expect(p.report(2, 'starting').map((t) => t.id)).toEqual([memo.id]);
+    expect(() => p.finishPiece(2, p2!.id, 'done')).toThrow(/first/);
+    p.resolveTask(2, memo.id, 'bigger');
+    p.finishPiece(2, p2!.id, 'done');
+  });
+
+  it('does not hand out a piece while another agent is fixing a task in its file', () => {
+    const [p1] = building(1, 3);
+    start(1);
+    p.finishPiece(1, pieceOf(p.nextTask(1)).id, 'done');
+    const memo = p.addMemo('색을 바꿔 주세요', { piece: p1!.id });
+    const w = p.nextTask(1);
+    expect(w).toMatchObject({ kind: 'task', task: { id: memo.id } });
+    // The next stage reuses the same file.
+    p.setStage('develop');
+    p.addPieces('develop', '홈', pieces(1));
+    start(2);
+    expect(p.nextTask(2)).toMatchObject({ kind: 'none' });
+    p.resolveTask(1, memo.id, 'changed');
+    expect(pieceOf(p.nextTask(1)).stage).toBe('develop');
+  });
+
+  it('adds all pieces of a call or none', () => {
+    building(1);
+    expect(() =>
+      p.addPieces('design', '메뉴', [
+        { name: 'A', file: 'src/A.tsx', brief: '' },
+        { name: 'B', file: '../outside.tsx', brief: '' },
+      ]),
+    ).toThrow(/outside/);
+    expect(p.snapshot().pieces).toHaveLength(1);
+    expect(p.addPieces('design', '메뉴', [{ name: 'A', file: 'src/A.tsx', brief: '' }])).toHaveLength(1);
+  });
+
+  it('hands the Worker its work again after a restart', () => {
+    p.init('빵집 사이트');
+    const memo = p.addMemo('결제는 빼 주세요');
+    expect(p.workerWork()).toMatchObject({ status: 'tasks' });
+    p.setStage('design');
+    p.addPieces('design', '홈', pieces(1));
+    p = open();
+    const again = p.workerWork();
+    expect(again).toMatchObject({ status: 'tasks' });
+    expect(again && again.status === 'tasks' && again.tasks[0]!.id).toBe(memo.id);
+  });
+
+  it('turns an answer into a task when the agent that asked is gone', () => {
+    building(1);
+    p.setSettings({ stopOnLowConfidence: true });
+    start(1);
+    const piece = pieceOf(p.nextTask(1));
+    const [d] = p.openDecisions({ agent: 1, piece: piece.id }, [decide()]);
+    p.submitChoices([{ id: d!.id, choice: 'A', confidence: 0.2, reason: 'not sure' }]);
+    // While the asker is there it reads the answer itself: no task.
+    p.userChoose(d!.id, 'B');
+    expect(p.snapshot().tasks).toHaveLength(0);
+
+    const [d2] = p.openDecisions({ agent: 1, piece: piece.id }, [decide({ recommendation: 'B' })]);
+    p.submitChoices([{ id: d2!.id, choice: 'A', confidence: 0.2, reason: 'not sure' }]);
+    p.hookSubagentStop('id-1'); // blocked: it holds the piece
+    now += 61_000;
+    p.workerWork(); // silent too long: reaped
+    p.userChoose(d2!.id, 'B');
+    expect(p.snapshot().tasks).toMatchObject([{ kind: 'redo', decision: d2!.id, status: 'waiting' }]);
+  });
+
+  it('settles a question the asker never got an answer to when the asker ends', () => {
+    building(1);
+    start(1);
+    const piece = pieceOf(p.nextTask(1));
+    const [d] = p.openDecisions({ agent: 1, piece: piece.id }, [decide({ recommendation: 'B' })]);
+    now += 61_000;
+    p.workerWork();
+    expect(p.decisionsById([d!.id])[0]).toMatchObject({ status: 'decided', chosen: 'B', decidedBy: 'asker' });
+  });
+});

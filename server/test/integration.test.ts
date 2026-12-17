@@ -1,0 +1,337 @@
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+// @ts-expect-error plain JS module without types
+import { handle } from '../../hooks/mx-hook.mjs';
+
+/**
+ * Drives the bundled server the way Claude Code does: MCP over stdio for the Worker, ten
+ * agents and the proxy, the hook script for what Claude Code would report, and the HTTP
+ * API for the user in the browser. One project from the request to "finish".
+ */
+const bundle = path.resolve(import.meta.dirname, '../dist/index.mjs');
+let dir: string;
+let client: Client;
+let base: string;
+let token: string;
+
+async function call(name: string, args: Record<string, unknown> = {}): Promise<any> {
+  const result = (await client.callTool({ name, arguments: args })) as { content: { text: string }[]; isError?: boolean };
+  const text = result.content[0]!.text;
+  if (result.isError) throw new Error(text);
+  return JSON.parse(text);
+}
+const api = (route: string, body?: unknown, headers: Record<string, string> = { 'x-mx-token': token }) =>
+  fetch(`${base}${route}`, {
+    method: body === undefined ? 'GET' : 'POST',
+    headers: { 'content-type': 'application/json', ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+const state = async () => (await (await api('/api/state')).json()).state;
+/** What Claude Code's hooks would send for agent n. */
+const hook = (input: Record<string, unknown>) => handle({ cwd: dir, ...input }, {}) as Promise<Record<string, any> | null>;
+const id = (n: number) => `subagent-${n}`;
+const edit = async (n: number, file: string) => {
+  const pre = await hook({ hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: file }, agent_id: id(n) });
+  if (pre) return pre;
+  return hook({ hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: { file_path: file }, agent_id: id(n) });
+};
+/** Start agent n as the builder subagent would: join (seen by the hook), then ask for work. */
+const startAgent = async (n: number) => {
+  await hook({ hook_event_name: 'PreToolUse', tool_name: 'mcp__plugin_matryoshka_mx__join', tool_input: { agent: n }, agent_id: id(n) });
+  await call('join', { agent: n });
+  return call('next_task', { agent: n });
+};
+const decision = (question: string, impact = 'medium') => ({
+  question,
+  options: [
+    { key: 'A', label: '예' },
+    { key: 'B', label: '아니오' },
+  ],
+  impact,
+  recommendation: 'A',
+});
+
+beforeAll(async () => {
+  expect(fs.existsSync(bundle), 'run "npm run build" first').toBe(true);
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mx-e2e-')));
+  client = new Client({ name: 'test', version: '0' });
+  await client.connect(
+    new StdioClientTransport({
+      command: process.execPath,
+      args: [bundle],
+      env: {
+        ...(process.env as Record<string, string>),
+        MATRYOSHKA_PROJECT_DIR: dir,
+        MATRYOSHKA_NO_OPEN: '1',
+        MATRYOSHKA_MAX_WAIT_SEC: '1',
+        MATRYOSHKA_REST_AFTER_SEC: '1',
+      },
+    }),
+  );
+});
+afterAll(async () => {
+  await client?.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe('one project, end to end', () => {
+  const pieces = Array.from({ length: 12 }, (_, i) => ({ name: `조각 ${i + 1}`, file: `src/components/Piece${i + 1}.tsx`, brief: `조각 ${i + 1}을 만든다` }));
+  const mine = new Map<number, { id: string; file: string }>();
+
+  it('lists its tools', async () => {
+    const { tools } = await client.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual(
+      [
+        'add_pieces', 'finish_piece', 'get_decisions', 'get_state', 'join', 'next_task', 'open_decisions', 'read_decisions',
+        'report', 'resolve_task', 'save_plan', 'set_stage', 'start_project', 'submit_choices', 'wait_for_work',
+      ].sort(),
+    );
+  });
+
+  it('reports a clear error before a project exists', async () => {
+    await expect(call('wait_for_work')).rejects.toThrow(/matryoshka:start/);
+    await expect(call('next_task', { agent: 1 })).rejects.toThrow(/matryoshka:start/);
+  });
+
+  it('starts in planning without waiting for anything, and serves the workspace', async () => {
+    const started = await call('start_project', { request: '동네 빵집 예약 사이트. 간단하게.' });
+    expect(started).toMatchObject({ resumed: false, stage: 'planning', agents: 10, profile: null });
+    const url = new URL(started.workspace);
+    base = url.origin;
+    token = url.searchParams.get('t')!;
+    expect(url.hostname).toBe('127.0.0.1');
+
+    const page = await fetch(base);
+    expect(page.status).toBe(200);
+    expect(page.headers.get('content-security-policy')).toContain("default-src 'self'");
+    const html = await page.text();
+    expect(html).toContain('<div id="app"');
+    // The strict policy forbids inline styles and scripts: the page must not rely on any.
+    expect(html).not.toMatch(/ style=|<style|<script(?![^>]*src=)/);
+    expect((await fetch(`${base}/app.js`)).headers.get('content-type')).toContain('javascript');
+    const css = await (await fetch(`${base}/style.css`)).text();
+    for (const [, file] of css.matchAll(/url\("(\/[^"]+)"\)/g)) {
+      const res = await fetch(`${base}${file}`);
+      expect(res.status).toBe(200);
+      expect(res.headers.get('content-type')).toBe('font/woff2');
+    }
+    expect((await fetch(`${base}/fonts/OFL.txt`)).status).toBe(404);
+    expect((await fetch(`${base}/../package.json`)).status).toBe(404);
+  });
+
+  it('protects the API with the token and the Host header', async () => {
+    expect((await api('/api/state', undefined, {})).status).toBe(401);
+    expect((await api('/api/memos', { text: 'x' }, { 'x-mx-token': 'wrong' })).status).toBe(401);
+    // fetch() does not allow overriding Host, so send this one by hand (a DNS-rebinding request).
+    const rebound = await new Promise<number>((resolve, reject) => {
+      http
+        .get(`${base}/api/state`, { headers: { host: 'evil.example', 'x-mx-token': token } }, (res) => {
+          res.resume();
+          resolve(res.statusCode ?? 0);
+        })
+        .on('error', reject);
+    });
+    expect(rebound).toBe(403);
+    expect((await api('/api/state')).status).toBe(200);
+  });
+
+  it('plans while the user answers the questions, and hands a planning memo to the Worker', async () => {
+    expect((await api('/api/profile', { pace: 'fast', mood: 'nope', scope: 'minimal' })).status).toBe(400);
+    expect((await api('/api/profile', { pace: 'fast', mood: 'warm', scope: 'minimal' })).status).toBe(200);
+    expect((await api('/api/settings', { agents: 99 })).status).toBe(409);
+
+    const opened = await call('open_decisions', { agent: 0, decisions: [decision('예약할 때 로그인이 필요할까요?', 'high')] });
+    expect(opened.for_proxy).toEqual(['dp_001']);
+    const context = await call('get_decisions', { ids: opened.for_proxy });
+    expect(context.user_preferences).toMatchObject({ what_matters_more: 'finish quickly', mood: 'warm and friendly' });
+    expect(JSON.stringify(context)).not.toContain('recommendation');
+    await expect(call('read_decisions', { ids: ['dp_001'] })).rejects.toThrow(/proxy has not answered/);
+    await call('submit_choices', { choices: [{ id: 'dp_001', choice: 'B', confidence: 0.92, reason: '간단하게라고 했다' }] });
+    // The proxy disagreed on a high impact decision: applied anyway, shown as unsure.
+    expect(await call('read_decisions', { ids: ['dp_001'] })).toMatchObject({ status: 'settled', decisions: [{ chosen: 'B', decided_by: 'proxy' }] });
+
+    await call('save_plan', { summary: '빵을 미리 예약하는 사이트', screens: ['홈'], features: [{ label: '예약', status: 'must' }], checks: [] });
+    expect((await api('/api/memos', { text: '결제는 빼 주세요' })).status).toBe(200);
+    const work = await call('wait_for_work');
+    expect(work).toMatchObject({ status: 'tasks_for_you', tasks: [{ id: 'task_001', kind: 'memo', text: '결제는 빼 주세요' }] });
+    await call('resolve_task', { agent: 0, id: 'task_001', summary: '결제를 뺐습니다' });
+    expect(await call('wait_for_work')).toMatchObject({ status: 'waiting' });
+  });
+
+  it('splits a screen into pieces and asks for ten agents at once', async () => {
+    await call('set_stage', { stage: 'design', note: '따뜻한 색으로 갑니다' });
+    const added = await call('add_pieces', { stage: 'design', screen: '홈', pieces, shared_instructions: '토큰은 src/tokens.css' });
+    expect(added.pieces).toHaveLength(12);
+    const work = await call('wait_for_work');
+    expect(work).toMatchObject({ status: 'start_agents', agents: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] });
+    expect(work.instructions).toMatch(/single message/);
+  });
+
+  it('runs ten agents at the same time, each in its own file', async () => {
+    const works = await Promise.all(Array.from({ length: 10 }, (_, i) => startAgent(i + 1)));
+    works.forEach((w, i) => {
+      expect(w).toMatchObject({ kind: 'piece', shared_instructions: '토큰은 src/tokens.css' });
+      mine.set(i + 1, { id: w.piece.id, file: w.piece.file });
+    });
+    expect(new Set([...mine.values()].map((p) => p.file)).size).toBe(10);
+    // Every agent edits its own file at once.
+    expect((await Promise.all([...mine].map(([n, p]) => edit(n, p.file)))).every((r) => r === null)).toBe(true);
+    // Agent 1 reaching into agent 2's file is refused.
+    const denied = await edit(1, mine.get(2)!.file);
+    expect(denied!.hookSpecificOutput.permissionDecisionReason).toMatch(/Agent 2 is editing/);
+
+    const s = await state();
+    expect(s.agents.filter((a: any) => a.live)).toHaveLength(10);
+    expect(s.agents.map((a: any) => a.agentId)).toEqual(Array.from({ length: 10 }, (_, i) => id(i + 1)));
+    expect(s.pieces.filter((p: any) => p.status === 'building')).toHaveLength(10);
+    expect(s.pieces.filter((p: any) => p.edits === 1)).toHaveLength(10);
+  });
+
+  it('lets an agent ask the proxy and carry on with an unsure answer', async () => {
+    const opened = await call('open_decisions', { agent: 7, piece: mine.get(7)!.id, decisions: [decision('전화번호 형식을 확인할까요?')] });
+    await call('submit_choices', { choices: [{ id: opened.for_proxy[0], choice: 'A', confidence: 0.62, reason: '조금 어긋남' }] });
+    expect(await call('read_decisions', { ids: opened.for_proxy })).toMatchObject({ status: 'settled', decisions: [{ chosen: 'A', chosen_label: '예' }] });
+    const s = await state();
+    expect(s.decisions[1]).toMatchObject({ askedBy: 7, piece: mine.get(7)!.id, flags: ['unsure'] });
+  });
+
+  it('turns a memo into a task without stopping anyone, and gives it to the right agent', async () => {
+    // About a piece still being built: it goes to the agent building it, at its next report or edit.
+    expect((await api('/api/memos', { text: '제목을 굵게', anchor: { piece: mine.get(3)!.id } })).status).toBe(200);
+    expect(await call('report', { agent: 4, text: '카드를 만드는 중' })).toEqual({ ok: true });
+    const delivered = await call('report', { agent: 3, text: '사진 자리를 잡는 중' });
+    expect(delivered.memos_for_you).toMatchObject([{ id: 'task_002', text: '제목을 굵게' }]);
+    await expect(call('finish_piece', { agent: 3, id: mine.get(3)!.id, summary: '' })).rejects.toThrow(/task_002/);
+
+    // Through the hook instead, for agent 5.
+    await api('/api/memos', { text: '여백을 넓게', anchor: { piece: mine.get(5)!.id } });
+    const after = await edit(5, mine.get(5)!.file);
+    expect(after!.hookSpecificOutput.additionalContext).toMatch(/task_003: 여백을 넓게/);
+
+    // About nothing in particular: the first agent to finish takes it, ahead of the waiting pieces.
+    await api('/api/memos', { text: '전체적으로 글자를 키워 주세요' });
+    await call('finish_piece', { agent: 9, id: mine.get(9)!.id, summary: '오시는 길' });
+    expect(await call('next_task', { agent: 9 })).toMatchObject({ kind: 'memo', task: { id: 'task_004' } });
+    await call('resolve_task', { agent: 9, id: 'task_004', summary: '글자를 한 단계 키움' });
+    expect(await call('next_task', { agent: 9 })).toMatchObject({ kind: 'piece', piece: { name: '조각 11' } });
+    mine.set(9, { id: 'pc_011', file: 'src/components/Piece11.tsx' });
+
+    await call('resolve_task', { agent: 3, id: 'task_002', summary: '굵게 함' });
+    await call('resolve_task', { agent: 5, id: 'task_003', summary: '넓힘' });
+    const s = await state();
+    expect(s.tasks.map((t: any) => [t.status, t.agent])).toEqual([['done', 0], ['done', 3], ['done', 5], ['done', 9]]);
+    expect(s.agents.filter((a: any) => a.live)).toHaveLength(10);
+  });
+
+  it('redoes only the affected piece when the user changes a decision', async () => {
+    await call('finish_piece', { agent: 7, id: mine.get(7)!.id, summary: '이름과 전화' });
+    expect(await call('next_task', { agent: 7 })).toMatchObject({ kind: 'piece', piece: { name: '조각 12' } });
+    const builtBy7 = mine.get(7)!;
+    mine.set(7, { id: 'pc_012', file: 'src/components/Piece12.tsx' });
+
+    expect((await api('/api/decisions/dp_002/choose', { choice: 'B' })).status).toBe(200);
+    expect((await api('/api/decisions/dp_002/choose', { choice: 'Z' })).status).toBe(409);
+    await call('finish_piece', { agent: 2, id: mine.get(2)!.id, summary: '' });
+    const redo = await call('next_task', { agent: 2 });
+    expect(redo).toMatchObject({ kind: 'redo', task: { file: builtBy7.file }, piece: { id: builtBy7.id }, decision: { chosen: 'B' } });
+    expect(await edit(2, builtBy7.file)).toBeNull();
+    await call('resolve_task', { agent: 2, id: redo.task.id, summary: '확인을 뺌' });
+    mine.delete(2);
+  });
+
+  it('keeps an agent going at its stop, follows the agent count, and finishes the stage', async () => {
+    // Agent 1 tries to stop with its piece unfinished.
+    const blocked = await hook({ hook_event_name: 'SubagentStop', agent_id: id(1) });
+    expect(blocked).toMatchObject({ decision: 'block', reason: expect.stringMatching(/finish_piece/) });
+    // The Worker tries to end its turn while agents are working.
+    expect(await hook({ hook_event_name: 'Stop' })).toMatchObject({ decision: 'block' });
+
+    expect((await api('/api/settings', { agents: 3 })).status).toBe(200);
+    for (const [n, p] of mine) await call('finish_piece', { agent: n, id: p.id, summary: `조각 끝 ${n}` });
+    // pace "fast": no polishing. Agents above the new count rest, the others find nothing left.
+    expect(await call('next_task', { agent: 8 })).toMatchObject({ kind: 'none', reason: 'reduced' });
+    expect(await call('next_task', { agent: 1 })).toMatchObject({ kind: 'none', reason: 'no_work' });
+    for (const n of [2, 3, 4, 5, 6, 7, 9, 10]) await call('next_task', { agent: n });
+    expect(await hook({ hook_event_name: 'SubagentStop', agent_id: id(1) })).toBeNull();
+
+    expect(await call('wait_for_work')).toMatchObject({ status: 'stage_done', stage: 'design' });
+    const s = await state();
+    expect(s.pieces.every((p: any) => p.status === 'done')).toBe(true);
+    expect(s.agents.every((a: any) => !a.live)).toBe(true);
+  });
+
+  it('wakes an agent for a memo after everything is built, then rests, then finishes', async () => {
+    await call('set_stage', { stage: 'done' });
+    expect(await call('wait_for_work')).toMatchObject({ status: 'waiting' });
+    // Nothing happening for longer than the rest time (1 s in this test).
+    await new Promise((r) => setTimeout(r, 1100));
+    expect(await call('wait_for_work')).toMatchObject({ status: 'rest' });
+    expect((await state()).resting).toBe(true);
+    expect(await hook({ hook_event_name: 'Stop' })).toBeNull();
+
+    await api('/api/memos', { text: '바닥글에 전화번호를 넣어 주세요', anchor: { piece: 'pc_010' } });
+    expect(await call('wait_for_work')).toMatchObject({ status: 'start_agents', agents: [1] });
+    expect(await startAgent(1)).toMatchObject({ kind: 'memo', task: { file: 'src/components/Piece10.tsx' } });
+    await call('resolve_task', { agent: 1, id: 'task_006', summary: '넣음' });
+    expect(await call('next_task', { agent: 1 })).toMatchObject({ kind: 'none' });
+
+    expect((await api('/api/pause', { on: true })).status).toBe(200);
+    expect((await api('/api/pause', { on: false })).status).toBe(200);
+    expect((await api('/api/finish', {})).status).toBe(200);
+    expect(await call('wait_for_work')).toMatchObject({ status: 'finished' });
+    expect((await api('/api/nope', {})).status).toBe(404);
+  });
+
+  it('streams state to the browser and keeps records on disk', async () => {
+    const res = await fetch(`${base}/api/events?t=${token}`);
+    expect(res.headers.get('content-type')).toBe('text/event-stream');
+    const reader = res.body!.getReader();
+    const first = new TextDecoder().decode((await reader.read()).value);
+    await reader.cancel();
+    expect(first).toMatch(/^event: state\ndata: \{"state":\{"version":2/);
+
+    const meta = path.join(dir, '.matryoshka');
+    const types = fs
+      .readFileSync(path.join(meta, 'activity.jsonl'), 'utf8')
+      .trim()
+      .split('\n')
+      .map((line) => JSON.parse(line).type);
+    expect(types).toEqual(expect.arrayContaining(['project_started', 'pieces_added', 'spawn', 'agent_joined', 'edit_start', 'edit_done', 'task_done', 'stage_done', 'finished']));
+    expect(fs.readFileSync(path.join(meta, 'decisions.jsonl'), 'utf8').trim().split('\n').length).toBeGreaterThanOrEqual(5);
+    expect(JSON.parse(fs.readFileSync(path.join(meta, 'server.json'), 'utf8'))).toMatchObject({ token });
+  });
+
+  it('answers a malformed address with 400, not a crash', async () => {
+    const status = await new Promise<number>((resolve, reject) => {
+      const { port } = new URL(base);
+      http.get({ host: '127.0.0.1', port, path: '//' }, (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      }).on('error', reject);
+    });
+    expect(status).toBe(400);
+  });
+
+  it('is reachable by the hooks right after a restart, before any tool is called', async () => {
+    await client.close();
+    const file = path.join(dir, '.matryoshka', 'server.json');
+    for (let i = 0; i < 50 && fs.existsSync(file); i++) await new Promise((r) => setTimeout(r, 100));
+    expect(fs.existsSync(file)).toBe(false);
+    client = new Client({ name: 'test', version: '0' });
+    await client.connect(
+      new StdioClientTransport({
+        command: process.execPath,
+        args: [bundle],
+        env: { ...(process.env as Record<string, string>), MATRYOSHKA_PROJECT_DIR: dir, MATRYOSHKA_NO_OPEN: '1' },
+      }),
+    );
+    for (let i = 0; i < 50 && !fs.existsSync(file); i++) await new Promise((r) => setTimeout(r, 100));
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toMatchObject({ pid: expect.any(Number) });
+    expect(await hook({ hook_event_name: 'Stop' })).toBeNull();
+  });
+});

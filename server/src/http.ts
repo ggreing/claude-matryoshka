@@ -1,0 +1,273 @@
+import { randomBytes, timingSafeEqual } from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import path from 'node:path';
+import { Project, ProjectError } from './store.js';
+import type { Anchor, Profile } from './types.js';
+
+export interface HttpHandle {
+  /** The address to open in a browser, including the access token. */
+  url: string;
+  port: number;
+  token: string;
+  /** Browser tabs currently connected. */
+  clients(): number;
+  close(): Promise<void>;
+}
+
+const STATIC_FILES: Record<string, string> = {
+  '/': 'index.html',
+  '/index.html': 'index.html',
+  '/app.js': 'app.js',
+  '/style.css': 'style.css',
+  '/fonts/PretendardVariable.woff2': 'fonts/PretendardVariable.woff2',
+};
+const CONTENT_TYPES: Record<string, string> = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.woff2': 'font/woff2',
+};
+const MAX_BODY_BYTES = 64 * 1024;
+
+const PROFILE_VALUES = {
+  pace: ['fast', 'balanced', 'quality', 'auto'],
+  mood: ['warm', 'minimal', 'bold', 'auto'],
+  scope: ['minimal', 'moderate', 'rich', 'auto'],
+} as const;
+
+/**
+ * The workspace UI, its API, and the endpoint the Claude Code hooks report to, on the
+ * loopback interface only.
+ *
+ * Any web page the user visits can send requests to localhost, so every API call must
+ * carry the random token from the URL the browser was opened with, and the Host header
+ * must be a loopback name (protects against DNS rebinding). The hooks read the same token
+ * from `.matryoshka/server.json`, which is written when the server starts.
+ */
+export async function startHttp(project: Project, opts: { uiDir: string; port?: number }): Promise<HttpHandle> {
+  const token = randomBytes(16).toString('hex');
+  const sseClients = new Set<http.ServerResponse>();
+
+  const frame = () => `event: state\ndata: ${JSON.stringify({ state: project.snapshotOrNull(), now: new Date().toISOString() })}\n\n`;
+  // Ten agents can produce a burst of hook events: send at most one snapshot per 100 ms.
+  let pending: NodeJS.Timeout | null = null;
+  const broadcast = () => {
+    pending ??= setTimeout(() => {
+      pending = null;
+      const data = frame();
+      for (const res of sseClients) res.write(data);
+    }, 100);
+  };
+  project.on('change', broadcast);
+
+  const server = http.createServer((req, res) => {
+    handle(req, res).catch((err: unknown) => {
+      if (err instanceof ProjectError) return json(res, 409, { error: err.message });
+      if (err instanceof HttpError) return json(res, err.status, { error: err.message });
+      console.error('[matryoshka] request failed:', err);
+      return json(res, 500, { error: 'Internal error.' });
+    });
+  });
+
+  async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    const host = (req.headers.host ?? '').replace(/:\d+$/, '');
+    if (host !== '127.0.0.1' && host !== 'localhost') throw new HttpError(403, 'Forbidden host.');
+    let url: URL;
+    try {
+      url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    } catch {
+      throw new HttpError(400, 'Bad request.');
+    }
+    const method = req.method ?? 'GET';
+
+    if (!url.pathname.startsWith('/api/')) {
+      const name = method === 'GET' ? STATIC_FILES[url.pathname] : undefined;
+      if (!name) throw new HttpError(404, 'Not found.');
+      res.writeHead(200, {
+        'content-type': CONTENT_TYPES[path.extname(name)] ?? 'application/octet-stream',
+        // Fonts never change between versions of a file name; everything else must always be fresh.
+        'cache-control': name.endsWith('.woff2') ? 'public, max-age=604800' : 'no-store',
+        'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'self'; frame-ancestors 'none'",
+      });
+      res.end(fs.readFileSync(path.join(opts.uiDir, name)));
+      return;
+    }
+
+    const given = String(req.headers['x-mx-token'] ?? url.searchParams.get('t') ?? '');
+    if (!sameToken(given, token)) throw new HttpError(401, 'Missing or wrong token. Reopen the page from Claude Code.');
+
+    const route = `${method} ${url.pathname}`;
+    if (route === 'GET /api/state') return json(res, 200, { state: project.snapshotOrNull(), now: new Date().toISOString() });
+
+    if (route === 'GET /api/events') {
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
+      res.write(frame());
+      sseClients.add(res);
+      req.on('close', () => sseClients.delete(res));
+      return;
+    }
+
+    if (method !== 'POST') throw new HttpError(404, 'Not found.');
+    const body = await readJson(req);
+
+    if (route === 'POST /api/hook') return json(res, 200, project.exists ? hook(project, body) : {});
+
+    if (route === 'POST /api/profile') {
+      project.setProfile(parseProfile(body));
+      return json(res, 200, { ok: true });
+    }
+    if (route === 'POST /api/settings') {
+      project.setSettings({
+        ...(typeof body.agents === 'number' ? { agents: body.agents } : {}),
+        ...(typeof body.stopOnLowConfidence === 'boolean' ? { stopOnLowConfidence: body.stopOnLowConfidence } : {}),
+      });
+      return json(res, 200, { ok: true });
+    }
+    if (route === 'POST /api/memos') {
+      const task = project.addMemo(String(body.text ?? ''), parseAnchor(body.anchor));
+      return json(res, 200, { ok: true, id: task.id });
+    }
+    if (route === 'POST /api/pause') {
+      project.setPaused(body.on === true);
+      return json(res, 200, { ok: true });
+    }
+    if (route === 'POST /api/finish') {
+      project.finish();
+      return json(res, 200, { ok: true });
+    }
+    const choose = /^\/api\/decisions\/([\w-]+)\/choose$/.exec(url.pathname);
+    if (choose?.[1]) {
+      project.userChoose(choose[1], String(body.choice ?? ''));
+      return json(res, 200, { ok: true });
+    }
+    throw new HttpError(404, 'Not found.');
+  }
+
+  await new Promise<void>((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(opts.port ?? 0, '127.0.0.1', () => resolve());
+  });
+  const address = server.address();
+  if (address === null || typeof address === 'string') throw new Error('Could not determine the port.');
+
+  // Where the hooks find this server. The token lets a local process act as the user's
+  // browser, so the file is readable by the user only.
+  const pointer = path.join(project.metaDir, 'server.json');
+  fs.mkdirSync(project.metaDir, { recursive: true });
+  fs.writeFileSync(pointer, JSON.stringify({ port: address.port, token, pid: process.pid }), { mode: 0o600 });
+
+  return {
+    url: `http://127.0.0.1:${address.port}/?t=${token}`,
+    port: address.port,
+    token,
+    clients: () => sseClients.size,
+    close: () =>
+      new Promise((resolve) => {
+        project.off('change', broadcast);
+        if (pending) clearTimeout(pending);
+        fs.rmSync(pointer, { force: true });
+        for (const res of sseClients) res.end();
+        server.close(() => resolve());
+        server.closeAllConnections();
+      }),
+  };
+}
+
+class HttpError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+function sameToken(given: string, expected: string): boolean {
+  const a = Buffer.from(given);
+  const b = Buffer.from(expected);
+  return a.length === b.length && timingSafeEqual(a, b);
+}
+
+function json(res: http.ServerResponse, status: number, body: unknown): void {
+  if (res.headersSent) {
+    res.end();
+    return;
+  }
+  res.writeHead(status, {
+    'content-type': 'application/json; charset=utf-8',
+    'cache-control': 'no-store',
+    'x-content-type-options': 'nosniff',
+  });
+  res.end(JSON.stringify(body));
+}
+
+async function readJson(req: http.IncomingMessage): Promise<Record<string, unknown>> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += (chunk as Buffer).length;
+    if (size > MAX_BODY_BYTES) throw new HttpError(413, 'Request body too large.');
+    chunks.push(chunk as Buffer);
+  }
+  if (size === 0) return {};
+  try {
+    const parsed: unknown = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('not an object');
+    return parsed as Record<string, unknown>;
+  } catch {
+    throw new HttpError(400, 'The request body must be a JSON object.');
+  }
+}
+
+/** One Claude Code hook event, forwarded by hooks/mx-hook.mjs. The reply tells the hook what to answer. */
+function hook(project: Project, body: Record<string, unknown>): Record<string, unknown> {
+  const agentId = typeof body.agent_id === 'string' && body.agent_id ? body.agent_id : null;
+  const file = typeof body.file === 'string' ? body.file : '';
+  switch (body.event) {
+    case 'join':
+      if (agentId && typeof body.agent === 'number') project.bindAgent(agentId, body.agent);
+      return {};
+    case 'pre_edit':
+      return file ? project.hookPreEdit(agentId, file) : {};
+    case 'post_edit':
+      return file ? project.hookPostEdit(agentId, file) : {};
+    case 'subagent_stop':
+      return project.hookSubagentStop(agentId);
+    case 'stop':
+      return project.hookStop(body.stop_hook_active === true);
+    default:
+      return {};
+  }
+}
+
+function parseAnchor(value: unknown): Anchor | null {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const anchor: Anchor = {};
+  if (typeof v.piece === 'string' && v.piece) anchor.piece = v.piece.slice(0, 40);
+  if (typeof v.source === 'string' && v.source) anchor.source = v.source.slice(0, 400);
+  if (typeof v.label === 'string' && v.label) anchor.label = v.label.slice(0, 120);
+  const point = (p: unknown, a: string, b: string): Record<string, number> | null => {
+    if (p === null || typeof p !== 'object') return null;
+    const o = p as Record<string, unknown>;
+    return typeof o[a] === 'number' && typeof o[b] === 'number' ? { [a]: o[a], [b]: o[b] } : null;
+  };
+  const relative = point(v.relative, 'x', 'y');
+  if (relative) anchor.relative = relative as { x: number; y: number };
+  const viewport = point(v.viewport, 'w', 'h');
+  if (viewport) anchor.viewport = viewport as { w: number; h: number };
+  return Object.keys(anchor).length > 0 ? anchor : null;
+}
+
+function parseProfile(body: Record<string, unknown>): Profile {
+  const pick = <K extends keyof typeof PROFILE_VALUES>(key: K): (typeof PROFILE_VALUES)[K][number] => {
+    const value = body[key];
+    if (typeof value === 'string' && (PROFILE_VALUES[key] as readonly string[]).includes(value)) {
+      return value as (typeof PROFILE_VALUES)[K][number];
+    }
+    throw new HttpError(400, `Invalid value for ${key}.`);
+  };
+  return { pace: pick('pace'), mood: pick('mood'), scope: pick('scope') };
+}

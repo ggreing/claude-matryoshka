@@ -1,0 +1,231 @@
+/** Shared types for the Matryoshka workspace engine. */
+
+export type Stage = 'planning' | 'design' | 'develop';
+export const STAGES: readonly Stage[] = ['planning', 'design', 'develop'];
+/** Stages in which agents build pieces. Planning is written by the Worker alone. */
+export type BuildStage = 'design' | 'develop';
+
+export type Impact = 'low' | 'medium' | 'high';
+
+/** Answers to the three preference questions. Work starts before they are answered. */
+export interface Profile {
+  /** Q1: what matters more. Shifts the confidence threshold and how much polishing is done. */
+  pace: 'fast' | 'balanced' | 'quality' | 'auto';
+  /** Q2: the mood of the design. */
+  mood: 'warm' | 'minimal' | 'bold' | 'auto';
+  /** Q3: how many features to include. */
+  scope: 'minimal' | 'moderate' | 'rich' | 'auto';
+}
+
+export const MIN_AGENTS = 1;
+export const MAX_AGENTS = 20;
+export const DEFAULT_AGENTS = 10;
+
+export interface Settings {
+  /** How many agents work at once. The user can change it while work is going on. */
+  agents: number;
+  /** Off by default: an unsure decision is applied and shown, and nothing waits for the user. */
+  stopOnLowConfidence: boolean;
+}
+
+export interface DecisionOption {
+  key: string;
+  label: string;
+  tradeoff?: string;
+}
+
+/** What the Proxy (small model) answered for one decision. */
+export interface ProxyAnswer {
+  choice: string;
+  /** Self-reported, 0..1. Not trusted on its own: see verdict.ts. */
+  confidence: number;
+  reason: string;
+}
+
+export type DecisionStatus = 'open' | 'decided' | 'needs_user';
+export type DecidedBy = 'proxy' | 'user' | 'asker';
+export type UnsureReason = 'low_confidence' | 'disagreement';
+
+export type Flag =
+  /** Proxy and the asker's hidden recommendation differed. */
+  | 'disagreement'
+  /** The Proxy was not sure. Its choice was applied anyway and is shown to the user. */
+  | 'unsure'
+  /** The user replaced a choice that had already been applied. */
+  | 'user_changed'
+  /** Over the per-call cap: the asker decided without the Proxy. */
+  | 'over_cap';
+
+export interface Decision {
+  id: string;
+  stage: Stage;
+  /** The piece being built when the question came up, if any. Redo work is attached to it. */
+  piece: string | null;
+  /** 0 is the Worker, 1..N an agent. */
+  askedBy: number;
+  question: string;
+  options: DecisionOption[];
+  impact: Impact;
+  /** Held by the server. Never sent to the Proxy. */
+  recommendation: string;
+  proxy: ProxyAnswer | null;
+  status: DecisionStatus;
+  chosen: string | null;
+  decidedBy: DecidedBy | null;
+  flags: Flag[];
+  unsure: UnsureReason | null;
+  /** The confidence threshold that applied when the Proxy answered. */
+  threshold: number | null;
+  createdAt: string;
+  decidedAt: string | null;
+}
+
+export interface Plan {
+  summary: string;
+  screens: string[];
+  features: { label: string; status: 'must' | 'excluded' }[];
+  /** How each requirement in the user's request is reflected in the plan. */
+  checks: { quote: string; reflectedAs: string }[];
+}
+
+export type PieceStatus = 'waiting' | 'building' | 'done' | 'polishing';
+
+/** One unit of work the Worker split off. One file belongs to one piece per stage. */
+export interface Piece {
+  id: string;
+  stage: BuildStage;
+  screen: string;
+  name: string;
+  /** Path relative to the project folder, with forward slashes. */
+  file: string;
+  /** What to build, written by the Worker for the agent that takes it. */
+  brief: string;
+  status: PieceStatus;
+  /** The agent building or polishing it now, or the one that built it. */
+  agent: number | null;
+  /** Finished polish passes. */
+  polish: number;
+  edits: number;
+  lastEditAt: string | null;
+  summary: string | null;
+  createdAt: string;
+  doneAt: string | null;
+}
+
+/** Where on the screen a memo points. In M1 the user points at a piece, not at pixels. */
+export interface Anchor {
+  piece?: string;
+  /** `file:line:col` of the element, written by the build plugin (M2). */
+  source?: string;
+  label?: string;
+  relative?: { x: number; y: number };
+  viewport?: { w: number; h: number };
+}
+
+export type TaskKind = 'memo' | 'redo' | 'check';
+export type TaskStatus = 'waiting' | 'working' | 'done';
+
+/** Extra work that is not a piece: a user memo, or redoing a part after a decision changed. */
+export interface Task {
+  id: string;
+  kind: TaskKind;
+  status: TaskStatus;
+  text: string;
+  anchor: Anchor | null;
+  /** The file the task is about, when known. Decides who may take it. */
+  file: string | null;
+  piece: string | null;
+  decision: string | null;
+  /** Planning-stage work goes to the Worker, everything else to the agents. */
+  for: 'worker' | 'agent';
+  /** 0 is the Worker. */
+  agent: number | null;
+  /** 0..3: taken, read, changed, confirmed. */
+  stepsDone: number;
+  summary: string | null;
+  createdAt: string;
+  takenAt: string | null;
+  doneAt: string | null;
+}
+
+export interface AgentState {
+  n: number;
+  /** Claude Code's id for the subagent, learned from the hook that sees its `join` call. */
+  agentId: string | null;
+  /** Running now. An agent with no work ends, and is started again when work arrives. */
+  live: boolean;
+  /** Set when the Worker was told to start this agent, until it joins. */
+  spawnedAt: string | null;
+  piece: string | null;
+  /** The file it is editing or last edited, and whether the edit is still in progress. */
+  file: string | null;
+  editing: boolean;
+  say: string;
+  edits: number;
+  /** Times in a row it was told to keep going instead of stopping. */
+  continuations: number;
+  lastSeenAt: string | null;
+}
+
+export type FeedKind =
+  | 'request'
+  | 'stage'
+  | 'split'
+  | 'say'
+  | 'ask'
+  | 'memo'
+  | 'task_taken'
+  | 'task_done'
+  | 'changed'
+  | 'confirmed'
+  | 'count'
+  | 'pause'
+  | 'finished';
+
+/** One line of the conversation list. The UI turns `kind` and `data` into words. */
+export interface FeedItem {
+  id: number;
+  at: string;
+  who: 'worker' | 'agent' | 'user';
+  agent?: number;
+  kind: FeedKind;
+  data: Record<string, unknown>;
+}
+
+/** A case where the user's pick differed from the Proxy's. Fed back to the Proxy later. */
+export interface OverrideRecord {
+  decisionId: string;
+  question: string;
+  proxyChoiceLabel: string;
+  userChoiceLabel: string;
+  at: string;
+}
+
+export interface ProjectState {
+  version: 2;
+  request: string;
+  stage: 'start' | Stage | 'done';
+  profile: Profile | null;
+  settings: Settings;
+  paused: boolean;
+  /** The user pressed "finish": the Worker stops waiting for more work. */
+  finished: boolean;
+  /** The Worker stopped waiting after a long idle time. A terminal input wakes it. */
+  resting: boolean;
+  plan: Plan | null;
+  /** Shared instructions per build stage (tokens, conventions), handed to every agent. */
+  briefs: Partial<Record<BuildStage, string>>;
+  pieces: Piece[];
+  tasks: Task[];
+  agents: AgentState[];
+  /** Claude Code ids of subagents whose number was taken over by a newer one. Their edits are refused. */
+  retired: string[];
+  decisions: Decision[];
+  overrides: OverrideRecord[];
+  feed: FeedItem[];
+  feedSeq: number;
+  /** The build stage whose completion the Worker has already been told about. */
+  stageDoneTold: BuildStage | null;
+  createdAt: string;
+  updatedAt: string;
+}

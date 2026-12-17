@@ -1,0 +1,130 @@
+import { spawn } from 'node:child_process';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+// @ts-expect-error plain JS module without types
+import { handle } from '../../hooks/mx-hook.mjs';
+import { startHttp, type HttpHandle } from '../src/http.js';
+import { Project } from '../src/store.js';
+
+/**
+ * The hook script against a real server: what Claude Code sends on stdin, and what the
+ * script answers on stdout.
+ */
+const script = path.resolve(import.meta.dirname, '../../hooks/mx-hook.mjs');
+let dir: string;
+let project: Project;
+let server: HttpHandle;
+
+const hook = (input: Record<string, unknown>) => handle({ cwd: dir, ...input }, {}) as Promise<Record<string, any> | null>;
+const edit = (event: 'PreToolUse' | 'PostToolUse', agent: string | null, file: string) =>
+  hook({ hook_event_name: event, tool_name: 'Edit', tool_input: { file_path: file }, ...(agent ? { agent_id: agent, agent_type: 'matryoshka:builder' } : {}) });
+const join = (agent: string, n: number) =>
+  hook({ hook_event_name: 'PreToolUse', tool_name: 'mcp__plugin_matryoshka_mx__join', tool_input: { agent: n }, agent_id: agent });
+
+beforeEach(async () => {
+  dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mx-hook-')));
+  project = new Project(dir);
+  project.init('빵집 사이트');
+  project.setSettings({ agents: 2 });
+  project.setStage('design');
+  project.addPieces('design', '홈', [
+    { name: '머리글', file: 'src/Header.tsx', brief: '' },
+    { name: '바닥글', file: 'src/Footer.tsx', brief: '' },
+  ]);
+  server = await startHttp(project, { uiDir: path.resolve(import.meta.dirname, '../ui') });
+});
+afterEach(async () => {
+  await server.close();
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+describe('mx-hook', () => {
+  it('finds the server through .matryoshka/server.json, readable by the user only', () => {
+    const file = path.join(dir, '.matryoshka', 'server.json');
+    expect(JSON.parse(fs.readFileSync(file, 'utf8'))).toEqual({ port: server.port, token: server.token, pid: process.pid });
+    if (process.platform !== 'win32') expect(fs.statSync(file).mode & 0o077).toBe(0);
+  });
+
+  it('ties a subagent id to its agent number when it joins', async () => {
+    expect(await join('abc', 1)).toBeNull();
+    project.join(1);
+    expect(project.snapshot().agents[0]).toMatchObject({ n: 1, agentId: 'abc', live: true });
+  });
+
+  it('reports edits and refuses an edit to another agent’s file', async () => {
+    await join('a1', 1);
+    await join('a2', 2);
+    project.nextTask(1);
+    project.nextTask(2);
+    expect(await edit('PreToolUse', 'a1', 'src/Header.tsx')).toBeNull();
+    expect(project.snapshot().agents[0]).toMatchObject({ file: 'src/Header.tsx', editing: true });
+    const denied = await edit('PreToolUse', 'a1', path.join(dir, 'src/Footer.tsx'));
+    expect(denied!.hookSpecificOutput).toMatchObject({ hookEventName: 'PreToolUse', permissionDecision: 'deny' });
+    expect(denied!.hookSpecificOutput.permissionDecisionReason).toMatch(/Agent 2 is editing/);
+    expect(await edit('PostToolUse', 'a1', 'src/Header.tsx')).toBeNull();
+    expect(project.snapshot().pieces[0]).toMatchObject({ edits: 1 });
+  });
+
+  it('keeps writes inside the project even when the server is gone', async () => {
+    await server.close();
+    const denied = await edit('PreToolUse', 'a1', '/etc/hosts');
+    expect(denied!.hookSpecificOutput.permissionDecisionReason).toMatch(/outside/);
+    expect((await edit('PreToolUse', 'a1', '.matryoshka/state.json'))!.hookSpecificOutput.permissionDecision).toBe('deny');
+    // Everything else falls back to "no opinion".
+    expect(await edit('PreToolUse', 'a1', 'src/Footer.tsx')).toBeNull();
+    expect(await hook({ hook_event_name: 'SubagentStop', agent_id: 'a1' })).toBeNull();
+    expect(await hook({ hook_event_name: 'Stop' })).toBeNull();
+    server = await startHttp(project, { uiDir: path.resolve(import.meta.dirname, '../ui') });
+  });
+
+  it('slips a memo about the file into the context of the agent editing it', async () => {
+    await join('a1', 1);
+    project.nextTask(1);
+    project.addMemo('로고를 더 크게', { piece: 'pc_001' });
+    const out = await edit('PostToolUse', 'a1', 'src/Header.tsx');
+    expect(out!.hookSpecificOutput.hookEventName).toBe('PostToolUse');
+    expect(out!.hookSpecificOutput.additionalContext).toMatch(/task_001: 로고를 더 크게/);
+  });
+
+  it('keeps an agent going when it tries to stop with work left, and the Worker waiting', async () => {
+    await join('a1', 1);
+    project.nextTask(1);
+    expect(await hook({ hook_event_name: 'SubagentStop', agent_id: 'a1' })).toMatchObject({ decision: 'block', reason: expect.stringMatching(/finish_piece/) });
+    expect(await hook({ hook_event_name: 'SubagentStop', agent_id: 'someone-else' })).toBeNull();
+    expect(await hook({ hook_event_name: 'Stop', stop_hook_active: false })).toMatchObject({ decision: 'block', reason: expect.stringMatching(/wait_for_work/) });
+    expect(await hook({ hook_event_name: 'Stop', stop_hook_active: true })).toBeNull();
+    // A subagent's own Stop is not the Worker's.
+    expect(await hook({ hook_event_name: 'Stop', agent_id: 'a1' })).toBeNull();
+  });
+
+  it('ignores tools and events it does not handle', async () => {
+    expect(await hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } })).toBeNull();
+    expect(await hook({ hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: 'x' } })).toBeNull();
+    expect(await hook({ hook_event_name: 'SessionStart' })).toBeNull();
+  });
+
+  it('rejects hook reports without the token', async () => {
+    const res = await fetch(`http://127.0.0.1:${server.port}/api/hook`, { method: 'POST', body: '{"event":"stop"}' });
+    expect(res.status).toBe(401);
+  });
+
+  it('works as a command: JSON on stdin, JSON on stdout, silence when it has no opinion', async () => {
+    // Asynchronous on purpose: the server lives in this process and must be able to answer.
+    const run = (stdin: string) =>
+      new Promise<{ status: number | null; stdout: string }>((resolve) => {
+        const child = spawn(process.execPath, [script], { env: { ...process.env, CLAUDE_PROJECT_DIR: '' } });
+        let stdout = '';
+        child.stdout.on('data', (chunk) => (stdout += chunk));
+        child.on('close', (status) => resolve({ status, stdout }));
+        child.stdin.end(stdin);
+      });
+    const stop = await run(JSON.stringify({ cwd: dir, hook_event_name: 'Stop' }));
+    expect(stop.status).toBe(0);
+    expect(JSON.parse(stop.stdout)).toMatchObject({ decision: 'block' });
+    const quiet = await run(JSON.stringify({ cwd: dir, hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: 'src/Header.tsx' } }));
+    expect(quiet).toEqual({ status: 0, stdout: '' });
+    expect(await run('not json')).toEqual({ status: 0, stdout: '' });
+  });
+});

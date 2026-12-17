@@ -1,0 +1,440 @@
+import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { z } from 'zod';
+import { Project, ProjectError, type NextWork } from './store.js';
+import { MAX_AGENTS, type Decision, type Piece, type Task } from './types.js';
+
+export interface ToolContext {
+  project: Project;
+  /** Start the workspace UI if it is not running yet and return its address. */
+  ensureUi(): Promise<string>;
+  /** Open the address in the user's browser (best effort). */
+  openBrowser(url: string): void;
+  /** How many browser tabs are connected to the workspace UI right now. */
+  uiClients(): Promise<number>;
+  /**
+   * Upper bound for one blocking call. Claude Code moves an MCP call in the main
+   * conversation to the background after two minutes, so this stays below that.
+   */
+  maxWaitSec: number;
+  /** With nothing to do for this long, the Worker stops waiting. */
+  restAfterSec: number;
+  now?: () => number;
+}
+
+const agentNo = z.number().int().min(1).max(MAX_AGENTS).describe('Your agent number, as given in the message that started you.');
+const timeoutSec = z.number().int().min(1).optional().describe('How long this call may block. Default and maximum: 100.');
+
+type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
+
+function ok(value: unknown): ToolResult {
+  return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] };
+}
+
+/** Run a handler, turning request errors into tool errors the model can read and act on. */
+async function run(fn: () => Promise<unknown> | unknown): Promise<ToolResult> {
+  try {
+    return ok(await fn());
+  } catch (err) {
+    if (err instanceof ProjectError) return { content: [{ type: 'text', text: err.message }], isError: true };
+    throw err;
+  }
+}
+
+/** What the asker is told about a decision. The proxy's reasoning stays in the UI. */
+function forAsker(d: Decision) {
+  return {
+    id: d.id,
+    question: d.question,
+    status: d.status,
+    chosen: d.chosen,
+    chosen_label: d.options.find((o) => o.key === d.chosen)?.label ?? null,
+    decided_by: d.decidedBy,
+  };
+}
+
+function pieceView(p: Piece) {
+  return { id: p.id, stage: p.stage, screen: p.screen, name: p.name, file: p.file, brief: p.brief, status: p.status, agent: p.agent };
+}
+
+function taskView(t: Task) {
+  return { id: t.id, kind: t.kind, text: t.text, file: t.file, piece: t.piece, where: t.anchor?.label ?? null };
+}
+
+function workView(work: NextWork) {
+  switch (work.kind) {
+    case 'piece':
+      return {
+        kind: 'piece',
+        piece: pieceView(work.piece),
+        shared_instructions: work.brief,
+        instructions:
+          (work.again ? 'You have not finished this piece yet. ' : '') +
+          `Build this piece in ${work.piece.file} and nowhere else. When it is done call finish_piece, then next_task.`,
+      };
+    case 'polish':
+      return {
+        kind: 'polish',
+        piece: pieceView(work.piece),
+        shared_instructions: work.brief,
+        instructions: `This piece is built. Read ${work.piece.file} and improve it once: wording, spacing, accessibility, consistency with the shared instructions. Keep what works. Then call finish_piece and next_task.`,
+      };
+    case 'task':
+      return {
+        kind: work.task.kind,
+        task: taskView(work.task),
+        piece: work.piece ? pieceView(work.piece) : null,
+        decision: work.decision ? forAsker(work.decision) : null,
+        instructions:
+          (work.again ? 'You have not finished this task yet. ' : '') +
+          (work.task.kind === 'redo'
+            ? 'The user changed this decision. Redo only the part that depended on it, to match the new choice. '
+            : 'The user left this memo while watching the work. Apply it. ') +
+          (work.task.file
+            ? `It is about ${work.task.file}: change that file. `
+            : 'It names no place. Prefer one change in a shared file (tokens, global styles) over many small ones. An edit to a file another agent holds is refused: leave that file, and say in the summary what is left to do. ') +
+          'Then call resolve_task with one sentence saying what changed, and next_task.',
+      };
+    case 'none':
+      return {
+        kind: 'none',
+        reason: work.reason,
+        instructions: 'There is nothing for you now. Reply with one line and stop. You will be started again if work arrives.',
+      };
+  }
+}
+
+export function registerTools(server: McpServer, ctx: ToolContext): void {
+  const { project } = ctx;
+  const now = ctx.now ?? Date.now;
+  const waitMs = (sec: number | undefined) => Math.min(sec ?? ctx.maxWaitSec, ctx.maxWaitSec) * 1000;
+  let idleSince: number | null = null;
+
+  // ------------------------------------------------------------ the Worker
+
+  server.registerTool(
+    'start_project',
+    {
+      description:
+        'WORKER. Start a Matryoshka project in the current folder (or resume the one already there) and open the workspace in the browser. Call this first.',
+      inputSchema: { request: z.string().describe("What the user wants to build, in the user's own words.") },
+    },
+    ({ request }) =>
+      run(async () => {
+        const { resumed } = project.init(request);
+        const url = await ctx.ensureUi();
+        // On resume a tab is usually still open: do not pile up new ones.
+        if ((await ctx.uiClients()) === 0) ctx.openBrowser(url);
+        const s = project.snapshot();
+        return { resumed, workspace: url, stage: s.stage, request: s.request, agents: s.settings.agents, profile: s.profile };
+      }),
+  );
+
+  server.registerTool(
+    'get_state',
+    {
+      description: 'WORKER. Read the project state: stage, preferences, plan, pieces, tasks, decisions. Use it to resume after an interruption.',
+      inputSchema: {},
+    },
+    () =>
+      run(async () => {
+        const s = project.snapshot();
+        return {
+          request: s.request,
+          stage: s.stage,
+          profile: s.profile,
+          agents: s.settings.agents,
+          paused: s.paused,
+          plan: s.plan,
+          shared_instructions: s.briefs,
+          pieces: s.pieces.map(pieceView),
+          open_tasks: s.tasks.filter((t) => t.status !== 'done').map((t) => ({ ...taskView(t), status: t.status, for: t.for, agent: t.agent })),
+          decisions: s.decisions.map(forAsker),
+          workspace: await ctx.ensureUi(),
+        };
+      }),
+  );
+
+  server.registerTool(
+    'save_plan',
+    {
+      description:
+        'WORKER. Save the plan so the workspace can show it. Call it early with what you have and again as the plan grows: the user watches it being written.',
+      inputSchema: {
+        summary: z.string().describe('The service in one sentence.'),
+        screens: z.array(z.string()).describe('Screen names, in the order a user moves through them.'),
+        features: z.array(z.object({ label: z.string(), status: z.enum(['must', 'excluded']) })),
+        checks: z
+          .array(z.object({ quote: z.string(), reflectedAs: z.string() }))
+          .describe("For each requirement in the user's request: the user's words, and how the plan reflects them."),
+      },
+    },
+    (plan) => run(() => (project.setPlan(plan), { ok: true })),
+  );
+
+  server.registerTool(
+    'set_stage',
+    {
+      description: 'WORKER. Move to the next stage: planning, design, develop, then done. Stages do not wait for approval.',
+      inputSchema: {
+        stage: z.enum(['planning', 'design', 'develop', 'done']),
+        note: z.string().max(200).optional().describe("One line for the conversation list, in the user's language."),
+      },
+    },
+    ({ stage, note }) => run(() => (project.setStage(stage, note), { ok: true })),
+  );
+
+  server.registerTool(
+    'add_pieces',
+    {
+      description:
+        'WORKER. Split one screen into pieces for the agents. One file belongs to one piece within a stage: split along component files. Create the files several pieces share (tokens, routing, the screen skeleton) yourself before calling this.',
+      inputSchema: {
+        stage: z.enum(['design', 'develop']),
+        screen: z.string().describe("The screen's name, as in the plan."),
+        pieces: z
+          .array(
+            z.object({
+              name: z.string().describe("A short name a non-developer understands, in the user's language."),
+              file: z.string().describe('The one file this piece owns, relative to the project folder.'),
+              brief: z.string().describe('What to build in that file: content, layout, behaviour. The agent sees only this and the shared instructions.'),
+            }),
+          )
+          .min(1),
+        shared_instructions: z
+          .string()
+          .optional()
+          .describe('Handed to every agent of this stage: where the tokens are, naming and styling conventions, what not to touch. Replaces the earlier text for the stage.'),
+        note: z.string().max(200).optional().describe("One line for the conversation list, in the user's language."),
+      },
+    },
+    ({ stage, screen, pieces, shared_instructions, note }) =>
+      run(() => {
+        const created = project.addPieces(stage, screen, pieces, { shared: shared_instructions, note });
+        return { pieces: created.map((p) => ({ id: p.id, name: p.name, file: p.file })), next: 'Call wait_for_work. It tells you which agents to start.' };
+      }),
+  );
+
+  server.registerTool(
+    'wait_for_work',
+    {
+      description:
+        'WORKER. Call this whenever you have nothing to do instead of ending your turn. It blocks until there is something for you: agents to start, a task for you, a finished stage, or the user pressing finish. On "waiting", call it again.',
+      inputSchema: { timeout_sec: timeoutSec },
+    },
+    ({ timeout_sec }, extra) =>
+      run(async () => {
+        const shape = (work: NonNullable<ReturnType<Project['workerWork']>>) => {
+          idleSince = null;
+          switch (work.status) {
+            case 'spawn':
+              return {
+                status: 'start_agents',
+                agents: work.agents,
+                instructions:
+                  'Start one matryoshka:builder subagent per number, all in a single message so they run at the same time, in the background. ' +
+                  'The prompt of each is exactly "You are agent <number>." and nothing else. Then call wait_for_work again.',
+              };
+            case 'tasks':
+              return {
+                status: 'tasks_for_you',
+                tasks: work.tasks.map(taskView),
+                instructions:
+                  'The user asked for these while you were working. Apply each one (to the plan: call save_plan), then call resolve_task with agent 0 for each, then wait_for_work again.',
+              };
+            case 'stage_done':
+              return {
+                status: 'stage_done',
+                stage: work.stage,
+                instructions:
+                  work.stage === 'design'
+                    ? 'Every design piece is built. Go on to the develop stage without asking: set_stage, then add_pieces for it.'
+                    : 'Every piece is built. Call set_stage with "done", then keep calling wait_for_work: the user may still leave memos.',
+              };
+            case 'finished':
+              return { status: 'finished', instructions: 'The user pressed finish. Tell them in two lines what was built and how to run it, then stop.' };
+          }
+        };
+
+        let work = project.workerWork();
+        if (work) return shape(work);
+        await project.waitFor(() => project.workerHasWork(), waitMs(timeout_sec), extra.signal);
+        // A cancelled call has no one to deliver to: change nothing, so nothing is lost.
+        if (extra.signal.aborted) return { status: 'waiting' };
+        work = project.workerWork();
+        if (work) return shape(work);
+
+        if (project.busy()) idleSince = null;
+        else {
+          idleSince ??= now();
+          if (now() - idleSince >= ctx.restAfterSec * 1000) {
+            idleSince = null;
+            project.rest();
+            return {
+              status: 'rest',
+              instructions:
+                'Nothing has happened for a while. Stop here. Tell the user in one line that the workspace is resting and that typing anything here continues it.',
+            };
+          }
+        }
+        return { status: 'waiting', instructions: 'Nothing yet. Call wait_for_work again.' };
+      }),
+  );
+
+  // ------------------------------------------------------------ the agents
+
+  server.registerTool(
+    'join',
+    {
+      description: 'AGENT. Your first call: say which agent number you are.',
+      inputSchema: { agent: agentNo },
+    },
+    ({ agent }) => run(() => ({ ...project.join(agent), next: 'Call next_task.' })),
+  );
+
+  server.registerTool(
+    'next_task',
+    {
+      description: 'AGENT. Get your next work: a user memo, a piece to build, or a piece to polish. Call it after join and after finishing each thing.',
+      inputSchema: { agent: agentNo },
+    },
+    ({ agent }) => run(() => workView(project.nextTask(agent))),
+  );
+
+  server.registerTool(
+    'report',
+    {
+      description:
+        'AGENT. Say in one short line what you are doing now, for the user watching. Call it when you start a piece and about every few edits. The result may carry a memo the user just left about your file.',
+      inputSchema: { agent: agentNo, text: z.string().max(200).describe("In the user's language, in words a non-developer understands.") },
+    },
+    ({ agent, text }) =>
+      run(() => {
+        const memos = project.report(agent, text);
+        return memos.length === 0
+          ? { ok: true }
+          : {
+              ok: true,
+              memos_for_you: memos.map(taskView),
+              instructions: 'The user left these about the file you are working on. Apply them as part of your current work and call resolve_task for each.',
+            };
+      }),
+  );
+
+  server.registerTool(
+    'finish_piece',
+    {
+      description: 'AGENT. Mark your piece as built (or polished).',
+      inputSchema: { agent: agentNo, id: z.string(), summary: z.string().max(300).describe("One sentence on what is there now, in the user's language.") },
+    },
+    ({ agent, id, summary }) => run(() => (project.finishPiece(agent, id, summary), { ok: true, next: 'Call next_task.' })),
+  );
+
+  server.registerTool(
+    'resolve_task',
+    {
+      description: 'Mark a memo or redo task as applied. Agents pass their number, the Worker passes 0.',
+      inputSchema: {
+        agent: z.number().int().min(0).max(MAX_AGENTS),
+        id: z.string(),
+        summary: z.string().max(300).describe("One sentence on what changed, in the user's language. The user sees it next to their memo."),
+      },
+    },
+    ({ agent, id, summary }) => run(() => (project.resolveTask(agent, id, summary), { ok: true })),
+  );
+
+  // ------------------------------------------------------------ decisions
+
+  server.registerTool(
+    'open_decisions',
+    {
+      description:
+        'Register decision points where reasonable users would choose differently. Your recommendation is stored on the server and hidden from the proxy. Returns the ids to hand to the proxy subagent. Four at most per call: beyond that your recommendation is applied.',
+      inputSchema: {
+        agent: z.number().int().min(0).max(MAX_AGENTS).describe('Your agent number. The Worker passes 0.'),
+        piece: z.string().optional().describe('The piece you are building, if any.'),
+        decisions: z
+          .array(
+            z.object({
+              question: z.string().describe('A question a non-developer can answer.'),
+              options: z
+                .array(z.object({ key: z.string().describe('A, B, C or D'), label: z.string(), tradeoff: z.string().optional() }))
+                .min(2)
+                .max(4),
+              impact: z.enum(['low', 'medium', 'high']).describe('How costly a wrong choice would be to undo.'),
+              recommendation: z.string().describe('The key of the option you would pick.'),
+            }),
+          )
+          .min(1),
+      },
+    },
+    ({ agent, piece, decisions }) =>
+      run(() => {
+        const created = project.openDecisions({ agent, piece: piece ?? null }, decisions);
+        const forProxy = created.filter((d) => d.status === 'open').map((d) => d.id);
+        return {
+          for_proxy: forProxy,
+          decided_without_proxy: created.filter((d) => d.status === 'decided').map(forAsker),
+          next:
+            forProxy.length > 0
+              ? `Run the matryoshka:proxy subagent with the prompt "Decide: ${forProxy.join(', ')}" and nothing else, then call read_decisions.`
+              : 'Nothing for the proxy. Go on.',
+        };
+      }),
+  );
+
+  server.registerTool(
+    'read_decisions',
+    {
+      description:
+        'After the proxy subagent has answered: read what was chosen and go on with it. You never wait for the user unless they asked to be stopped for unsure decisions, in which case status is "waiting": call it again.',
+      inputSchema: { ids: z.array(z.string()).min(1), timeout_sec: timeoutSec },
+    },
+    ({ ids, timeout_sec }, extra) =>
+      run(async () => {
+        project.stillAsking(ids);
+        const unanswered = project.decisionsById(ids).filter((d) => d.status === 'open');
+        if (unanswered.length > 0) {
+          throw new ProjectError(`The proxy has not answered ${unanswered.map((d) => d.id).join(', ')}. Run the proxy subagent with these ids first.`);
+        }
+        const settled = await project.waitFor(
+          () => project.decisionsById(ids).every((d) => d.status === 'decided'),
+          waitMs(timeout_sec),
+          extra.signal,
+        );
+        return { status: settled ? 'settled' : 'waiting', decisions: project.decisionsById(ids).map(forAsker) };
+      }),
+  );
+
+  server.registerTool(
+    'get_decisions',
+    {
+      description: 'FOR THE PROXY SUBAGENT. Returns the decisions to make, with the user request, preferences and earlier decisions.',
+      inputSchema: { ids: z.array(z.string()).min(1) },
+    },
+    ({ ids }) =>
+      run(() => {
+        project.stillAsking(ids);
+        return project.proxyContext(ids);
+      }),
+  );
+
+  server.registerTool(
+    'submit_choices',
+    {
+      description: 'FOR THE PROXY SUBAGENT. Submit one choice per decision.',
+      inputSchema: {
+        choices: z
+          .array(
+            z.object({
+              id: z.string(),
+              choice: z.string().describe('The key of the chosen option.'),
+              confidence: z.number().min(0).max(1).describe('How sure you are that the user would pick this, 0 to 1.'),
+              reason: z.string().describe("One sentence, tied to the user's request or preferences."),
+            }),
+          )
+          .min(1),
+      },
+    },
+    ({ choices }) => run(() => project.submitChoices(choices)),
+  );
+}

@@ -1,0 +1,1125 @@
+import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import path from 'node:path';
+import {
+  DEFAULT_AGENTS,
+  MAX_AGENTS,
+  MIN_AGENTS,
+  type AgentState,
+  type Anchor,
+  type BuildStage,
+  type Decision,
+  type DecisionOption,
+  type FeedItem,
+  type FeedKind,
+  type Impact,
+  type Piece,
+  type Plan,
+  type Profile,
+  type ProjectState,
+  type ProxyAnswer,
+  type Settings,
+  type Stage,
+  type Task,
+} from './types.js';
+import { CALL_CAP, judge, POLISH_PASSES } from './verdict.js';
+
+/** An error caused by a bad request (wrong id, wrong state), safe to show to the caller. */
+export class ProjectError extends Error {}
+
+export interface DecisionInput {
+  question: string;
+  options: DecisionOption[];
+  impact: Impact;
+  recommendation: string;
+}
+
+export interface ChoiceInput {
+  id: string;
+  choice: string;
+  confidence: number;
+  reason: string;
+}
+
+export interface PieceInput {
+  name: string;
+  file: string;
+  brief: string;
+}
+
+/** What `next_task` hands to an agent. */
+export type NextWork =
+  | { kind: 'task'; task: Task; piece: Piece | null; decision: Decision | null; again: boolean }
+  | { kind: 'piece'; piece: Piece; brief: string; again: boolean }
+  | { kind: 'polish'; piece: Piece; brief: string }
+  | { kind: 'none'; reason: 'no_work' | 'paused' | 'reduced' | 'finished' };
+
+/** What `wait_for_work` hands to the Worker. */
+export type WorkerWork =
+  | { status: 'finished' }
+  | { status: 'tasks'; tasks: Task[] }
+  | { status: 'spawn'; agents: number[] }
+  | { status: 'stage_done'; stage: BuildStage }
+  | null;
+
+const PROFILE_LABELS = {
+  pace: { fast: 'finish quickly', balanced: 'balanced', quality: 'polish over speed', auto: 'no preference' },
+  mood: { warm: 'warm and friendly', minimal: 'clean and minimal', bold: 'vivid and bold', auto: 'no preference' },
+  scope: { minimal: 'only what is essential', moderate: 'a moderate set', rich: 'feature-rich', auto: 'no preference' },
+} as const;
+
+const FEED_LIMIT = 300;
+const RETIRED_LIMIT = 200;
+/** A started agent that has not joined after this long is assumed not to be coming. */
+const SPAWN_GRACE_MS = 120_000;
+/** Times in a row an agent is told to keep going before it is let go. */
+const MAX_CONTINUATIONS = 3;
+
+export interface ProjectOptions {
+  now?: () => number;
+  /** An agent silent for this long is treated as gone and its work is handed back. */
+  staleMs?: number;
+}
+
+/**
+ * The state of one project, stored in `<project>/.matryoshka/`.
+ *
+ * All rules live here so that the MCP tools, the hook endpoint and the HTTP API stay thin,
+ * and so the same engine can be driven without Claude Code (tests, evaluation scripts).
+ */
+export class Project extends EventEmitter {
+  readonly dir: string;
+  readonly metaDir: string;
+  private state: ProjectState | null = null;
+  private readonly clock: () => number;
+  private readonly staleMs: number;
+
+  constructor(dir: string, opts: ProjectOptions = {}) {
+    super();
+    this.setMaxListeners(0);
+    this.dir = path.resolve(dir);
+    this.metaDir = path.join(this.dir, '.matryoshka');
+    this.clock = opts.now ?? Date.now;
+    this.staleMs = opts.staleMs ?? 10 * 60_000;
+    const file = path.join(this.metaDir, 'state.json');
+    if (fs.existsSync(file)) {
+      const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as { version?: number };
+      if (parsed.version === 2) {
+        this.state = parsed as ProjectState;
+        // Nobody from an earlier session is still running.
+        for (const a of this.state.agents) this.letGo(a);
+        this.state.resting = false;
+        this.state.retired ??= [];
+        // The Worker of the earlier session is gone too: what it had taken is handed out again,
+        // and it is told again when the stage is done.
+        for (const t of this.state.tasks) {
+          if (t.status === 'working' && t.agent === 0) {
+            t.status = 'waiting';
+            t.agent = null;
+            t.takenAt = null;
+            t.stepsDone = 0;
+          }
+        }
+        this.state.stageDoneTold = null;
+      } else {
+        // State from an older, incompatible version: keep it aside and start fresh.
+        fs.renameSync(file, path.join(this.metaDir, `state.v${String(parsed.version ?? 0)}.json`));
+      }
+    }
+  }
+
+  get exists(): boolean {
+    return this.state !== null;
+  }
+
+  snapshot(): ProjectState {
+    return structuredClone(this.require());
+  }
+
+  snapshotOrNull(): ProjectState | null {
+    return this.state ? structuredClone(this.state) : null;
+  }
+
+  /** Start a new project, or return the existing one untouched. */
+  init(request: string): { resumed: boolean } {
+    if (this.state) {
+      this.state.resting = false;
+      this.state.finished = false;
+      this.commit(null);
+      return { resumed: true };
+    }
+    const text = request.trim();
+    if (!text) throw new ProjectError('Describe what to build, e.g. /matryoshka:start "a bakery reservation site".');
+    const now = this.iso();
+    this.state = {
+      version: 2,
+      request: text,
+      stage: 'planning',
+      profile: null,
+      settings: { agents: DEFAULT_AGENTS, stopOnLowConfidence: false },
+      paused: false,
+      finished: false,
+      resting: false,
+      plan: null,
+      briefs: {},
+      pieces: [],
+      tasks: [],
+      agents: [],
+      retired: [],
+      decisions: [],
+      overrides: [],
+      feed: [],
+      feedSeq: 0,
+      stageDoneTold: null,
+      createdAt: now,
+      updatedAt: now,
+    };
+    this.say('user', 'request', { text });
+    this.commit({ type: 'project_started', request: text });
+    return { resumed: false };
+  }
+
+  // ---------------------------------------------------------------- the user
+
+  setProfile(profile: Profile): void {
+    this.require().profile = profile;
+    this.commit({ type: 'profile_set', profile });
+  }
+
+  setSettings(patch: Partial<Settings>): void {
+    const s = this.require();
+    if (patch.agents !== undefined) {
+      if (!Number.isInteger(patch.agents) || patch.agents < MIN_AGENTS || patch.agents > MAX_AGENTS) {
+        throw new ProjectError(`The number of agents must be between ${MIN_AGENTS} and ${MAX_AGENTS}.`);
+      }
+      if (patch.agents !== s.settings.agents) {
+        s.settings.agents = patch.agents;
+        this.say('user', 'count', { agents: patch.agents });
+      }
+    }
+    if (patch.stopOnLowConfidence !== undefined) s.settings.stopOnLowConfidence = patch.stopOnLowConfidence;
+    this.commit({ type: 'settings', settings: s.settings });
+  }
+
+  setPaused(on: boolean): void {
+    const s = this.require();
+    if (s.paused === on) return;
+    s.paused = on;
+    this.say('user', 'pause', { on });
+    this.commit({ type: 'paused', on });
+  }
+
+  finish(): void {
+    const s = this.require();
+    if (s.finished) return;
+    s.finished = true;
+    this.say('user', 'finished', {});
+    this.commit({ type: 'finished' });
+  }
+
+  /** A memo becomes a task at once. Work does not stop for it. */
+  addMemo(text: string, anchor: Anchor | null = null): Task {
+    const s = this.require();
+    const trimmed = text.trim();
+    if (!trimmed) throw new ProjectError('The memo is empty.');
+    if (trimmed.length > 2000) throw new ProjectError('The memo is too long (2000 characters at most).');
+    let piece: Piece | null = null;
+    if (anchor?.piece) {
+      piece = s.pieces.find((p) => p.id === anchor.piece) ?? null;
+      if (!piece) throw new ProjectError('Unknown piece.');
+    }
+    const sourceFile = anchor?.source ? this.rel(anchor.source.replace(/(:\d+){1,2}$/, '')) : null;
+    const file = piece?.file ?? sourceFile;
+    piece ??= file ? (this.latestPieceFor(file) ?? null) : null;
+    const task = this.newTask({
+      kind: 'memo',
+      text: trimmed,
+      anchor: anchor ? { ...anchor, ...(piece && !anchor.label ? { label: piece.name } : {}) } : null,
+      file,
+      piece: piece?.id ?? null,
+      decision: null,
+      // Before any piece exists the memo is about the plan, which the Worker writes.
+      for: s.stage === 'start' || s.stage === 'planning' ? 'worker' : 'agent',
+    });
+    this.say('user', 'memo', { task: task.id });
+    this.commit({ type: 'memo_added', id: task.id, file });
+    return structuredClone(task);
+  }
+
+  /** The user picks an option: confirming an unsure choice, answering, or changing one. */
+  userChoose(id: string, key: string): void {
+    const s = this.require();
+    const d = this.findDecision(id);
+    if (!d.options.some((o) => o.key === key)) throw new ProjectError('Unknown option.');
+    if (d.status === 'open') throw new ProjectError('The proxy is still deciding this one. Try again in a moment.');
+    const label = (k: string | null) => d.options.find((o) => o.key === k)?.label ?? k ?? '';
+    const now = this.iso();
+
+    if (d.status === 'decided' && d.chosen === key) {
+      if (d.flags.includes('unsure')) {
+        d.flags = d.flags.filter((f) => f !== 'unsure');
+        d.decidedBy = 'user';
+        this.say('user', 'confirmed', { decision: d.id });
+        this.commit({ type: 'user_confirmed', id: d.id });
+      }
+      return;
+    }
+
+    const wasWaiting = d.status === 'needs_user';
+    const previous = d.chosen;
+    const proxyChoice = d.proxy?.choice ?? null;
+    s.overrides = s.overrides.filter((o) => o.decisionId !== d.id);
+    if (!wasWaiting && proxyChoice === key && d.unsure === null) {
+      // Back to what the Proxy had chosen with confidence: undo the override.
+      d.decidedBy = 'proxy';
+      d.flags = d.flags.filter((f) => f !== 'user_changed');
+    } else {
+      d.decidedBy = 'user';
+      d.flags = d.flags.filter((f) => f !== 'unsure' && f !== 'user_changed');
+      if (!wasWaiting) d.flags.push('user_changed');
+      if (proxyChoice && proxyChoice !== key) {
+        s.overrides.push({
+          decisionId: d.id,
+          question: d.question,
+          proxyChoiceLabel: label(proxyChoice),
+          userChoiceLabel: label(key),
+          at: now,
+        });
+      }
+    }
+    d.chosen = key;
+    d.status = 'decided';
+    d.decidedAt = now;
+
+    // An answer the asker was waiting for reaches it through read_decisions, but only while it
+    // is still there and still on that piece. Otherwise the answer becomes a task like a change.
+    const piece = d.piece ? (s.pieces.find((p) => p.id === d.piece) ?? null) : null;
+    const asker = s.agents.find((a) => a.n === d.askedBy);
+    const askerStillOnIt =
+      d.askedBy === 0 ||
+      (asker?.live === true &&
+        (piece === null || (piece.agent === d.askedBy && (piece.status === 'building' || piece.status === 'polishing'))));
+    if (!wasWaiting || !askerStillOnIt) {
+      // Work already built on the old choice has to be redone, and only that part.
+      const text = `${d.question} → ${label(key)}`;
+      const pending = s.tasks.find((t) => t.kind === 'redo' && t.decision === d.id && t.status === 'waiting');
+      if (pending) pending.text = text;
+      else {
+        this.newTask({
+          kind: 'redo',
+          text,
+          anchor: piece ? { piece: piece.id, label: piece.name } : null,
+          file: piece?.file ?? null,
+          piece: piece?.id ?? null,
+          decision: d.id,
+          for: piece ? 'agent' : 'worker',
+        });
+      }
+      if (!wasWaiting) this.say('user', 'changed', { decision: d.id, from: label(previous), to: label(key) });
+    }
+    this.commit({ type: 'user_chose', id: d.id, choice: key, wasWaiting }, true);
+  }
+
+  // ---------------------------------------------------------------- the Worker
+
+  setPlan(plan: Plan): void {
+    this.require().plan = plan;
+    this.commit({ type: 'plan_saved' });
+  }
+
+  setStage(stage: Stage | 'done', note?: string): void {
+    const s = this.require();
+    if (s.stage === stage) return;
+    s.stage = stage;
+    this.say('worker', 'stage', { stage, ...(note?.trim() ? { text: note.trim() } : {}) });
+    this.commit({ type: 'stage', stage });
+  }
+
+  /**
+   * Register the pieces of one screen. One file belongs to one piece per stage, which is
+   * what lets many agents edit at once without stepping on each other.
+   */
+  addPieces(stage: BuildStage, screen: string, inputs: PieceInput[], opts: { shared?: string; note?: string } = {}): Piece[] {
+    const s = this.require();
+    if (inputs.length === 0) throw new ProjectError('Pass at least one piece.');
+    const now = this.iso();
+    const seen = new Set(s.pieces.filter((p) => p.stage === stage).map((p) => p.file));
+    // Check every piece before adding any, so a rejected call leaves nothing behind.
+    const checked = inputs.map((input) => {
+      const name = input.name.trim();
+      if (!name) throw new ProjectError('Every piece needs a name.');
+      const file = this.rel(input.file);
+      if (!file) throw new ProjectError(`"${input.file}" is outside the project folder.`);
+      if (file.toLowerCase().startsWith('.matryoshka')) throw new ProjectError('Pieces cannot live in .matryoshka/.');
+      if (seen.has(file)) {
+        throw new ProjectError(`"${file}" already belongs to another piece of the ${stage} stage. One file, one piece.`);
+      }
+      seen.add(file);
+      return { name, file, brief: input.brief.trim() };
+    });
+    const created: Piece[] = [];
+    for (const { name, file, brief } of checked) {
+      const piece: Piece = {
+        id: `pc_${String(s.pieces.length + 1).padStart(3, '0')}`,
+        stage,
+        screen: screen.trim() || '-',
+        name,
+        file,
+        brief,
+        status: 'waiting',
+        agent: null,
+        polish: 0,
+        edits: 0,
+        lastEditAt: null,
+        summary: null,
+        createdAt: now,
+        doneAt: null,
+      };
+      s.pieces.push(piece);
+      created.push(piece);
+    }
+    if (opts.shared?.trim()) s.briefs[stage] = opts.shared.trim();
+    if (s.stageDoneTold === stage) s.stageDoneTold = null;
+    this.say('worker', 'split', {
+      stage,
+      screen: screen.trim(),
+      pieces: created.map((p) => p.name),
+      ...(opts.note?.trim() ? { text: opts.note.trim() } : {}),
+    });
+    this.commit({ type: 'pieces_added', stage, ids: created.map((p) => p.id) });
+    return structuredClone(created);
+  }
+
+  /** What the Worker should do now, or null when there is nothing for it to do yet. */
+  workerWork(): WorkerWork {
+    const s = this.require();
+    this.reap();
+    if (s.finished) return { status: 'finished' };
+    if (s.resting) {
+      s.resting = false;
+      this.commit(null);
+    }
+
+    const mine = s.tasks.filter((t) => t.for === 'worker' && t.status === 'waiting');
+    if (mine.length > 0) {
+      const now = this.iso();
+      for (const t of mine) {
+        t.status = 'working';
+        t.agent = 0;
+        t.takenAt = now;
+        this.say('worker', 'task_taken', { task: t.id });
+      }
+      this.commit({ type: 'tasks_taken', agent: 0, ids: mine.map((t) => t.id) });
+      return { status: 'tasks', tasks: structuredClone(mine) };
+    }
+
+    const agents = this.agentsToSpawn();
+    if (agents.length > 0) {
+      const now = this.iso();
+      for (const n of agents) this.agent(n).spawnedAt = now;
+      this.commit({ type: 'spawn', agents });
+      return { status: 'spawn', agents };
+    }
+
+    const stage = this.buildStage();
+    if (stage && s.stageDoneTold !== stage && this.stageIsDone(stage)) {
+      s.stageDoneTold = stage;
+      this.commit({ type: 'stage_done', stage });
+      return { status: 'stage_done', stage };
+    }
+    return null;
+  }
+
+  /** The Worker stops waiting after a long idle time. Shown in the UI. */
+  rest(): void {
+    const s = this.require();
+    if (s.resting) return;
+    s.resting = true;
+    this.commit({ type: 'rest' });
+  }
+
+  /** True while someone is working or something is waiting to be picked up. */
+  busy(): boolean {
+    const s = this.require();
+    return (
+      s.agents.some((a) => a.live || this.spawning(a)) ||
+      s.tasks.some((t) => t.status !== 'done') ||
+      s.pieces.some((p) => p.status !== 'done') ||
+      s.stage === 'planning' ||
+      s.stage === 'start'
+    );
+  }
+
+  // ---------------------------------------------------------------- the agents
+
+  /** An agent says which number it is. The hook on this call ties its Claude Code id to the number. */
+  join(n: number): { agents: number; stage: string } {
+    const s = this.require();
+    const a = this.agent(n);
+    a.live = true;
+    a.spawnedAt = null;
+    a.continuations = 0;
+    a.lastSeenAt = this.iso();
+    this.commit({ type: 'agent_joined', agent: n });
+    return { agents: s.settings.agents, stage: s.stage };
+  }
+
+  /** Called by the hook that sees an agent's `join`: later hook events carry only the id. */
+  bindAgent(agentId: string, n: number): void {
+    const s = this.require();
+    if (!Number.isInteger(n) || n < 1 || n > MAX_AGENTS) return;
+    for (const other of s.agents) if (other.agentId === agentId && other.n !== n) other.agentId = null;
+    const a = this.agent(n);
+    // The subagent that had this number before is retired: its edits are refused from now on.
+    if (a.agentId && a.agentId !== agentId) {
+      s.retired.push(a.agentId);
+      if (s.retired.length > RETIRED_LIMIT) s.retired.splice(0, s.retired.length - RETIRED_LIMIT);
+    }
+    s.retired = s.retired.filter((id) => id !== agentId);
+    a.agentId = agentId;
+    this.commit(null);
+  }
+
+  /** Next work for an agent: waiting tasks first, then pieces, then polishing. */
+  nextTask(n: number): NextWork {
+    const s = this.require();
+    const a = this.agent(n);
+    a.live = true;
+    a.spawnedAt = null;
+    a.continuations = 0;
+    a.lastSeenAt = this.iso();
+
+    // Unfinished work comes back first, so a forgotten finish_piece cannot strand a piece.
+    const heldTask = s.tasks.find((t) => t.status === 'working' && t.agent === n);
+    if (heldTask) {
+      this.commit(null);
+      return this.taskWork(heldTask, true);
+    }
+    const held = s.pieces.find((p) => p.agent === n && (p.status === 'building' || p.status === 'polishing'));
+    if (held) {
+      this.commit(null);
+      return held.status === 'building'
+        ? { kind: 'piece', piece: structuredClone(held), brief: s.briefs[held.stage] ?? '', again: true }
+        : { kind: 'polish', piece: structuredClone(held), brief: s.briefs[held.stage] ?? '' };
+    }
+
+    const stop = s.finished ? 'finished' : s.paused ? 'paused' : n > s.settings.agents ? 'reduced' : null;
+    if (stop) {
+      this.letGo(a);
+      this.commit({ type: 'agent_ended', agent: n, reason: stop });
+      return { kind: 'none', reason: stop };
+    }
+
+    const task = s.tasks.find((t) => this.takeable(t, n));
+    if (task) {
+      this.assign(task, n);
+      this.commit({ type: 'task_taken', agent: n, id: task.id });
+      return this.taskWork(task, false);
+    }
+
+    const stage = this.buildStage();
+    if (stage) {
+      const piece = s.pieces.find((p) => this.pieceTakeable(p, stage, n));
+      if (piece) {
+        piece.status = 'building';
+        piece.agent = n;
+        a.piece = piece.id;
+        this.commit({ type: 'piece_taken', agent: n, id: piece.id });
+        return { kind: 'piece', piece: structuredClone(piece), brief: s.briefs[stage] ?? '', again: false };
+      }
+      const polish = s.pieces.find((p) => this.polishable(p, stage));
+      if (polish) {
+        polish.status = 'polishing';
+        polish.agent = n;
+        a.piece = polish.id;
+        this.commit({ type: 'polish_taken', agent: n, id: polish.id });
+        return { kind: 'polish', piece: structuredClone(polish), brief: s.briefs[stage] ?? '' };
+      }
+    }
+
+    this.letGo(a);
+    this.commit({ type: 'agent_ended', agent: n, reason: 'no_work' });
+    return { kind: 'none', reason: 'no_work' };
+  }
+
+  /** One line of progress. Returns memos that arrived for the file this agent is working on. */
+  report(n: number, text: string): Task[] {
+    const a = this.agent(n);
+    a.say = text.trim().slice(0, 200);
+    a.lastSeenAt = this.iso();
+    const delivered = this.deliverToOwner(n);
+    this.commit(delivered.length > 0 ? { type: 'tasks_delivered', agent: n, ids: delivered.map((t) => t.id) } : null);
+    return structuredClone(delivered);
+  }
+
+  finishPiece(n: number, id: string, summary: string): void {
+    const s = this.require();
+    const piece = s.pieces.find((p) => p.id === id);
+    if (!piece) throw new ProjectError(`Unknown piece id: ${id}`);
+    if (piece.agent !== n || (piece.status !== 'building' && piece.status !== 'polishing')) {
+      throw new ProjectError(`Piece ${id} is not yours to finish. Call next_task.`);
+    }
+    const waiting = s.tasks.filter((t) => t.status === 'working' && t.agent === n);
+    if (waiting.length > 0) {
+      throw new ProjectError(
+        `Handle ${waiting.map((t) => t.id).join(', ')} first (they are about this file), call resolve_task for each, then finish_piece.`,
+      );
+    }
+    if (piece.status === 'polishing') piece.polish += 1;
+    piece.status = 'done';
+    piece.summary = summary.trim().slice(0, 300) || piece.summary;
+    piece.doneAt = this.iso();
+    const a = this.agent(n);
+    a.piece = null;
+    a.editing = false;
+    a.lastSeenAt = piece.doneAt;
+    this.commit({ type: 'piece_done', agent: n, id });
+  }
+
+  /** `n` is 0 for the Worker. */
+  resolveTask(n: number, id: string, summary: string): void {
+    const s = this.require();
+    const task = s.tasks.find((t) => t.id === id);
+    if (!task) throw new ProjectError(`Unknown task id: ${id}`);
+    if (task.status === 'done') return;
+    if (task.status !== 'working' || task.agent !== n) throw new ProjectError(`Task ${id} is not yours. Call next_task.`);
+    task.status = 'done';
+    task.stepsDone = 3;
+    task.summary = summary.trim().slice(0, 300) || null;
+    task.doneAt = this.iso();
+    if (n > 0) this.agent(n).lastSeenAt = task.doneAt;
+    this.say(n === 0 ? 'worker' : 'agent', 'task_done', { task: id }, n || undefined);
+    this.commit({ type: 'task_done', agent: n, id });
+  }
+
+  // ---------------------------------------------------------------- decisions
+
+  /**
+   * Register decision points. The asker's recommendation stays on the server.
+   * Decisions over the cap for one call are settled with the asker's recommendation.
+   */
+  openDecisions(asker: { agent: number; piece?: string | null }, inputs: DecisionInput[]): Decision[] {
+    const s = this.require();
+    if (inputs.length === 0) throw new ProjectError('Pass at least one decision.');
+    for (const input of inputs) validateDecisionInput(input);
+    const piece = asker.piece ? (s.pieces.find((p) => p.id === asker.piece) ?? null) : null;
+    if (asker.piece && !piece) throw new ProjectError(`Unknown piece id: ${asker.piece}`);
+    const stage: Stage = piece?.stage ?? (s.stage === 'start' ? 'planning' : s.stage === 'done' ? 'develop' : s.stage);
+    const now = this.iso();
+    const created: Decision[] = [];
+    inputs.forEach((input, i) => {
+      const overCap = i >= CALL_CAP;
+      const decision: Decision = {
+        id: `dp_${String(s.decisions.length + 1).padStart(3, '0')}`,
+        stage,
+        piece: piece?.id ?? null,
+        askedBy: asker.agent,
+        question: input.question.trim(),
+        options: input.options.map((o) => ({ key: o.key, label: o.label.trim(), ...(o.tradeoff ? { tradeoff: o.tradeoff.trim() } : {}) })),
+        impact: input.impact,
+        recommendation: input.recommendation,
+        proxy: null,
+        status: overCap ? 'decided' : 'open',
+        chosen: overCap ? input.recommendation : null,
+        decidedBy: overCap ? 'asker' : null,
+        flags: overCap ? ['over_cap'] : [],
+        unsure: null,
+        threshold: null,
+        createdAt: now,
+        decidedAt: overCap ? now : null,
+      };
+      s.decisions.push(decision);
+      created.push(decision);
+    });
+    if (asker.agent > 0) this.agent(asker.agent).lastSeenAt = now;
+    this.say(asker.agent === 0 ? 'worker' : 'agent', 'ask', { decisions: created.map((d) => d.id) }, asker.agent || undefined);
+    this.commit({ type: 'decisions_opened', by: asker.agent, ids: created.map((d) => d.id) }, true);
+    return structuredClone(created);
+  }
+
+  /**
+   * Everything the Proxy needs to judge, assembled here rather than written by the asker,
+   * so the asker's opinion cannot leak in and the same input can be replayed.
+   */
+  proxyContext(ids: string[]): Record<string, unknown> {
+    const s = this.require();
+    const targets = ids.map((id) => this.findDecision(id));
+    const label = (d: Decision, key: string | null) => d.options.find((o) => o.key === key)?.label ?? key;
+    return {
+      user_request: s.request,
+      user_preferences: s.profile
+        ? {
+            what_matters_more: PROFILE_LABELS.pace[s.profile.pace],
+            mood: PROFILE_LABELS.mood[s.profile.mood],
+            feature_scope: PROFILE_LABELS.scope[s.profile.scope],
+          }
+        : null,
+      earlier_decisions: s.decisions
+        .filter((d) => d.status === 'decided' && !ids.includes(d.id))
+        .slice(-30)
+        .map((d) => ({ question: d.question, chosen: label(d, d.chosen), decided_by: d.decidedBy })),
+      times_the_user_overruled_you: s.overrides.map((o) => ({
+        question: o.question,
+        you_chose: o.proxyChoiceLabel,
+        user_chose: o.userChoiceLabel,
+      })),
+      decisions_to_make: targets.map((d) => ({
+        id: d.id,
+        question: d.question,
+        impact: d.impact,
+        options: d.options,
+        already_answered: d.status !== 'open',
+      })),
+    };
+  }
+
+  /** Record the Proxy's answers and apply the verdict rules. */
+  submitChoices(choices: ChoiceInput[]): { recorded: string[]; errors: { id: string; error: string }[] } {
+    const s = this.require();
+    const recorded: string[] = [];
+    const errors: { id: string; error: string }[] = [];
+    const now = this.iso();
+    for (const c of choices) {
+      const d = s.decisions.find((x) => x.id === c.id);
+      if (!d) errors.push({ id: c.id, error: 'Unknown decision id.' });
+      else if (d.status !== 'open') errors.push({ id: c.id, error: 'This decision has already been answered.' });
+      else if (!d.options.some((o) => o.key === c.choice)) {
+        errors.push({ id: c.id, error: `choice must be one of: ${d.options.map((o) => o.key).join(', ')}` });
+      } else if (!(c.confidence >= 0 && c.confidence <= 1)) {
+        errors.push({ id: c.id, error: 'confidence must be a number between 0 and 1.' });
+      } else {
+        const answer: ProxyAnswer = { choice: c.choice, confidence: c.confidence, reason: c.reason.trim() };
+        const v = judge({ decision: d, answer, profile: s.profile, stopOnLowConfidence: s.settings.stopOnLowConfidence });
+        d.proxy = answer;
+        d.status = v.status;
+        d.chosen = v.chosen;
+        d.decidedBy = v.decidedBy;
+        d.flags = v.flags;
+        d.unsure = v.unsure;
+        d.threshold = v.threshold;
+        d.decidedAt = v.status === 'decided' ? now : null;
+        recorded.push(d.id);
+      }
+    }
+    if (recorded.length > 0) this.commit({ type: 'proxy_answered', ids: recorded }, true);
+    return { recorded, errors };
+  }
+
+  decisionsById(ids: string[]): Decision[] {
+    return structuredClone(ids.map((id) => this.findDecision(id)));
+  }
+
+  /** An agent waiting for answers is alive, however long the user takes. */
+  stillAsking(ids: string[]): void {
+    const now = this.iso();
+    for (const id of ids) {
+      const d = this.findDecision(id);
+      const a = d.askedBy > 0 ? this.require().agents.find((x) => x.n === d.askedBy) : undefined;
+      if (a?.live) a.lastSeenAt = now;
+    }
+  }
+
+  // ---------------------------------------------------------------- hooks
+
+  /**
+   * An edit is about to happen. Refuses it when the file is being edited by another agent,
+   * which is what keeps two agents out of one file.
+   */
+  hookPreEdit(agentId: string | null, file: string): { deny?: string } {
+    if (!this.state) return {};
+    const s = this.state;
+    const rel = this.rel(file);
+    if (!rel) return {};
+    if (agentId && s.retired.includes(agentId)) {
+      return { deny: 'Another agent has taken over your number and your work. Do not edit anything more. End now.' };
+    }
+    const a = agentId ? s.agents.find((x) => x.agentId === agentId) : undefined;
+    // An unknown subagent is let through: a failed `join` must not lock every agent out.
+    if (!a) return {};
+    if (!a.live) {
+      // Let go (told there is no work, or silent too long): what it held may be someone else's now.
+      return { deny: 'You hold no work right now. Call next_task before editing anything.' };
+    }
+    const owner = this.fileOwner(rel);
+    if (owner !== null && owner !== a.n) {
+      return { deny: `Agent ${owner} is editing ${rel} right now. Leave this file alone and work on your own piece. A memo about this file goes to agent ${owner}.` };
+    }
+    a.file = rel;
+    a.editing = true;
+    a.lastSeenAt = this.iso();
+    for (const t of s.tasks) {
+      if (t.status === 'working' && t.agent === a.n && (t.file === null || t.file === rel)) t.stepsDone = Math.max(t.stepsDone, 1);
+    }
+    this.commit({ type: 'edit_start', agent: a.n, file: rel });
+    return {};
+  }
+
+  /** An edit finished. Returns memos to slip into the agent's context, if any arrived for its file. */
+  hookPostEdit(agentId: string | null, file: string): { context?: string } {
+    if (!this.state) return {};
+    const s = this.state;
+    const rel = this.rel(file);
+    const a = agentId ? s.agents.find((x) => x.agentId === agentId) : undefined;
+    if (!a || !rel) return {};
+    const now = this.iso();
+    a.file = rel;
+    a.editing = false;
+    a.edits += 1;
+    a.lastSeenAt = now;
+    const piece = s.pieces.find((p) => p.file === rel && p.agent === a.n && (p.status === 'building' || p.status === 'polishing'));
+    const touched = piece ?? this.latestPieceFor(rel);
+    if (touched) {
+      touched.edits += 1;
+      touched.lastEditAt = now;
+    }
+    for (const t of s.tasks) {
+      if (t.status === 'working' && t.agent === a.n && (t.file === null || t.file === rel)) t.stepsDone = Math.max(t.stepsDone, 2);
+    }
+    const delivered = this.deliverToOwner(a.n);
+    this.commit({ type: 'edit_done', agent: a.n, file: rel, ...(delivered.length ? { delivered: delivered.map((t) => t.id) } : {}) });
+    if (delivered.length === 0) return {};
+    return {
+      context:
+        `The user left ${delivered.length === 1 ? 'a memo' : 'memos'} about the file you are working on. ` +
+        'Apply it as part of your current work, then call resolve_task for it.\n' +
+        delivered.map((t) => `- ${t.id}: ${t.text}`).join('\n'),
+    };
+  }
+
+  /** An agent is about to end. Keeps it going when it holds unfinished work or more is waiting. */
+  hookSubagentStop(agentId: string | null): { block?: string } {
+    if (!this.state || !agentId) return {};
+    const s = this.state;
+    const a = s.agents.find((x) => x.agentId === agentId);
+    if (!a) return {};
+    // Already let go: a replacement with the same number may be starting, so never call it back.
+    if (!a.live) return {};
+    const heldTasks = s.tasks.filter((t) => t.status === 'working' && t.agent === a.n);
+    const held = s.pieces.find((p) => p.agent === a.n && (p.status === 'building' || p.status === 'polishing'));
+    let block: string | undefined;
+    if (a.continuations < MAX_CONTINUATIONS && !s.finished) {
+      if (heldTasks.length > 0) {
+        block = `Do not stop yet. You have not finished ${heldTasks.map((t) => t.id).join(', ')}. Finish, call resolve_task, then call next_task.`;
+      } else if (held) {
+        block = `Do not stop yet. You have not finished piece ${held.id} (${held.file}). Finish it, call finish_piece, then call next_task.`;
+      } else if (!s.paused && a.n <= s.settings.agents && this.hasWorkFor(a.n)) {
+        block = 'Do not stop yet. More work is waiting. Call next_task.';
+      }
+    }
+    if (block) {
+      a.continuations += 1;
+      a.lastSeenAt = this.iso();
+      this.commit({ type: 'agent_continued', agent: a.n });
+      return { block };
+    }
+    this.letGo(a);
+    this.commit({ type: 'agent_ended', agent: a.n, reason: 'stopped' });
+    return {};
+  }
+
+  /** The Worker's turn is about to end. Asks it once to keep waiting while the project is running. */
+  hookStop(stopHookActive: boolean): { block?: string } {
+    const s = this.state;
+    if (!s || s.finished || s.resting || stopHookActive) return {};
+    if (!this.busy()) return {};
+    return {
+      block:
+        'Matryoshka is still running: agents are working or work is waiting. Call the wait_for_work tool and act on its result. ' +
+        'Only if the user told you in this conversation to stop, stop.',
+    };
+  }
+
+  // ---------------------------------------------------------------- waiting
+
+  /** Resolve when `predicate` holds, or with `false` after `timeoutMs` or when `signal` aborts. */
+  waitFor(predicate: () => boolean, timeoutMs: number, signal?: AbortSignal): Promise<boolean> {
+    if (predicate()) return Promise.resolve(true);
+    if (signal?.aborted) return Promise.resolve(false);
+    return new Promise((resolve) => {
+      const onAbort = () => {
+        cleanup();
+        resolve(false);
+      };
+      const onChange = () => {
+        if (predicate()) {
+          cleanup();
+          resolve(true);
+        }
+      };
+      const timer = setTimeout(() => {
+        cleanup();
+        resolve(false);
+      }, timeoutMs);
+      const cleanup = () => {
+        clearTimeout(timer);
+        this.off('change', onChange);
+        signal?.removeEventListener('abort', onAbort);
+      };
+      this.on('change', onChange);
+      signal?.addEventListener('abort', onAbort, { once: true });
+    });
+  }
+
+  /** True when `workerWork` would return something. Does not change anything. */
+  workerHasWork(): boolean {
+    const s = this.require();
+    if (s.finished) return true;
+    if (s.tasks.some((t) => t.for === 'worker' && t.status === 'waiting')) return true;
+    if (this.agentsToSpawn().length > 0) return true;
+    const stage = this.buildStage();
+    return stage !== null && s.stageDoneTold !== stage && this.stageIsDone(stage);
+  }
+
+  // ---------------------------------------------------------------- internals
+
+  /** Path relative to the project folder with forward slashes, or null when outside it. */
+  rel(file: string): string | null {
+    const relative = path.relative(this.dir, path.resolve(this.dir, file));
+    if (relative === '' || relative.startsWith('..') || path.isAbsolute(relative)) return null;
+    return relative.split(path.sep).join('/');
+  }
+
+  private iso(): string {
+    return new Date(this.clock()).toISOString();
+  }
+
+  private agent(n: number): AgentState {
+    const s = this.require();
+    if (!Number.isInteger(n) || n < 1 || n > MAX_AGENTS) throw new ProjectError(`Agent numbers run from 1 to ${MAX_AGENTS}.`);
+    let a = s.agents.find((x) => x.n === n);
+    if (!a) {
+      a = { n, agentId: null, live: false, spawnedAt: null, piece: null, file: null, editing: false, say: '', edits: 0, continuations: 0, lastSeenAt: null };
+      s.agents.push(a);
+      s.agents.sort((x, y) => x.n - y.n);
+    }
+    return a;
+  }
+
+  private spawning(a: AgentState): boolean {
+    return a.spawnedAt !== null && this.clock() - Date.parse(a.spawnedAt) < SPAWN_GRACE_MS;
+  }
+
+  /** The build stage agents are working in, or null (planning, or everything built). */
+  private buildStage(): BuildStage | null {
+    const stage = this.require().stage;
+    return stage === 'design' || stage === 'develop' ? stage : null;
+  }
+
+  /** Who is editing this file now: the agent building its piece, or fixing a task on it. */
+  private fileOwner(file: string): number | null {
+    const s = this.require();
+    const piece = s.pieces.find((p) => p.file === file && (p.status === 'building' || p.status === 'polishing'));
+    if (piece?.agent) return piece.agent;
+    const task = s.tasks.find((t) => t.status === 'working' && t.file === file && (t.agent ?? 0) > 0);
+    return task?.agent ?? null;
+  }
+
+  private latestPieceFor(file: string): Piece | undefined {
+    return this.require()
+      .pieces.filter((p) => p.file === file)
+      .at(-1);
+  }
+
+  /** A waiting task agent `n` may take (any agent when `n` is null). */
+  private takeable(t: Task, n: number | null): boolean {
+    if (t.status !== 'waiting' || t.for !== 'agent') return false;
+    if (t.file === null) return true;
+    // A task about a piece nobody has started goes to whoever builds that piece.
+    if (this.waitingPieceFor(t.file)) return false;
+    const owner = this.fileOwner(t.file);
+    return owner === null || owner === n;
+  }
+
+  /** A waiting piece agent `n` may take: not while another agent is fixing a task in its file. */
+  private pieceTakeable(p: Piece, stage: BuildStage, n: number | null): boolean {
+    if (p.stage !== stage || p.status !== 'waiting') return false;
+    const owner = this.fileOwner(p.file);
+    return owner === null || owner === n;
+  }
+
+  private waitingPieceFor(file: string): Piece | undefined {
+    const stage = this.buildStage();
+    return stage ? this.require().pieces.find((p) => p.stage === stage && p.status === 'waiting' && p.file === file) : undefined;
+  }
+
+  private polishable(p: Piece, stage: BuildStage): boolean {
+    const s = this.require();
+    if (p.stage !== stage || p.status !== 'done') return false;
+    if (p.polish >= POLISH_PASSES[s.profile?.pace ?? 'auto']) return false;
+    // Wait until every piece of the stage is taken, and stay out of files with open tasks.
+    if (s.pieces.some((x) => x.stage === stage && x.status === 'waiting')) return false;
+    return !s.tasks.some((t) => t.status !== 'done' && t.file === p.file);
+  }
+
+  private hasWorkFor(n: number): boolean {
+    const s = this.require();
+    if (s.tasks.some((t) => this.takeable(t, n))) return true;
+    const stage = this.buildStage();
+    if (!stage) return false;
+    return s.pieces.some((p) => this.pieceTakeable(p, stage, n) || this.polishable(p, stage));
+  }
+
+  private assign(task: Task, n: number): void {
+    task.status = 'working';
+    task.agent = n;
+    task.takenAt = this.iso();
+    this.say('agent', 'task_taken', { task: task.id }, n);
+  }
+
+  private taskWork(task: Task, again: boolean): NextWork {
+    const s = this.require();
+    return {
+      kind: 'task',
+      task: structuredClone(task),
+      piece: structuredClone(s.pieces.find((p) => p.id === task.piece) ?? null),
+      decision: structuredClone(s.decisions.find((d) => d.id === task.decision) ?? null),
+      again,
+    };
+  }
+
+  /** Hand waiting tasks about a file to the agent that is editing that file. */
+  private deliverToOwner(n: number): Task[] {
+    const s = this.require();
+    const mine = s.tasks.filter((t) => t.status === 'waiting' && t.for === 'agent' && t.file !== null && this.fileOwner(t.file) === n);
+    for (const t of mine) this.assign(t, n);
+    return mine;
+  }
+
+  /** Numbers of agents the Worker should start now. */
+  private agentsToSpawn(): number[] {
+    const s = this.require();
+    if (s.paused || s.finished || s.stage === 'start' || s.stage === 'planning') return [];
+    const active = s.agents.filter((a) => a.live || this.spawning(a));
+    const free = s.settings.agents - active.length;
+    if (free <= 0) return [];
+    const stage = this.buildStage();
+    const work =
+      s.tasks.filter((t) => this.takeable(t, null)).length +
+      (stage ? s.pieces.filter((p) => this.pieceTakeable(p, stage, null) || this.polishable(p, stage)).length : 0);
+    const want = Math.min(free, work);
+    const numbers: number[] = [];
+    for (let n = 1; n <= s.settings.agents && numbers.length < want; n++) {
+      if (!active.some((a) => a.n === n)) numbers.push(n);
+    }
+    return numbers;
+  }
+
+  private stageIsDone(stage: BuildStage): boolean {
+    const s = this.require();
+    const pieces = s.pieces.filter((p) => p.stage === stage);
+    if (pieces.length === 0 || pieces.some((p) => p.status !== 'done')) return false;
+    if (pieces.some((p) => this.polishable(p, stage))) return false;
+    return !s.tasks.some((t) => t.for === 'agent' && t.status !== 'done');
+  }
+
+  /** The agent is no longer running: hand back whatever it held. */
+  private letGo(a: AgentState): void {
+    const s = this.require();
+    a.live = false;
+    a.spawnedAt = null;
+    a.editing = false;
+    a.continuations = 0;
+    a.piece = null;
+    for (const p of s.pieces) {
+      if (p.agent !== a.n) continue;
+      if (p.status === 'building') {
+        p.status = 'waiting';
+        p.agent = null;
+      } else if (p.status === 'polishing') p.status = 'done';
+    }
+    for (const t of s.tasks) {
+      if (t.status === 'working' && t.agent === a.n) {
+        t.status = 'waiting';
+        t.agent = null;
+        t.takenAt = null;
+        t.stepsDone = 0;
+      }
+    }
+    // A question it never got the Proxy's answer to would stay open forever: settle it with
+    // what the agent itself would have picked. The user can still change it.
+    for (const d of s.decisions) {
+      if (d.askedBy === a.n && d.status === 'open') {
+        d.status = 'decided';
+        d.chosen = d.recommendation;
+        d.decidedBy = 'asker';
+        d.decidedAt = this.iso();
+      }
+    }
+  }
+
+  /** Let go of agents that have been silent too long (crashed or cancelled without a stop event). */
+  private reap(): void {
+    const s = this.require();
+    const now = this.clock();
+    const gone = s.agents.filter((a) => a.live && a.lastSeenAt !== null && now - Date.parse(a.lastSeenAt) > this.staleMs);
+    for (const a of gone) this.letGo(a);
+    if (gone.length > 0) this.commit({ type: 'agents_reaped', agents: gone.map((a) => a.n) });
+  }
+
+  private newTask(input: Pick<Task, 'kind' | 'text' | 'anchor' | 'file' | 'piece' | 'decision' | 'for'>): Task {
+    const s = this.require();
+    const task: Task = {
+      id: `task_${String(s.tasks.length + 1).padStart(3, '0')}`,
+      status: 'waiting',
+      agent: null,
+      stepsDone: 0,
+      summary: null,
+      createdAt: this.iso(),
+      takenAt: null,
+      doneAt: null,
+      ...input,
+    };
+    s.tasks.push(task);
+    return task;
+  }
+
+  private say(who: FeedItem['who'], kind: FeedKind, data: Record<string, unknown>, agent?: number): void {
+    const s = this.require();
+    s.feedSeq += 1;
+    s.feed.push({ id: s.feedSeq, at: this.iso(), who, ...(agent ? { agent } : {}), kind, data });
+    if (s.feed.length > FEED_LIMIT) s.feed.splice(0, s.feed.length - FEED_LIMIT);
+  }
+
+  private findDecision(id: string): Decision {
+    const d = this.require().decisions.find((x) => x.id === id);
+    if (!d) throw new ProjectError(`Unknown decision id: ${id}`);
+    return d;
+  }
+
+  private require(): ProjectState {
+    if (!this.state) throw new ProjectError('No project here yet. Run /matryoshka:start first.');
+    return this.state;
+  }
+
+  /** Persist, append to the logs, and notify listeners. */
+  private commit(event: Record<string, unknown> | null, decision = false): void {
+    const s = this.require();
+    s.updatedAt = this.iso();
+    fs.mkdirSync(this.metaDir, { recursive: true });
+    const file = path.join(this.metaDir, 'state.json');
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(s, null, 2));
+    fs.renameSync(tmp, file);
+    if (event) {
+      const line = `${JSON.stringify({ at: s.updatedAt, ...event })}\n`;
+      fs.appendFileSync(path.join(this.metaDir, 'activity.jsonl'), line);
+      if (decision) fs.appendFileSync(path.join(this.metaDir, 'decisions.jsonl'), line);
+    }
+    this.emit('change');
+  }
+}
+
+function validateDecisionInput(input: DecisionInput): void {
+  if (!input.question.trim()) throw new ProjectError('A decision needs a question.');
+  if (input.options.length < 2 || input.options.length > 4) {
+    throw new ProjectError(`"${input.question}": give 2 to 4 options.`);
+  }
+  const keys = input.options.map((o) => o.key);
+  if (new Set(keys).size !== keys.length) throw new ProjectError(`"${input.question}": option keys must be unique.`);
+  if (input.options.some((o) => !o.key.trim() || !o.label.trim())) {
+    throw new ProjectError(`"${input.question}": every option needs a key and a label.`);
+  }
+  if (!keys.includes(input.recommendation)) {
+    throw new ProjectError(`"${input.question}": recommendation must be one of the option keys.`);
+  }
+}
