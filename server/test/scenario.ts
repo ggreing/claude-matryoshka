@@ -1,7 +1,9 @@
+import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { startHttp, type HttpHandle } from '../src/http.js';
+import { startHttp, type HttpHandle, type PreviewLike } from '../src/http.js';
+import { Preview, type PreviewSnapshot } from '../src/preview.js';
 import { Project } from '../src/store.js';
 
 /**
@@ -16,7 +18,48 @@ export interface Scene {
   project: Project;
   http: HttpHandle;
   dir: string;
+  /** The app's preview: the real one, a stand-in whose status the test sets, or none. */
+  preview: Preview | FakePreview | null;
   close(): Promise<void>;
+}
+
+const root = path.resolve(import.meta.dirname, '../..');
+export const templateDir = path.join(root, 'template');
+export const runner = path.join(root, 'server/preview/runner.mjs');
+
+/** A preview that is whatever the test says it is: for the states that are slow or hard to cause for real. */
+export class FakePreview extends EventEmitter implements PreviewLike {
+  retried = 0;
+  private now: PreviewSnapshot = { status: 'off', origin: 'http://127.0.0.1:9', since: new Date().toISOString(), error: null };
+  snapshot(): PreviewSnapshot {
+    return this.now;
+  }
+  set(next: Partial<PreviewSnapshot>): void {
+    this.now = { ...this.now, since: new Date().toISOString(), error: null, ...next };
+    this.emit('change');
+  }
+  reserve(): Promise<number> {
+    return Promise.resolve(9);
+  }
+  retry(): void {
+    this.retried++;
+  }
+}
+
+/** Instead of installing: point at the packages of a folder where they are installed already. */
+export const linkModules = (from: string) => ({
+  command: process.execPath,
+  args: ['-e', `require('node:fs').symlinkSync(${JSON.stringify(path.join(from, 'node_modules'))}, 'node_modules', 'junction')`],
+});
+
+/** Wait until the preview is up (or has failed). */
+export async function settled(preview: Preview, ms = 180_000): Promise<PreviewSnapshot> {
+  const end = Date.now() + ms;
+  for (;;) {
+    const now = preview.snapshot();
+    if (now.status === 'ready' || now.status === 'failed' || Date.now() > end) return now;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
 }
 
 export type Until = 'start' | 'plan' | 'build';
@@ -29,7 +72,17 @@ const SCREENS: [string, string[]][] = [
 ];
 const SAYS = ['간격을 맞추는 중', '글자 크기를 정하는 중', '버튼 상태를 만드는 중', '좁은 화면을 맞추는 중', '빈 상태를 채우는 중', '색을 토큰으로 바꾸는 중'];
 
-export async function scene(opts: { agents?: number; until?: Until; seconds?: number } = {}): Promise<Scene> {
+export async function scene(
+  opts: {
+    agents?: number;
+    until?: Until;
+    seconds?: number;
+    /** 'real': the template with a small app on it, installed and running. 'fake': a stand-in. */
+    app?: 'real' | 'fake';
+    /** With a real app: a folder whose installed packages are used instead of installing again. */
+    modules?: string;
+  } = {},
+): Promise<Scene> {
   const agents = opts.agents ?? 10;
   const until = opts.until ?? 'build';
   const total = opts.seconds ?? (until === 'start' ? 12 : until === 'plan' ? 75 : 260);
@@ -182,13 +235,34 @@ export async function scene(opts: { agents?: number; until?: Until; seconds?: nu
   }
   at(total);
 
-  const http = await startHttp(project, { uiDir: path.resolve(import.meta.dirname, '../ui') });
+  let http: HttpHandle | null = null;
+  const preview =
+    opts.app === 'real'
+      ? new Preview({
+          projectDir: dir,
+          templateDir,
+          runner,
+          workspace: async () => new URL(http!.url).origin,
+          ...(opts.modules ? { install: linkModules(opts.modules) } : {}),
+        })
+      : opts.app === 'fake'
+        ? new FakePreview()
+        : null;
+  http = await startHttp(project, { uiDir: path.resolve(import.meta.dirname, '../ui'), ...(preview ? { preview } : {}) });
+  if (preview instanceof Preview) {
+    preview.begin();
+    // What the Worker and the agents would have written by now: four screens of a small app.
+    fs.cpSync(path.join(import.meta.dirname, 'fixtures/bakery'), path.join(dir, 'src'), { recursive: true });
+  }
+  const handle = http;
   return {
     project,
-    http,
+    http: handle,
     dir,
+    preview,
     async close() {
-      await http.close();
+      if (preview instanceof Preview) await preview.stop();
+      await handle.close();
       fs.rmSync(dir, { recursive: true, force: true });
     },
   };

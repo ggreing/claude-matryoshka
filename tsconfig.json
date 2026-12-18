@@ -9,5 +9,6 @@
     "skipLibCheck": true,
     "types": ["node"]
   },
-  "include": ["server/src", "server/test"]
+  "include": ["server/src", "server/test"],
+  "exclude": ["server/test/fixtures"]
 }

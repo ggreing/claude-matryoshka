@@ -12,12 +12,20 @@ All tools named below belong to this plugin's `mx` MCP server. Both stages work 
 
 ## 1. Prepare what several pieces share
 
-Agents may edit only the file of their own piece. So everything that more than one piece needs must exist before they start. Write these yourself:
+Agents may edit only the file of their own piece. So everything that more than one piece needs must exist before they start.
 
-- design stage, once: `package.json` (React, Vite, Tailwind), `index.html`, `src/main.tsx`, the design tokens (colours, type, spacing, as CSS variables or Tailwind theme), and for every screen in the plan a skeleton `src/screens/<Screen>.tsx` that imports and lays out its pieces from `src/components/`. Choose the tokens from the plan and the user's mood preference. If a choice here would matter to the user, let the proxy decide it as in the planning skill.
-- develop stage, once: routing between screens, shared state or storage helpers, shared types.
+**The app's base is put there for you.** When you call `set_stage` with `design`, the server copies an app template into the project folder and returns the files it added: `package.json` (React, Vite, Tailwind, versions pinned), `index.html`, `vite.config.ts`, `src/main.tsx`, `src/router.tsx`, `src/screens.tsx` and `src/index.css`. The server also installs the packages and runs the dev server, so the user sees the real app in the workspace while it is built. **Never run npm or a dev server, and do not add dependencies**: the app is built with React and Tailwind alone. (If `added` is empty, the folder already had an app: read its files and follow its conventions instead.)
 
-A skeleton may import component files that do not exist yet. The agents create them.
+Write these yourself:
+
+- design stage, once:
+  - the design tokens (colours, type, spacing) in `src/index.css`, inside `@theme { }`. Choose them from the plan and the user's mood preference. If a choice here would matter to the user, let the proxy decide it as in the planning skill.
+  - for every screen in the plan, a skeleton `src/screens/<Screen>.tsx` that imports and lays out its pieces from `src/components/`.
+  - for every piece, its component file as a placeholder that renders nothing (`export function TopMenu() { return null; }`). The page must load from the first moment: one import of a file that does not exist breaks the whole app in the preview. The agents fill the placeholders in, and the user watches each piece appear.
+  - `src/screens.tsx`: one entry per screen, `{ name, path, element }`. `name` is the screen's name exactly as in the plan: it is the tab the user sees in the workspace. The first entry is the screen the app opens on.
+- develop stage, once: shared state or storage helpers, shared types. Screens are reached with `Link` and `navigate` from `src/router.tsx` (`<Link to="/book">`); do not add a routing library.
+
+Nothing is sized to the height of the window (`h-screen`, `min-h-screen`, `100vh`): the workspace shows every page at its full height, and such a part would stretch with it. Say so in the shared instructions.
 
 ## 2. Split each screen into pieces
 
@@ -26,8 +34,8 @@ One piece is one component file. **One file belongs to one piece.** Aim for piec
 Call `add_pieces` once per screen, with:
 
 - `stage`, `screen` (the name from the plan),
-- for each piece: `name` (short, in the user's language, what a non-developer would call it), `file`, and `brief`. The agent sees only the brief and the shared instructions, so the brief says what is in the piece: the content, the layout, and in the develop stage the behaviour. Name the props or exports the skeleton expects.
-- `shared_instructions`, once per stage: where the tokens are and how to use them, naming and styling conventions, what the skeleton expects from a component, and that the agent must not touch other files.
+- for each piece: `name` (short, in the user's language, what a non-developer would call it), `file` (the placeholder you created), and `brief`. The agent sees only the brief and the shared instructions, so the brief says what is in the piece: the content, the layout, and in the develop stage the behaviour. Name the props or exports the skeleton expects.
+- `shared_instructions`, once per stage: where the tokens are and how to use them, naming and styling conventions, what the skeleton expects from a component (keep the export's name), that nothing is sized to the window's height, and that the agent must not touch other files.
 - `note`: one line for the user on how you split it.
 
 Register every screen of the stage before you start waiting, so agents that finish early have something to take.
@@ -48,5 +56,6 @@ You do not hand out pieces, memos or redo work. The agents take them from the se
 ## If something goes wrong
 
 - An agent reports in its summary that something shared is missing: add it to the shared file yourself. Agents cannot.
+- The workspace says the app could not be installed or started: that is the user's to see and retry there. Building goes on regardless; do not try to install or start anything yourself.
 - `start_agents` keeps returning the same numbers: those agents did not start. Start them again. If starting background subagents fails altogether, start them in the foreground, still all in one message.
 - The user lowers the number of agents: nothing to do. Agents above the number stop after their current piece.

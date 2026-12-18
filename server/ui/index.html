@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="color-scheme" content="dark">
+  <meta name="mx-preview" content="__MX_PREVIEW__">
   <title>Matryoshka</title>
   <link rel="stylesheet" href="/style.css">
 </head>
@@ -28,6 +29,16 @@
         <div class="pieces" id="pv-st"></div>
       </div>
       <div class="body" id="body" role="tabpanel" tabindex="0" aria-label="만들어지는 것"></div>
+      <div class="appv" id="appv" role="tabpanel" aria-label="만들어지는 앱" hidden>
+        <div class="well" id="well" tabindex="0" aria-label="앱 화면">
+          <div class="pstate" id="pstate"></div>
+          <div class="sheet" id="sheet" hidden>
+            <div class="sheet-cap" id="sheet-cap"><span id="sheet-name"></span><span id="sheet-w"></span></div>
+            <div class="page" id="page"></div>
+          </div>
+        </div>
+        <aside class="nv" id="nv" aria-label="보기"></aside>
+      </div>
     </main>
 
     <aside class="mine" aria-labelledby="mine-h">

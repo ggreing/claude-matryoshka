@@ -1,0 +1,7 @@
+/* Class names are looked for in the app's own files only. */
+@import "tailwindcss" source("../src");
+@source "../index.html";
+
+/* Design tokens: colours, type and spacing the whole app shares. */
+@theme {
+}

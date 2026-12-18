@@ -1364,12 +1364,12 @@ var require_errors = __commonJS({
       }
       return [E.schemaPath, schPath];
     }
-    function extraErrorProps(cxt, { params, message }, keyValues) {
+    function extraErrorProps(cxt, { params, message: message2 }, keyValues) {
       const { keyword, data, schemaValue, it } = cxt;
       const { opts, propertyName, topSchemaRef, schemaPath } = it;
       keyValues.push([E.keyword, keyword], [E.params, typeof params == "function" ? params(cxt) : params || (0, codegen_1._)`{}`]);
       if (opts.messages) {
-        keyValues.push([E.message, typeof message == "function" ? message(cxt) : message]);
+        keyValues.push([E.message, typeof message2 == "function" ? message2(cxt) : message2]);
       }
       if (opts.verbose) {
         keyValues.push([E.schema, schemaValue], [E.parentSchema, (0, codegen_1._)`${topSchemaRef}${schemaPath}`], [names_1.default.data, data]);
@@ -1938,9 +1938,9 @@ var require_keyword = __commonJS({
       if (Array.isArray(def.keyword) ? !def.keyword.includes(keyword) : def.keyword !== keyword) {
         throw new Error("ajv implementation error");
       }
-      const deps = def.dependencies;
-      if (deps === null || deps === void 0 ? void 0 : deps.some((kwd) => !Object.prototype.hasOwnProperty.call(schema, kwd))) {
-        throw new Error(`parent schema must have dependencies of ${keyword}: ${deps.join(",")}`);
+      const deps2 = def.dependencies;
+      if (deps2 === null || deps2 === void 0 ? void 0 : deps2.some((kwd) => !Object.prototype.hasOwnProperty.call(schema, kwd))) {
+        throw new Error(`parent schema must have dependencies of ${keyword}: ${deps2.join(",")}`);
       }
       if (def.validateSchema) {
         const valid = def.validateSchema(schema[keyword]);
@@ -3262,8 +3262,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path4) {
-      let input2 = path4;
+    function removeDotSegments(path6) {
+      let input2 = path6;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3337,11 +3337,11 @@ var require_utils = __commonJS({
       }
       return output2.join("");
     }
-    function removeDotSegmentsRelative(path4) {
-      if (path4 === "" || path4[0] === "/") {
-        return removeDotSegments(path4);
+    function removeDotSegmentsRelative(path6) {
+      if (path6 === "" || path6[0] === "/") {
+        return removeDotSegments(path6);
       }
-      const segments = path4.split("/");
+      const segments = path6.split("/");
       const last = segments.length - 1;
       const output2 = [];
       let trailingDirectory = false;
@@ -3704,8 +3704,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path4 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path4 && path4 !== "/" ? path4 : void 0;
+        const path6 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path6 && path6 !== "/" ? path6 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -4555,11 +4555,11 @@ var require_core = __commonJS({
         }
         const valid = this.validate($schema, schema);
         if (!valid && throwOrLogError) {
-          const message = "schema is invalid: " + this.errorsText();
+          const message2 = "schema is invalid: " + this.errorsText();
           if (this.opts.validateSchema === "log")
-            this.logger.error(message);
+            this.logger.error(message2);
           else
-            throw new Error(message);
+            throw new Error(message2);
         }
         return valid;
       }
@@ -5813,14 +5813,14 @@ var require_dependencies = __commonJS({
     var util_1 = require_util();
     var code_1 = require_code2();
     exports.error = {
-      message: ({ params: { property, depsCount, deps } }) => {
+      message: ({ params: { property, depsCount, deps: deps2 } }) => {
         const property_ies = depsCount === 1 ? "property" : "properties";
-        return (0, codegen_1.str)`must have ${property_ies} ${deps} when property ${property} is present`;
+        return (0, codegen_1.str)`must have ${property_ies} ${deps2} when property ${property} is present`;
       },
-      params: ({ params: { property, depsCount, deps, missingProperty } }) => (0, codegen_1._)`{property: ${property},
+      params: ({ params: { property, depsCount, deps: deps2, missingProperty } }) => (0, codegen_1._)`{property: ${property},
     missingProperty: ${missingProperty},
     depsCount: ${depsCount},
-    deps: ${deps}}`
+    deps: ${deps2}}`
       // TODO change to reference
     };
     var def = {
@@ -5840,8 +5840,8 @@ var require_dependencies = __commonJS({
       for (const key in schema) {
         if (key === "__proto__")
           continue;
-        const deps = Array.isArray(schema[key]) ? propertyDeps : schemaDeps;
-        deps[key] = schema[key];
+        const deps2 = Array.isArray(schema[key]) ? propertyDeps : schemaDeps;
+        deps2[key] = schema[key];
       }
       return [propertyDeps, schemaDeps];
     }
@@ -5851,23 +5851,23 @@ var require_dependencies = __commonJS({
         return;
       const missing = gen.let("missing");
       for (const prop in propertyDeps) {
-        const deps = propertyDeps[prop];
-        if (deps.length === 0)
+        const deps2 = propertyDeps[prop];
+        if (deps2.length === 0)
           continue;
         const hasProperty = (0, code_1.propertyInData)(gen, data, prop, it.opts.ownProperties);
         cxt.setParams({
           property: prop,
-          depsCount: deps.length,
-          deps: deps.join(", ")
+          depsCount: deps2.length,
+          deps: deps2.join(", ")
         });
         if (it.allErrors) {
           gen.if(hasProperty, () => {
-            for (const depProp of deps) {
+            for (const depProp of deps2) {
               (0, code_1.checkReportMissingProp)(cxt, depProp);
             }
           });
         } else {
-          gen.if((0, codegen_1._)`${hasProperty} && (${(0, code_1.checkMissingProp)(cxt, deps, missing)})`);
+          gen.if((0, codegen_1._)`${hasProperty} && (${(0, code_1.checkMissingProp)(cxt, deps2, missing)})`);
           (0, code_1.reportMissingProp)(cxt, missing);
           gen.else();
         }
@@ -7242,12 +7242,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs4, exportName) {
+    function addFormats(ajv, list, fs6, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs4[f]);
+        ajv.addFormat(f, fs6[f]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -7256,9 +7256,8 @@ var require_dist = __commonJS({
 });
 
 // server/src/index.ts
-import { spawn } from "node:child_process";
-import fs3 from "node:fs";
-import path3 from "node:path";
+import fs5 from "node:fs";
+import path5 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // node_modules/zod/v3/helpers/util.js
@@ -7526,104 +7525,104 @@ ZodError.create = (issues) => {
 
 // node_modules/zod/v3/locales/en.js
 var errorMap = (issue2, _ctx) => {
-  let message;
+  let message2;
   switch (issue2.code) {
     case ZodIssueCode.invalid_type:
       if (issue2.received === ZodParsedType.undefined) {
-        message = "Required";
+        message2 = "Required";
       } else {
-        message = `Expected ${issue2.expected}, received ${issue2.received}`;
+        message2 = `Expected ${issue2.expected}, received ${issue2.received}`;
       }
       break;
     case ZodIssueCode.invalid_literal:
-      message = `Invalid literal value, expected ${JSON.stringify(issue2.expected, util.jsonStringifyReplacer)}`;
+      message2 = `Invalid literal value, expected ${JSON.stringify(issue2.expected, util.jsonStringifyReplacer)}`;
       break;
     case ZodIssueCode.unrecognized_keys:
-      message = `Unrecognized key(s) in object: ${util.joinValues(issue2.keys, ", ")}`;
+      message2 = `Unrecognized key(s) in object: ${util.joinValues(issue2.keys, ", ")}`;
       break;
     case ZodIssueCode.invalid_union:
-      message = `Invalid input`;
+      message2 = `Invalid input`;
       break;
     case ZodIssueCode.invalid_union_discriminator:
-      message = `Invalid discriminator value. Expected ${util.joinValues(issue2.options)}`;
+      message2 = `Invalid discriminator value. Expected ${util.joinValues(issue2.options)}`;
       break;
     case ZodIssueCode.invalid_enum_value:
-      message = `Invalid enum value. Expected ${util.joinValues(issue2.options)}, received '${issue2.received}'`;
+      message2 = `Invalid enum value. Expected ${util.joinValues(issue2.options)}, received '${issue2.received}'`;
       break;
     case ZodIssueCode.invalid_arguments:
-      message = `Invalid function arguments`;
+      message2 = `Invalid function arguments`;
       break;
     case ZodIssueCode.invalid_return_type:
-      message = `Invalid function return type`;
+      message2 = `Invalid function return type`;
       break;
     case ZodIssueCode.invalid_date:
-      message = `Invalid date`;
+      message2 = `Invalid date`;
       break;
     case ZodIssueCode.invalid_string:
       if (typeof issue2.validation === "object") {
         if ("includes" in issue2.validation) {
-          message = `Invalid input: must include "${issue2.validation.includes}"`;
+          message2 = `Invalid input: must include "${issue2.validation.includes}"`;
           if (typeof issue2.validation.position === "number") {
-            message = `${message} at one or more positions greater than or equal to ${issue2.validation.position}`;
+            message2 = `${message2} at one or more positions greater than or equal to ${issue2.validation.position}`;
           }
         } else if ("startsWith" in issue2.validation) {
-          message = `Invalid input: must start with "${issue2.validation.startsWith}"`;
+          message2 = `Invalid input: must start with "${issue2.validation.startsWith}"`;
         } else if ("endsWith" in issue2.validation) {
-          message = `Invalid input: must end with "${issue2.validation.endsWith}"`;
+          message2 = `Invalid input: must end with "${issue2.validation.endsWith}"`;
         } else {
           util.assertNever(issue2.validation);
         }
       } else if (issue2.validation !== "regex") {
-        message = `Invalid ${issue2.validation}`;
+        message2 = `Invalid ${issue2.validation}`;
       } else {
-        message = "Invalid";
+        message2 = "Invalid";
       }
       break;
     case ZodIssueCode.too_small:
       if (issue2.type === "array")
-        message = `Array must contain ${issue2.exact ? "exactly" : issue2.inclusive ? `at least` : `more than`} ${issue2.minimum} element(s)`;
+        message2 = `Array must contain ${issue2.exact ? "exactly" : issue2.inclusive ? `at least` : `more than`} ${issue2.minimum} element(s)`;
       else if (issue2.type === "string")
-        message = `String must contain ${issue2.exact ? "exactly" : issue2.inclusive ? `at least` : `over`} ${issue2.minimum} character(s)`;
+        message2 = `String must contain ${issue2.exact ? "exactly" : issue2.inclusive ? `at least` : `over`} ${issue2.minimum} character(s)`;
       else if (issue2.type === "number")
-        message = `Number must be ${issue2.exact ? `exactly equal to ` : issue2.inclusive ? `greater than or equal to ` : `greater than `}${issue2.minimum}`;
+        message2 = `Number must be ${issue2.exact ? `exactly equal to ` : issue2.inclusive ? `greater than or equal to ` : `greater than `}${issue2.minimum}`;
       else if (issue2.type === "bigint")
-        message = `Number must be ${issue2.exact ? `exactly equal to ` : issue2.inclusive ? `greater than or equal to ` : `greater than `}${issue2.minimum}`;
+        message2 = `Number must be ${issue2.exact ? `exactly equal to ` : issue2.inclusive ? `greater than or equal to ` : `greater than `}${issue2.minimum}`;
       else if (issue2.type === "date")
-        message = `Date must be ${issue2.exact ? `exactly equal to ` : issue2.inclusive ? `greater than or equal to ` : `greater than `}${new Date(Number(issue2.minimum))}`;
+        message2 = `Date must be ${issue2.exact ? `exactly equal to ` : issue2.inclusive ? `greater than or equal to ` : `greater than `}${new Date(Number(issue2.minimum))}`;
       else
-        message = "Invalid input";
+        message2 = "Invalid input";
       break;
     case ZodIssueCode.too_big:
       if (issue2.type === "array")
-        message = `Array must contain ${issue2.exact ? `exactly` : issue2.inclusive ? `at most` : `less than`} ${issue2.maximum} element(s)`;
+        message2 = `Array must contain ${issue2.exact ? `exactly` : issue2.inclusive ? `at most` : `less than`} ${issue2.maximum} element(s)`;
       else if (issue2.type === "string")
-        message = `String must contain ${issue2.exact ? `exactly` : issue2.inclusive ? `at most` : `under`} ${issue2.maximum} character(s)`;
+        message2 = `String must contain ${issue2.exact ? `exactly` : issue2.inclusive ? `at most` : `under`} ${issue2.maximum} character(s)`;
       else if (issue2.type === "number")
-        message = `Number must be ${issue2.exact ? `exactly` : issue2.inclusive ? `less than or equal to` : `less than`} ${issue2.maximum}`;
+        message2 = `Number must be ${issue2.exact ? `exactly` : issue2.inclusive ? `less than or equal to` : `less than`} ${issue2.maximum}`;
       else if (issue2.type === "bigint")
-        message = `BigInt must be ${issue2.exact ? `exactly` : issue2.inclusive ? `less than or equal to` : `less than`} ${issue2.maximum}`;
+        message2 = `BigInt must be ${issue2.exact ? `exactly` : issue2.inclusive ? `less than or equal to` : `less than`} ${issue2.maximum}`;
       else if (issue2.type === "date")
-        message = `Date must be ${issue2.exact ? `exactly` : issue2.inclusive ? `smaller than or equal to` : `smaller than`} ${new Date(Number(issue2.maximum))}`;
+        message2 = `Date must be ${issue2.exact ? `exactly` : issue2.inclusive ? `smaller than or equal to` : `smaller than`} ${new Date(Number(issue2.maximum))}`;
       else
-        message = "Invalid input";
+        message2 = "Invalid input";
       break;
     case ZodIssueCode.custom:
-      message = `Invalid input`;
+      message2 = `Invalid input`;
       break;
     case ZodIssueCode.invalid_intersection_types:
-      message = `Intersection results could not be merged`;
+      message2 = `Intersection results could not be merged`;
       break;
     case ZodIssueCode.not_multiple_of:
-      message = `Number must be a multiple of ${issue2.multipleOf}`;
+      message2 = `Number must be a multiple of ${issue2.multipleOf}`;
       break;
     case ZodIssueCode.not_finite:
-      message = "Number must be finite";
+      message2 = "Number must be finite";
       break;
     default:
-      message = _ctx.defaultError;
+      message2 = _ctx.defaultError;
       util.assertNever(issue2);
   }
-  return { message };
+  return { message: message2 };
 };
 var en_default = errorMap;
 
@@ -7635,8 +7634,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path4, errorMaps, issueData } = params;
-  const fullPath = [...path4, ...issueData.path || []];
+  const { data, path: path6, errorMaps, issueData } = params;
+  const fullPath = [...path6, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -7745,17 +7744,17 @@ var isAsync = (x) => typeof Promise !== "undefined" && x instanceof Promise;
 // node_modules/zod/v3/helpers/errorUtil.js
 var errorUtil;
 (function(errorUtil2) {
-  errorUtil2.errToObj = (message) => typeof message === "string" ? { message } : message || {};
-  errorUtil2.toString = (message) => typeof message === "string" ? message : message?.message;
+  errorUtil2.errToObj = (message2) => typeof message2 === "string" ? { message: message2 } : message2 || {};
+  errorUtil2.toString = (message2) => typeof message2 === "string" ? message2 : message2?.message;
 })(errorUtil || (errorUtil = {}));
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path4, key) {
+  constructor(parent, value, path6, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path4;
+    this._path = path6;
     this._key = key;
   }
   get path() {
@@ -7798,16 +7797,16 @@ function processCreateParams(params) {
   if (errorMap2)
     return { errorMap: errorMap2, description };
   const customMap = (iss, ctx) => {
-    const { message } = params;
+    const { message: message2 } = params;
     if (iss.code === "invalid_enum_value") {
-      return { message: message ?? ctx.defaultError };
+      return { message: message2 ?? ctx.defaultError };
     }
     if (typeof ctx.data === "undefined") {
-      return { message: message ?? required_error ?? ctx.defaultError };
+      return { message: message2 ?? required_error ?? ctx.defaultError };
     }
     if (iss.code !== "invalid_type")
       return { message: ctx.defaultError };
-    return { message: message ?? invalid_type_error ?? ctx.defaultError };
+    return { message: message2 ?? invalid_type_error ?? ctx.defaultError };
   };
   return { errorMap: customMap, description };
 }
@@ -7933,14 +7932,14 @@ var ZodType = class {
     const result = await (isAsync(maybeAsyncResult) ? maybeAsyncResult : Promise.resolve(maybeAsyncResult));
     return handleResult(ctx, result);
   }
-  refine(check2, message) {
+  refine(check2, message2) {
     const getIssueProperties = (val) => {
-      if (typeof message === "string" || typeof message === "undefined") {
-        return { message };
-      } else if (typeof message === "function") {
-        return message(val);
+      if (typeof message2 === "string" || typeof message2 === "undefined") {
+        return { message: message2 };
+      } else if (typeof message2 === "function") {
+        return message2(val);
       } else {
-        return message;
+        return message2;
       }
     };
     return this._refinement((val, ctx) => {
@@ -8476,11 +8475,11 @@ var ZodString = class _ZodString2 extends ZodType {
     }
     return { status: status.value, value: input2.data };
   }
-  _regex(regex, validation, message) {
+  _regex(regex, validation, message2) {
     return this.refinement((data) => regex.test(data), {
       validation,
       code: ZodIssueCode.invalid_string,
-      ...errorUtil.errToObj(message)
+      ...errorUtil.errToObj(message2)
     });
   }
   _addCheck(check2) {
@@ -8489,37 +8488,37 @@ var ZodString = class _ZodString2 extends ZodType {
       checks: [...this._def.checks, check2]
     });
   }
-  email(message) {
-    return this._addCheck({ kind: "email", ...errorUtil.errToObj(message) });
+  email(message2) {
+    return this._addCheck({ kind: "email", ...errorUtil.errToObj(message2) });
   }
-  url(message) {
-    return this._addCheck({ kind: "url", ...errorUtil.errToObj(message) });
+  url(message2) {
+    return this._addCheck({ kind: "url", ...errorUtil.errToObj(message2) });
   }
-  emoji(message) {
-    return this._addCheck({ kind: "emoji", ...errorUtil.errToObj(message) });
+  emoji(message2) {
+    return this._addCheck({ kind: "emoji", ...errorUtil.errToObj(message2) });
   }
-  uuid(message) {
-    return this._addCheck({ kind: "uuid", ...errorUtil.errToObj(message) });
+  uuid(message2) {
+    return this._addCheck({ kind: "uuid", ...errorUtil.errToObj(message2) });
   }
-  nanoid(message) {
-    return this._addCheck({ kind: "nanoid", ...errorUtil.errToObj(message) });
+  nanoid(message2) {
+    return this._addCheck({ kind: "nanoid", ...errorUtil.errToObj(message2) });
   }
-  cuid(message) {
-    return this._addCheck({ kind: "cuid", ...errorUtil.errToObj(message) });
+  cuid(message2) {
+    return this._addCheck({ kind: "cuid", ...errorUtil.errToObj(message2) });
   }
-  cuid2(message) {
-    return this._addCheck({ kind: "cuid2", ...errorUtil.errToObj(message) });
+  cuid2(message2) {
+    return this._addCheck({ kind: "cuid2", ...errorUtil.errToObj(message2) });
   }
-  ulid(message) {
-    return this._addCheck({ kind: "ulid", ...errorUtil.errToObj(message) });
+  ulid(message2) {
+    return this._addCheck({ kind: "ulid", ...errorUtil.errToObj(message2) });
   }
-  base64(message) {
-    return this._addCheck({ kind: "base64", ...errorUtil.errToObj(message) });
+  base64(message2) {
+    return this._addCheck({ kind: "base64", ...errorUtil.errToObj(message2) });
   }
-  base64url(message) {
+  base64url(message2) {
     return this._addCheck({
       kind: "base64url",
-      ...errorUtil.errToObj(message)
+      ...errorUtil.errToObj(message2)
     });
   }
   jwt(options) {
@@ -8549,8 +8548,8 @@ var ZodString = class _ZodString2 extends ZodType {
       ...errorUtil.errToObj(options?.message)
     });
   }
-  date(message) {
-    return this._addCheck({ kind: "date", message });
+  date(message2) {
+    return this._addCheck({ kind: "date", message: message2 });
   }
   time(options) {
     if (typeof options === "string") {
@@ -8566,14 +8565,14 @@ var ZodString = class _ZodString2 extends ZodType {
       ...errorUtil.errToObj(options?.message)
     });
   }
-  duration(message) {
-    return this._addCheck({ kind: "duration", ...errorUtil.errToObj(message) });
+  duration(message2) {
+    return this._addCheck({ kind: "duration", ...errorUtil.errToObj(message2) });
   }
-  regex(regex, message) {
+  regex(regex, message2) {
     return this._addCheck({
       kind: "regex",
       regex,
-      ...errorUtil.errToObj(message)
+      ...errorUtil.errToObj(message2)
     });
   }
   includes(value, options) {
@@ -8584,46 +8583,46 @@ var ZodString = class _ZodString2 extends ZodType {
       ...errorUtil.errToObj(options?.message)
     });
   }
-  startsWith(value, message) {
+  startsWith(value, message2) {
     return this._addCheck({
       kind: "startsWith",
       value,
-      ...errorUtil.errToObj(message)
+      ...errorUtil.errToObj(message2)
     });
   }
-  endsWith(value, message) {
+  endsWith(value, message2) {
     return this._addCheck({
       kind: "endsWith",
       value,
-      ...errorUtil.errToObj(message)
+      ...errorUtil.errToObj(message2)
     });
   }
-  min(minLength, message) {
+  min(minLength, message2) {
     return this._addCheck({
       kind: "min",
       value: minLength,
-      ...errorUtil.errToObj(message)
+      ...errorUtil.errToObj(message2)
     });
   }
-  max(maxLength, message) {
+  max(maxLength, message2) {
     return this._addCheck({
       kind: "max",
       value: maxLength,
-      ...errorUtil.errToObj(message)
+      ...errorUtil.errToObj(message2)
     });
   }
-  length(len, message) {
+  length(len, message2) {
     return this._addCheck({
       kind: "length",
       value: len,
-      ...errorUtil.errToObj(message)
+      ...errorUtil.errToObj(message2)
     });
   }
   /**
    * Equivalent to `.min(1)`
    */
-  nonempty(message) {
-    return this.min(1, errorUtil.errToObj(message));
+  nonempty(message2) {
+    return this.min(1, errorUtil.errToObj(message2));
   }
   trim() {
     return new _ZodString2({
@@ -8816,19 +8815,19 @@ var ZodNumber = class _ZodNumber extends ZodType {
     }
     return { status: status.value, value: input2.data };
   }
-  gte(value, message) {
-    return this.setLimit("min", value, true, errorUtil.toString(message));
+  gte(value, message2) {
+    return this.setLimit("min", value, true, errorUtil.toString(message2));
   }
-  gt(value, message) {
-    return this.setLimit("min", value, false, errorUtil.toString(message));
+  gt(value, message2) {
+    return this.setLimit("min", value, false, errorUtil.toString(message2));
   }
-  lte(value, message) {
-    return this.setLimit("max", value, true, errorUtil.toString(message));
+  lte(value, message2) {
+    return this.setLimit("max", value, true, errorUtil.toString(message2));
   }
-  lt(value, message) {
-    return this.setLimit("max", value, false, errorUtil.toString(message));
+  lt(value, message2) {
+    return this.setLimit("max", value, false, errorUtil.toString(message2));
   }
-  setLimit(kind, value, inclusive, message) {
+  setLimit(kind, value, inclusive, message2) {
     return new _ZodNumber({
       ...this._def,
       checks: [
@@ -8837,7 +8836,7 @@ var ZodNumber = class _ZodNumber extends ZodType {
           kind,
           value,
           inclusive,
-          message: errorUtil.toString(message)
+          message: errorUtil.toString(message2)
         }
       ]
     });
@@ -8848,68 +8847,68 @@ var ZodNumber = class _ZodNumber extends ZodType {
       checks: [...this._def.checks, check2]
     });
   }
-  int(message) {
+  int(message2) {
     return this._addCheck({
       kind: "int",
-      message: errorUtil.toString(message)
+      message: errorUtil.toString(message2)
     });
   }
-  positive(message) {
+  positive(message2) {
     return this._addCheck({
       kind: "min",
       value: 0,
       inclusive: false,
-      message: errorUtil.toString(message)
+      message: errorUtil.toString(message2)
     });
   }
-  negative(message) {
+  negative(message2) {
     return this._addCheck({
       kind: "max",
       value: 0,
       inclusive: false,
-      message: errorUtil.toString(message)
+      message: errorUtil.toString(message2)
     });
   }
-  nonpositive(message) {
+  nonpositive(message2) {
     return this._addCheck({
       kind: "max",
       value: 0,
       inclusive: true,
-      message: errorUtil.toString(message)
+      message: errorUtil.toString(message2)
     });
   }
-  nonnegative(message) {
+  nonnegative(message2) {
     return this._addCheck({
       kind: "min",
       value: 0,
       inclusive: true,
-      message: errorUtil.toString(message)
+      message: errorUtil.toString(message2)
     });
   }
-  multipleOf(value, message) {
+  multipleOf(value, message2) {
     return this._addCheck({
       kind: "multipleOf",
       value,
-      message: errorUtil.toString(message)
+      message: errorUtil.toString(message2)
     });
   }
-  finite(message) {
+  finite(message2) {
     return this._addCheck({
       kind: "finite",
-      message: errorUtil.toString(message)
+      message: errorUtil.toString(message2)
     });
   }
-  safe(message) {
+  safe(message2) {
     return this._addCheck({
       kind: "min",
       inclusive: true,
       value: Number.MIN_SAFE_INTEGER,
-      message: errorUtil.toString(message)
+      message: errorUtil.toString(message2)
     })._addCheck({
       kind: "max",
       inclusive: true,
       value: Number.MAX_SAFE_INTEGER,
-      message: errorUtil.toString(message)
+      message: errorUtil.toString(message2)
     });
   }
   get minValue() {
@@ -9032,19 +9031,19 @@ var ZodBigInt = class _ZodBigInt extends ZodType {
     });
     return INVALID;
   }
-  gte(value, message) {
-    return this.setLimit("min", value, true, errorUtil.toString(message));
+  gte(value, message2) {
+    return this.setLimit("min", value, true, errorUtil.toString(message2));
   }
-  gt(value, message) {
-    return this.setLimit("min", value, false, errorUtil.toString(message));
+  gt(value, message2) {
+    return this.setLimit("min", value, false, errorUtil.toString(message2));
   }
-  lte(value, message) {
-    return this.setLimit("max", value, true, errorUtil.toString(message));
+  lte(value, message2) {
+    return this.setLimit("max", value, true, errorUtil.toString(message2));
   }
-  lt(value, message) {
-    return this.setLimit("max", value, false, errorUtil.toString(message));
+  lt(value, message2) {
+    return this.setLimit("max", value, false, errorUtil.toString(message2));
   }
-  setLimit(kind, value, inclusive, message) {
+  setLimit(kind, value, inclusive, message2) {
     return new _ZodBigInt({
       ...this._def,
       checks: [
@@ -9053,7 +9052,7 @@ var ZodBigInt = class _ZodBigInt extends ZodType {
           kind,
           value,
           inclusive,
-          message: errorUtil.toString(message)
+          message: errorUtil.toString(message2)
         }
       ]
     });
@@ -9064,43 +9063,43 @@ var ZodBigInt = class _ZodBigInt extends ZodType {
       checks: [...this._def.checks, check2]
     });
   }
-  positive(message) {
+  positive(message2) {
     return this._addCheck({
       kind: "min",
       value: BigInt(0),
       inclusive: false,
-      message: errorUtil.toString(message)
+      message: errorUtil.toString(message2)
     });
   }
-  negative(message) {
+  negative(message2) {
     return this._addCheck({
       kind: "max",
       value: BigInt(0),
       inclusive: false,
-      message: errorUtil.toString(message)
+      message: errorUtil.toString(message2)
     });
   }
-  nonpositive(message) {
+  nonpositive(message2) {
     return this._addCheck({
       kind: "max",
       value: BigInt(0),
       inclusive: true,
-      message: errorUtil.toString(message)
+      message: errorUtil.toString(message2)
     });
   }
-  nonnegative(message) {
+  nonnegative(message2) {
     return this._addCheck({
       kind: "min",
       value: BigInt(0),
       inclusive: true,
-      message: errorUtil.toString(message)
+      message: errorUtil.toString(message2)
     });
   }
-  multipleOf(value, message) {
+  multipleOf(value, message2) {
     return this._addCheck({
       kind: "multipleOf",
       value,
-      message: errorUtil.toString(message)
+      message: errorUtil.toString(message2)
     });
   }
   get minValue() {
@@ -9223,18 +9222,18 @@ var ZodDate = class _ZodDate extends ZodType {
       checks: [...this._def.checks, check2]
     });
   }
-  min(minDate, message) {
+  min(minDate, message2) {
     return this._addCheck({
       kind: "min",
       value: minDate.getTime(),
-      message: errorUtil.toString(message)
+      message: errorUtil.toString(message2)
     });
   }
-  max(maxDate, message) {
+  max(maxDate, message2) {
     return this._addCheck({
       kind: "max",
       value: maxDate.getTime(),
-      message: errorUtil.toString(message)
+      message: errorUtil.toString(message2)
     });
   }
   get minDate() {
@@ -9466,26 +9465,26 @@ var ZodArray = class _ZodArray extends ZodType {
   get element() {
     return this._def.type;
   }
-  min(minLength, message) {
+  min(minLength, message2) {
     return new _ZodArray({
       ...this._def,
-      minLength: { value: minLength, message: errorUtil.toString(message) }
+      minLength: { value: minLength, message: errorUtil.toString(message2) }
     });
   }
-  max(maxLength, message) {
+  max(maxLength, message2) {
     return new _ZodArray({
       ...this._def,
-      maxLength: { value: maxLength, message: errorUtil.toString(message) }
+      maxLength: { value: maxLength, message: errorUtil.toString(message2) }
     });
   }
-  length(len, message) {
+  length(len, message2) {
     return new _ZodArray({
       ...this._def,
-      exactLength: { value: len, message: errorUtil.toString(message) }
+      exactLength: { value: len, message: errorUtil.toString(message2) }
     });
   }
-  nonempty(message) {
-    return this.min(1, message);
+  nonempty(message2) {
+    return this.min(1, message2);
   }
 };
 ZodArray.create = (schema, params) => {
@@ -9628,17 +9627,17 @@ var ZodObject = class _ZodObject extends ZodType {
   get shape() {
     return this._def.shape();
   }
-  strict(message) {
+  strict(message2) {
     errorUtil.errToObj;
     return new _ZodObject({
       ...this._def,
       unknownKeys: "strict",
-      ...message !== void 0 ? {
+      ...message2 !== void 0 ? {
         errorMap: (issue2, ctx) => {
           const defaultError = this._def.errorMap?.(issue2, ctx).message ?? ctx.defaultError;
           if (issue2.code === "unrecognized_keys")
             return {
-              message: errorUtil.errToObj(message).message ?? defaultError
+              message: errorUtil.errToObj(message2).message ?? defaultError
             };
           return {
             message: defaultError
@@ -10398,23 +10397,23 @@ var ZodSet = class _ZodSet extends ZodType {
       return finalizeSet(elements);
     }
   }
-  min(minSize, message) {
+  min(minSize, message2) {
     return new _ZodSet({
       ...this._def,
-      minSize: { value: minSize, message: errorUtil.toString(message) }
+      minSize: { value: minSize, message: errorUtil.toString(message2) }
     });
   }
-  max(maxSize, message) {
+  max(maxSize, message2) {
     return new _ZodSet({
       ...this._def,
-      maxSize: { value: maxSize, message: errorUtil.toString(message) }
+      maxSize: { value: maxSize, message: errorUtil.toString(message2) }
     });
   }
-  size(size, message) {
-    return this.min(size, message).max(size, message);
+  size(size, message2) {
+    return this.min(size, message2).max(size, message2);
   }
-  nonempty(message) {
-    return this.min(1, message);
+  nonempty(message2) {
+    return this.min(1, message2);
   }
 };
 ZodSet.create = (valueType, params) => {
@@ -11710,10 +11709,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path4) {
-  if (!path4)
+function getElementAtPath(obj, path6) {
+  if (!path6)
     return obj;
-  return path4.reduce((acc, key) => acc?.[key], obj);
+  return path6.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -12053,16 +12052,16 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path4, issues) {
+function prefixIssues(path6, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path4);
+    iss.path.unshift(path6);
     return iss;
   });
 }
-function unwrapMessage(message) {
-  return typeof message === "string" ? message : message?.message;
+function unwrapMessage(message2) {
+  return typeof message2 === "string" ? message2 : message2?.message;
 }
 function sizeCaps(defChecks) {
   const caps = [];
@@ -12092,7 +12091,7 @@ function finalizeIssue(iss, ctx, config2) {
       iss.schema = iss.inst;
   }
   const schemaError = iss.schema !== iss.inst ? iss.schema?._zod.def?.error : void 0;
-  const message = iss.message ? iss.message : unwrapMessage(iss.inst?._zod.def?.error?.(iss)) ?? unwrapMessage(schemaError?.(iss)) ?? unwrapMessage(ctx?.error?.(iss)) ?? unwrapMessage(config2.customError?.(iss)) ?? unwrapMessage(config2.localeError?.(iss)) ?? "Invalid input";
+  const message2 = iss.message ? iss.message : unwrapMessage(iss.inst?._zod.def?.error?.(iss)) ?? unwrapMessage(schemaError?.(iss)) ?? unwrapMessage(ctx?.error?.(iss)) ?? unwrapMessage(config2.customError?.(iss)) ?? unwrapMessage(config2.localeError?.(iss)) ?? "Invalid input";
   const full = {};
   for (const k of Object.keys(iss)) {
     if (k === "inst" || k === "schema" || k === "continue" || k === "input" || k === "__proto__")
@@ -12100,7 +12099,7 @@ function finalizeIssue(iss, ctx, config2) {
     full[k] = iss[k];
   }
   full.path ?? (full.path = []);
-  full.message = message;
+  full.message = message2;
   if (ctx?.reportInput) {
     full.input = iss.input;
   }
@@ -12519,16 +12518,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path4 = []) => {
+  const processError = (error63, path6 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path4, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path6, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else {
-        const fullpath = [...path4, ...issue2.path];
+        const fullpath = [...path6, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -12567,17 +12566,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path4 = []) => {
+  const processError = (error63, path6 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path4, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path6, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path4, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
       } else {
-        const fullpath = [...path4, ...issue2.path];
+        const fullpath = [...path6, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -12616,8 +12615,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path4 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path4) {
+  const path6 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path6) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -23839,8 +23838,8 @@ var globalRegistry = globalThis.__zod_globalRegistry;
 var INVALID2 = /* @__PURE__ */ Symbol.for("zod.compile.invalid");
 var FALLBACK_FLAG = /* @__PURE__ */ Symbol.for("zod.compile.fallback");
 var ZodCompileAsyncError = class extends Error {
-  constructor(message = "z.compile does not support async refinements, transforms, or checks") {
-    super(message);
+  constructor(message2 = "z.compile does not support async refinements, transforms, or checks") {
+    super(message2);
     this.name = "ZodCompileAsyncError";
   }
 };
@@ -26540,12 +26539,12 @@ function initializeContext(params) {
     external: params?.external ?? void 0
   };
 }
-function handleUnrepresentable(schema, ctx, json3, params, message) {
-  const result = typeof ctx.unrepresentable === "function" ? ctx.unrepresentable({ zodSchema: schema, path: params.path, message }) : ctx.unrepresentable;
+function handleUnrepresentable(schema, ctx, json3, params, message2) {
+  const result = typeof ctx.unrepresentable === "function" ? ctx.unrepresentable({ zodSchema: schema, path: params.path, message: message2 }) : ctx.unrepresentable;
   if (result === "any")
     return false;
   if (result === void 0 || result === "throw")
-    throw new Error(message);
+    throw new Error(message2);
   Object.assign(json3, result);
   return true;
 }
@@ -28168,11 +28167,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path4) {
-  if (path4.length === 0) {
+function getDotPath(path6) {
+  if (path6.length === 0) {
     return "object root";
   }
-  return path4.reduce((acc, seg, index) => {
+  return path6.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -30399,13 +30398,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path4 = ref.slice(1).split("/").filter(Boolean);
-  if (path4.length === 0) {
+  const path6 = ref.slice(1).split("/").filter(Boolean);
+  if (path6.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path4[0] === defsKey) {
-    const key = path4[1] === void 0 ? void 0 : decodeJSONPointerSegment(path4[1]);
+  if (path6[0] === defsKey) {
+    const key = path6[1] === void 0 ? void 0 : decodeJSONPointerSegment(path6[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -32600,8 +32599,8 @@ var ServerResultSchema = union([
   CreateTaskResultSchema
 ]);
 var McpError = class _McpError extends Error {
-  constructor(code, message, data) {
-    super(`MCP error ${code}: ${message}`);
+  constructor(code, message2, data) {
+    super(`MCP error ${code}: ${message2}`);
     this.code = code;
     this.data = data;
     this.name = "McpError";
@@ -32609,19 +32608,19 @@ var McpError = class _McpError extends Error {
   /**
    * Factory method to create the appropriate error type based on the error code and data
    */
-  static fromError(code, message, data) {
+  static fromError(code, message2, data) {
     if (code === ErrorCode.UrlElicitationRequired && data) {
       const errorData = data;
       if (errorData.elicitations) {
-        return new UrlElicitationRequiredError(errorData.elicitations, message);
+        return new UrlElicitationRequiredError(errorData.elicitations, message2);
       }
     }
-    return new _McpError(code, message, data);
+    return new _McpError(code, message2, data);
   }
 };
 var UrlElicitationRequiredError = class extends McpError {
-  constructor(elicitations, message = `URL elicitation${elicitations.length > 1 ? "s" : ""} required`) {
-    super(ErrorCode.UrlElicitationRequired, message, {
+  constructor(elicitations, message2 = `URL elicitation${elicitations.length > 1 ? "s" : ""} required`) {
+    super(ErrorCode.UrlElicitationRequired, message2, {
       elicitations
     });
   }
@@ -33154,7 +33153,7 @@ function escapeNonAlphaNumeric(source) {
   }
   return result;
 }
-function addFormat(schema, value, message, refs) {
+function addFormat(schema, value, message2, refs) {
   if (schema.format || schema.anyOf?.some((x) => x.format)) {
     if (!schema.anyOf) {
       schema.anyOf = [];
@@ -33176,13 +33175,13 @@ function addFormat(schema, value, message, refs) {
     }
     schema.anyOf.push({
       format: value,
-      ...message && refs.errorMessages && { errorMessage: { format: message } }
+      ...message2 && refs.errorMessages && { errorMessage: { format: message2 } }
     });
   } else {
-    setResponseValueAndErrors(schema, "format", value, message, refs);
+    setResponseValueAndErrors(schema, "format", value, message2, refs);
   }
 }
-function addPattern2(schema, regex, message, refs) {
+function addPattern2(schema, regex, message2, refs) {
   if (schema.pattern || schema.allOf?.some((x) => x.pattern)) {
     if (!schema.allOf) {
       schema.allOf = [];
@@ -33204,10 +33203,10 @@ function addPattern2(schema, regex, message, refs) {
     }
     schema.allOf.push({
       pattern: stringifyRegExpWithFlags(regex, refs),
-      ...message && refs.errorMessages && { errorMessage: { pattern: message } }
+      ...message2 && refs.errorMessages && { errorMessage: { pattern: message2 } }
     });
   } else {
-    setResponseValueAndErrors(schema, "pattern", stringifyRegExpWithFlags(regex, refs), message, refs);
+    setResponseValueAndErrors(schema, "pattern", stringifyRegExpWithFlags(regex, refs), message2, refs);
   }
 }
 function stringifyRegExpWithFlags(regex, refs) {
@@ -34009,15 +34008,15 @@ var Protocol = class {
             let queuedMessage;
             while (queuedMessage = await this._taskMessageQueue.dequeue(taskId, extra.sessionId)) {
               if (queuedMessage.type === "response" || queuedMessage.type === "error") {
-                const message = queuedMessage.message;
-                const requestId = message.id;
+                const message2 = queuedMessage.message;
+                const requestId = message2.id;
                 const resolver = this._requestResolvers.get(requestId);
                 if (resolver) {
                   this._requestResolvers.delete(requestId);
                   if (queuedMessage.type === "response") {
-                    resolver(message);
+                    resolver(message2);
                   } else {
-                    const errorMessage = message;
+                    const errorMessage = message2;
                     const error62 = new McpError(errorMessage.error.code, errorMessage.error.message, errorMessage.error.data);
                     resolver(error62);
                   }
@@ -34156,16 +34155,16 @@ var Protocol = class {
       this._onerror(error62);
     };
     const _onmessage = this._transport?.onmessage;
-    this._transport.onmessage = (message, extra) => {
-      _onmessage?.(message, extra);
-      if (isJSONRPCResultResponse(message) || isJSONRPCErrorResponse(message)) {
-        this._onresponse(message);
-      } else if (isJSONRPCRequest(message)) {
-        this._onrequest(message, extra);
-      } else if (isJSONRPCNotification(message)) {
-        this._onnotification(message);
+    this._transport.onmessage = (message2, extra) => {
+      _onmessage?.(message2, extra);
+      if (isJSONRPCResultResponse(message2) || isJSONRPCErrorResponse(message2)) {
+        this._onresponse(message2);
+      } else if (isJSONRPCRequest(message2)) {
+        this._onrequest(message2, extra);
+      } else if (isJSONRPCNotification(message2)) {
+        this._onnotification(message2);
       } else {
-        this._onerror(new Error(`Unknown message type: ${JSON.stringify(message)}`));
+        this._onerror(new Error(`Unknown message type: ${JSON.stringify(message2)}`));
       }
     };
     await this._transport.start();
@@ -34794,12 +34793,12 @@ var Protocol = class {
    * the error appropriately (e.g., by failing the task, logging, etc.). The Protocol layer
    * simply propagates the error.
    */
-  async _enqueueTaskMessage(taskId, message, sessionId) {
+  async _enqueueTaskMessage(taskId, message2, sessionId) {
     if (!this._taskStore || !this._taskMessageQueue) {
       throw new Error("Cannot enqueue task message: taskStore and taskMessageQueue are not configured");
     }
     const maxQueueSize = this._options?.maxTaskQueueSize;
-    await this._taskMessageQueue.enqueue(taskId, message, sessionId ?? this._transport?.sessionId, maxQueueSize);
+    await this._taskMessageQueue.enqueue(taskId, message2, sessionId ?? this._transport?.sessionId, maxQueueSize);
   }
   /**
    * Clears the message queue for a task and rejects any pending request resolvers.
@@ -34809,9 +34808,9 @@ var Protocol = class {
   async _clearTaskQueue(taskId, sessionId) {
     if (this._taskMessageQueue) {
       const messages = await this._taskMessageQueue.dequeueAll(taskId, sessionId);
-      for (const message of messages) {
-        if (message.type === "request" && isJSONRPCRequest(message.message)) {
-          const requestId = message.message.id;
+      for (const message2 of messages) {
+        if (message2.type === "request" && isJSONRPCRequest(message2.message)) {
+          const requestId = message2.message.id;
           const resolver = this._requestResolvers.get(requestId);
           if (resolver) {
             resolver(new McpError(ErrorCode.InternalError, "Task cancelled or completed"));
@@ -36589,8 +36588,8 @@ var ReadBuffer = class {
 function deserializeMessage(line) {
   return JSONRPCMessageSchema.parse(JSON.parse(line));
 }
-function serializeMessage(message) {
-  return JSON.stringify(message) + "\n";
+function serializeMessage(message2) {
+  return JSON.stringify(message2) + "\n";
 }
 
 // node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
@@ -36628,11 +36627,11 @@ var StdioServerTransport = class {
   processReadBuffer() {
     while (true) {
       try {
-        const message = this._readBuffer.readMessage();
-        if (message === null) {
+        const message2 = this._readBuffer.readMessage();
+        if (message2 === null) {
           break;
         }
-        this.onmessage?.(message);
+        this.onmessage?.(message2);
       } catch (error62) {
         this.onerror?.(error62);
       }
@@ -36648,9 +36647,9 @@ var StdioServerTransport = class {
     this._readBuffer.clear();
     this.onclose?.();
   }
-  send(message) {
+  send(message2) {
     return new Promise((resolve) => {
-      const json3 = serializeMessage(message);
+      const json3 = serializeMessage(message2);
       if (this._stdout.write(json3)) {
         resolve();
       } else {
@@ -37694,8 +37693,11 @@ var PROFILE_VALUES = {
 async function startHttp(project2, opts) {
   const token = randomBytes(16).toString("hex");
   const sseClients = /* @__PURE__ */ new Set();
+  const preview2 = opts.preview ?? null;
+  await preview2?.reserve().catch(() => void 0);
+  const payload = () => ({ state: project2.snapshotOrNull(), preview: preview2?.snapshot() ?? null, now: (/* @__PURE__ */ new Date()).toISOString() });
   const frame = () => `event: state
-data: ${JSON.stringify({ state: project2.snapshotOrNull(), now: (/* @__PURE__ */ new Date()).toISOString() })}
+data: ${JSON.stringify(payload())}
 
 `;
   let pending = null;
@@ -37707,6 +37709,7 @@ data: ${JSON.stringify({ state: project2.snapshotOrNull(), now: (/* @__PURE__ */
     }, 100);
   };
   project2.on("change", broadcast);
+  preview2?.on("change", broadcast);
   const server2 = http.createServer((req, res) => {
     handle(req, res).catch((err) => {
       if (err instanceof ProjectError) return json2(res, 409, { error: err.message });
@@ -37728,20 +37731,22 @@ data: ${JSON.stringify({ state: project2.snapshotOrNull(), now: (/* @__PURE__ */
     if (!url2.pathname.startsWith("/api/")) {
       const name = method === "GET" ? STATIC_FILES[url2.pathname] : void 0;
       if (!name) throw new HttpError(404, "Not found.");
+      const framed = preview2?.snapshot().origin ?? null;
       res.writeHead(200, {
         "content-type": CONTENT_TYPES[path2.extname(name)] ?? "application/octet-stream",
         // Fonts never change between versions of a file name; everything else must always be fresh.
         "cache-control": name.endsWith(".woff2") ? "public, max-age=604800" : "no-store",
         "x-content-type-options": "nosniff",
-        "content-security-policy": "default-src 'self'; frame-ancestors 'none'"
+        "content-security-policy": `default-src 'self'; frame-src ${framed ?? "'none'"}; frame-ancestors 'none'`
       });
-      res.end(fs2.readFileSync(path2.join(opts.uiDir, name)));
+      const file2 = fs2.readFileSync(path2.join(opts.uiDir, name));
+      res.end(name === "index.html" ? file2.toString("utf8").replace("__MX_PREVIEW__", framed ?? "") : file2);
       return;
     }
     const given = String(req.headers["x-mx-token"] ?? url2.searchParams.get("t") ?? "");
     if (!sameToken(given, token)) throw new HttpError(401, "Missing or wrong token. Reopen the page from Claude Code.");
     const route = `${method} ${url2.pathname}`;
-    if (route === "GET /api/state") return json2(res, 200, { state: project2.snapshotOrNull(), now: (/* @__PURE__ */ new Date()).toISOString() });
+    if (route === "GET /api/state") return json2(res, 200, payload());
     if (route === "GET /api/events") {
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
       res.write(frame());
@@ -37771,6 +37776,10 @@ data: ${JSON.stringify({ state: project2.snapshotOrNull(), now: (/* @__PURE__ */
       project2.setPaused(body.on === true);
       return json2(res, 200, { ok: true });
     }
+    if (route === "POST /api/preview/retry") {
+      preview2?.retry();
+      return json2(res, 200, { ok: true });
+    }
     if (route === "POST /api/finish") {
       project2.finish();
       return json2(res, 200, { ok: true });
@@ -37798,6 +37807,7 @@ data: ${JSON.stringify({ state: project2.snapshotOrNull(), now: (/* @__PURE__ */
     clients: () => sseClients.size,
     close: () => new Promise((resolve) => {
       project2.off("change", broadcast);
+      preview2?.off("change", broadcast);
       if (pending) clearTimeout(pending);
       fs2.rmSync(pointer, { force: true });
       for (const res of sseClients) res.end();
@@ -37807,8 +37817,8 @@ data: ${JSON.stringify({ state: project2.snapshotOrNull(), now: (/* @__PURE__ */
   };
 }
 var HttpError = class extends Error {
-  constructor(status, message) {
-    super(message);
+  constructor(status, message2) {
+    super(message2);
     this.status = status;
   }
   status;
@@ -37894,6 +37904,391 @@ function parseProfile(body) {
   };
   return { pace: pick2("pace"), mood: pick2("mood"), scope: pick2("scope") };
 }
+
+// server/src/open.ts
+import { spawn } from "node:child_process";
+import fs3 from "node:fs";
+import path3 from "node:path";
+function appBrowserCandidates(platform, env) {
+  if (platform === "darwin") {
+    const apps = ["/Applications", ...env.HOME ? [path3.posix.join(env.HOME, "Applications")] : []];
+    return ["Google Chrome", "Microsoft Edge", "Chromium"].flatMap((name) => apps.map((dir) => `${dir}/${name}.app/Contents/MacOS/${name}`));
+  }
+  if (platform === "win32") {
+    const roots = [env.ProgramFiles, env["ProgramFiles(x86)"], env.LOCALAPPDATA].filter((dir) => Boolean(dir));
+    return ["Google\\Chrome\\Application\\chrome.exe", "Microsoft\\Edge\\Application\\msedge.exe"].flatMap((tail) => roots.map((dir) => path3.win32.join(dir, tail)));
+  }
+  const dirs = (env.PATH ?? "").split(":").filter(Boolean);
+  return ["google-chrome", "google-chrome-stable", "microsoft-edge", "chromium", "chromium-browser"].flatMap((name) => dirs.map((dir) => path3.posix.join(dir, name)));
+}
+function findAppBrowser(platform, env, exists = fs3.existsSync) {
+  return appBrowserCandidates(platform, env).find((file2) => exists(file2)) ?? null;
+}
+function tabCommand(platform, url2) {
+  if (platform === "darwin") return ["open", [url2]];
+  if (platform === "win32") return ["cmd", ["/c", "start", "", url2]];
+  return ["xdg-open", [url2]];
+}
+function openMode(env) {
+  if (env.MATRYOSHKA_NO_OPEN === "1" || env.MATRYOSHKA_OPEN === "none") return "none";
+  return env.MATRYOSHKA_OPEN === "tab" ? "tab" : "app";
+}
+function openWorkspace(url2, env = process.env, platform = process.platform) {
+  const mode = openMode(env);
+  if (mode === "none") return;
+  const giveUp = () => console.error(`[matryoshka] Could not open a browser. Open this address yourself: ${url2}`);
+  const launch = (command, args, failed) => {
+    try {
+      const child = spawn(command, args, { stdio: "ignore", detached: true });
+      child.once("error", failed);
+      child.unref();
+    } catch {
+      failed();
+    }
+  };
+  const asTab = () => {
+    const [command, args] = tabCommand(platform, url2);
+    launch(command, args, giveUp);
+  };
+  const browser = mode === "app" ? findAppBrowser(platform, env) : null;
+  if (browser) launch(browser, [`--app=${url2}`, "--window-size=1440,900"], asTab);
+  else asTab();
+}
+
+// server/src/preview.ts
+import { spawn as spawn2 } from "node:child_process";
+import { createHash } from "node:crypto";
+import { EventEmitter as EventEmitter2 } from "node:events";
+import fs4 from "node:fs";
+import net from "node:net";
+import path4 from "node:path";
+var LOG_LINES = 30;
+var META = ".matryoshka";
+var Preview = class extends EventEmitter2 {
+  constructor(opts) {
+    super();
+    this.opts = opts;
+    this.now = opts.now ?? Date.now;
+    this.since = this.now();
+    this.port = opts.port ?? null;
+    this.fixedPort = opts.port !== void 0;
+  }
+  opts;
+  status = "off";
+  since;
+  error = null;
+  port;
+  fixedPort;
+  reserving = null;
+  child = null;
+  /** Each run of the steps has a number; a step that finds a newer run has started gives up. */
+  run = 0;
+  log = [];
+  now;
+  snapshot() {
+    return {
+      status: this.status,
+      origin: this.port ? `http://127.0.0.1:${this.port}` : null,
+      since: new Date(this.since).toISOString(),
+      error: this.error ? { ...this.error, log: [...this.error.log] } : null
+    };
+  }
+  /** Pick the port the app will use. Done once, before the workspace page is first served. */
+  reserve() {
+    this.reserving ??= this.port ? Promise.resolve(this.port) : freePort().then(
+      (port) => this.port = port,
+      (err) => {
+        this.reserving = null;
+        throw err;
+      }
+    );
+    return this.reserving;
+  }
+  /**
+   * Called when building begins. Puts the template in place at once (so the Worker can build on
+   * its files right away) and starts the rest in the background. Returns the files it added.
+   */
+  begin() {
+    let copied = [];
+    try {
+      copied = this.copyTemplate();
+    } catch (err) {
+      this.fail("start", `Could not copy the app template: ${message(err)}`);
+      return [];
+    }
+    this.start();
+    return copied;
+  }
+  /** Install if needed and bring the dev server up. Does nothing while that is already under way or done. */
+  start() {
+    if (this.status === "installing" || this.status === "starting" || this.status === "ready") return;
+    const run2 = ++this.run;
+    void this.steps(run2).catch((err) => {
+      if (run2 === this.run) this.fail("start", message(err));
+    });
+  }
+  /** After a failure: try again from the top. A taken port is swapped for a free one. */
+  retry() {
+    if (this.status !== "failed") return;
+    if (this.error?.kind === "port") {
+      this.port = null;
+      this.reserving = null;
+    }
+    this.start();
+  }
+  async stop() {
+    this.run++;
+    const child = this.child;
+    this.child = null;
+    if (child && child.exitCode === null && child.signalCode === null) {
+      await new Promise((resolve) => {
+        const hard = setTimeout(() => child.kill("SIGKILL"), 4e3);
+        let soft = null;
+        child.once("exit", () => {
+          clearTimeout(hard);
+          if (soft) clearTimeout(soft);
+          resolve();
+        });
+        if (child.stdin) {
+          child.stdin.end();
+          soft = setTimeout(() => child.kill(), 1500);
+        } else child.kill();
+      });
+    }
+    if (this.status !== "off") this.set("off", null);
+  }
+  /** Last resort when the process is going down without time to wait. */
+  killNow() {
+    this.run++;
+    this.child?.kill();
+    this.child = null;
+  }
+  // ------------------------------------------------------------ steps
+  copyTemplate() {
+    const { projectDir: projectDir2, templateDir } = this.opts;
+    if (fs4.existsSync(path4.join(projectDir2, "package.json"))) return [];
+    const copied = [];
+    const walk = (dir) => {
+      for (const entry of fs4.readdirSync(path4.join(templateDir, dir), { withFileTypes: true })) {
+        const rel = path4.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(rel);
+          continue;
+        }
+        const target = path4.join(projectDir2, rel === "gitignore" ? ".gitignore" : rel);
+        if (fs4.existsSync(target)) continue;
+        fs4.mkdirSync(path4.dirname(target), { recursive: true });
+        fs4.copyFileSync(path4.join(templateDir, rel), target);
+        copied.push(path4.relative(projectDir2, target).split(path4.sep).join("/"));
+      }
+    };
+    this.set("copying", null);
+    walk("");
+    return copied.sort();
+  }
+  async steps(run2) {
+    const { projectDir: projectDir2, templateDir } = this.opts;
+    const stale = () => run2 !== this.run;
+    this.log = [];
+    const node2 = this.opts.nodeVersion ?? process.versions.node;
+    if (!nodeRunsVite(node2)) return this.fail("node", `Node ${node2}. The dev server needs Node 20.19 or later, or 22.12 or later.`);
+    const pkg = readJson2(path4.join(projectDir2, "package.json"));
+    if (!pkg) return this.fail("not_vite", "There is no package.json in the project folder.");
+    if (!dependsOn(pkg, "vite")) return this.fail("not_vite", "The package.json in the project folder does not use Vite.");
+    const lock = hashOf(path4.join(projectDir2, "package-lock.json"));
+    const ours = lock !== null && lock === hashOf(path4.join(templateDir, "package-lock.json")) && sameDependencies(pkg, readJson2(path4.join(templateDir, "package.json")));
+    const marker = path4.join(projectDir2, META, "preview.json");
+    const installed = fs4.existsSync(path4.join(projectDir2, "node_modules", "vite", "package.json"));
+    if (ours ? !installed || readJson2(marker)?.lock !== lock : !installed) {
+      if (!ours) {
+        return this.fail("deps", 'The packages are not installed, and they differ from the template, so they were not installed automatically. Run "npm install" in the project folder.');
+      }
+      this.set("installing", null);
+      const result = await this.install();
+      if (stale()) return;
+      if (!result.ok) return this.fail("install", result.detail);
+      fs4.mkdirSync(path4.dirname(marker), { recursive: true });
+      fs4.writeFileSync(marker, JSON.stringify({ lock }));
+    }
+    for (let attempt = 0; attempt < 2; attempt++) {
+      this.set("starting", null);
+      const port = await this.reserve();
+      const workspace = await this.opts.workspace();
+      if (stale()) return;
+      const result = await this.launch(run2, port, workspace);
+      if (stale() || result.ok) return;
+      if (result.kind === "port" && !this.fixedPort && attempt === 0) {
+        this.port = null;
+        this.reserving = null;
+        continue;
+      }
+      return this.fail(result.kind, result.detail);
+    }
+  }
+  install() {
+    const windows = process.platform === "win32";
+    const { command, args } = this.opts.install ?? {
+      command: windows ? "npm.cmd" : "npm",
+      // The pinned packages need no install scripts, so none are run.
+      args: ["ci", "--ignore-scripts", "--no-audit", "--no-fund"]
+    };
+    return new Promise((resolve) => {
+      let child;
+      try {
+        child = spawn2(command, args, {
+          cwd: this.opts.projectDir,
+          // A .cmd file only runs through the shell on Windows.
+          shell: windows && !this.opts.install,
+          stdio: ["ignore", "pipe", "pipe"],
+          env: { ...process.env, npm_config_update_notifier: "false", npm_config_progress: "false" }
+        });
+      } catch (err) {
+        resolve({ ok: false, detail: `Could not run npm: ${message(err)}` });
+        return;
+      }
+      this.child = child;
+      this.collect(child);
+      let done = false;
+      const end = (result) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        if (this.child === child) this.child = null;
+        resolve(result);
+      };
+      const timer = setTimeout(() => {
+        child.kill();
+        end({ ok: false, detail: "Installing the packages took too long and was stopped." });
+      }, this.opts.installTimeoutMs ?? 10 * 6e4);
+      child.once(
+        "error",
+        (err) => end({ ok: false, detail: err.code === "ENOENT" ? "npm was not found. It comes with Node.js." : `Could not run npm: ${err.message}` })
+      );
+      child.once("exit", (code) => end(code === 0 ? { ok: true } : { ok: false, detail: `npm ended with code ${code ?? "none"}.` }));
+    });
+  }
+  launch(run2, port, workspace) {
+    return new Promise((resolve) => {
+      const child = spawn2(process.execPath, [this.opts.runner, this.opts.projectDir, String(port), workspace], {
+        cwd: this.opts.projectDir,
+        stdio: ["pipe", "pipe", "pipe"],
+        env: { ...process.env, FORCE_COLOR: "0", NO_COLOR: "1" }
+      });
+      this.child = child;
+      child.stdin?.on("error", () => {
+      });
+      let up = false;
+      let told = null;
+      let settled = false;
+      const settle2 = (result) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        resolve(result);
+      };
+      const timer = setTimeout(() => {
+        child.kill();
+        settle2({ ok: false, kind: "start", detail: "The dev server did not come up in time." });
+      }, this.opts.startTimeoutMs ?? 6e4);
+      this.collect(child, (line) => {
+        if (!line.startsWith("{")) return false;
+        try {
+          const word = JSON.parse(line);
+          if (word.ready) {
+            up = true;
+            if (run2 === this.run) this.set("ready", null);
+            settle2({ ok: true });
+            return true;
+          }
+          if (word.error) {
+            told = word.error;
+            return true;
+          }
+        } catch {
+        }
+        return false;
+      });
+      child.once("error", (err) => settle2({ ok: false, kind: "start", detail: `Could not run the dev server: ${err.message}` }));
+      child.once("exit", (code) => {
+        if (this.child === child) this.child = null;
+        if (!up) {
+          const said = told;
+          settle2(
+            said?.code === "EADDRINUSE" ? { ok: false, kind: "port", detail: `Port ${port} is used by another program.` } : { ok: false, kind: "start", detail: said?.message ?? `The dev server ended with code ${code ?? "none"} before it came up.` }
+          );
+          return;
+        }
+        if (run2 === this.run && this.status === "ready") this.fail("crash", `The dev server ended (code ${code ?? "none"}).`);
+      });
+    });
+  }
+  /** Keep the last lines a child printed, for showing next to a failure. */
+  collect(child, own2) {
+    for (const stream of [child.stdout, child.stderr]) {
+      if (!stream) continue;
+      let rest = "";
+      stream.setEncoding("utf8");
+      stream.on("data", (chunk) => {
+        const lines = (rest + chunk).split(/\r?\n/);
+        rest = lines.pop() ?? "";
+        for (const raw of lines) {
+          const line = raw.replace(/\u001b\[[0-9;]*[A-Za-z]/g, "").trimEnd();
+          if (!line.trim() || own2?.(line)) continue;
+          this.log.push(line.slice(0, 300));
+          if (this.log.length > LOG_LINES) this.log.shift();
+        }
+      });
+    }
+  }
+  set(status, error62) {
+    if (status !== this.status) this.since = this.now();
+    this.status = status;
+    this.error = error62;
+    this.emit("change");
+  }
+  fail(kind, detail) {
+    this.set("failed", { kind, detail, log: [...this.log] });
+  }
+};
+function freePort() {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once("error", reject);
+    probe.listen(0, "127.0.0.1", () => {
+      const address = probe.address();
+      const port = address && typeof address === "object" ? address.port : 0;
+      probe.close(() => port ? resolve(port) : reject(new Error("Could not find a free port.")));
+    });
+  });
+}
+function nodeRunsVite(version2) {
+  const [major = 0, minor = 0] = version2.split(".").map(Number);
+  if (major === 20) return minor >= 19;
+  if (major === 22) return minor >= 12;
+  return major > 22;
+}
+function readJson2(file2) {
+  try {
+    const parsed = JSON.parse(fs4.readFileSync(file2, "utf8"));
+    return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+function hashOf(file2) {
+  try {
+    return createHash("sha256").update(fs4.readFileSync(file2)).digest("hex");
+  } catch {
+    return null;
+  }
+}
+var deps = (pkg, key) => pkg && pkg[key] !== null && typeof pkg[key] === "object" ? pkg[key] : {};
+var dependsOn = (pkg, name) => name in deps(pkg, "dependencies") || name in deps(pkg, "devDependencies");
+function sameDependencies(a, b) {
+  const flat = (pkg) => JSON.stringify(["dependencies", "devDependencies"].map((key) => Object.entries(deps(pkg, key)).sort(([x], [y]) => x.localeCompare(y))));
+  return a !== null && b !== null && flat(a) === flat(b);
+}
+var message = (err) => err instanceof Error ? err.message : String(err);
 
 // server/src/tools.ts
 var agentNo = external_exports.number().int().min(1).max(MAX_AGENTS).describe("Your agent number, as given in the message that started you.");
@@ -38021,7 +38416,18 @@ function registerTools(server2, ctx) {
         note: external_exports.string().max(200).optional().describe("One line for the conversation list, in the user's language.")
       }
     },
-    ({ stage, note }) => run(() => (project2.setStage(stage, note), { ok: true }))
+    ({ stage, note }) => run(() => {
+      project2.setStage(stage, note);
+      if (stage !== "design" && stage !== "develop" || !ctx.beginPreview) return { ok: true };
+      const added = ctx.beginPreview();
+      return {
+        ok: true,
+        app: {
+          added,
+          note: added.length > 0 ? "The app template is now in the project folder (React, Vite, Tailwind). Build on these files. The server installs the packages and runs the dev server for the preview: do not run npm or a dev server, and do not add dependencies." : "Nothing was added: the project folder already has an app, which is used as it is. The server runs its dev server for the preview: do not run npm or a dev server."
+        }
+      };
+    })
   );
   server2.registerTool(
     "add_pieces",
@@ -38229,48 +38635,50 @@ function registerTools(server2, ctx) {
 
 // server/src/index.ts
 var projectDir = process.env.MATRYOSHKA_PROJECT_DIR ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
-var uiDir = path3.resolve(path3.dirname(fileURLToPath(import.meta.url)), "../ui");
+var here = path5.dirname(fileURLToPath(import.meta.url));
+var uiDir = path5.resolve(here, "../ui");
 var maxWaitSec = Math.min(110, Math.max(1, Number(process.env.MATRYOSHKA_MAX_WAIT_SEC) || 100));
 var restAfterSec = Math.max(1, Number(process.env.MATRYOSHKA_REST_AFTER_SEC) || 900);
 var project = new Project(projectDir);
 var ui = null;
-function openBrowser(url2) {
-  if (process.env.MATRYOSHKA_NO_OPEN === "1") return;
-  const [command, args] = process.platform === "darwin" ? ["open", [url2]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", url2]] : ["xdg-open", [url2]];
-  try {
-    const child = spawn(command, args, { stdio: "ignore", detached: true });
-    child.on("error", () => console.error(`[matryoshka] Could not open a browser. Open this address yourself: ${url2}`));
-    child.unref();
-  } catch {
-    console.error(`[matryoshka] Could not open a browser. Open this address yourself: ${url2}`);
-  }
-}
+var startUi = () => ui ??= startHttp(project, { uiDir, port: Number(process.env.MATRYOSHKA_PORT) || void 0, ...preview ? { preview } : {} });
+var preview = process.env.MATRYOSHKA_PREVIEW === "off" ? null : new Preview({
+  projectDir,
+  templateDir: path5.resolve(here, "../../template"),
+  runner: path5.resolve(here, "../preview/runner.mjs"),
+  workspace: async () => new URL((await startUi()).url).origin,
+  ...Number(process.env.MATRYOSHKA_PREVIEW_PORT) ? { port: Number(process.env.MATRYOSHKA_PREVIEW_PORT) } : {}
+});
 var server = new McpServer({ name: "matryoshka", version: "0.2.0" });
 registerTools(server, {
   project,
-  ensureUi: async () => {
-    ui ??= startHttp(project, { uiDir, port: Number(process.env.MATRYOSHKA_PORT) || void 0 });
-    return (await ui).url;
-  },
-  openBrowser,
+  ensureUi: async () => (await startUi()).url,
+  openBrowser: (url2) => openWorkspace(url2),
+  ...preview ? { beginPreview: () => preview.begin() } : {},
   uiClients: async () => ui ? (await ui).clients() : 0,
   maxWaitSec,
   restAfterSec
 });
 if (project.exists) {
-  ui = startHttp(project, { uiDir, port: Number(process.env.MATRYOSHKA_PORT) || void 0 });
-  ui.catch((err) => {
-    console.error("[matryoshka] could not start the local server:", err);
-    ui = null;
-  });
+  startUi().then(
+    () => {
+      const stage = project.snapshotOrNull()?.stage;
+      if (stage === "design" || stage === "develop" || stage === "done") preview?.start();
+    },
+    (err) => {
+      console.error("[matryoshka] could not start the local server:", err);
+      ui = null;
+    }
+  );
 }
 await server.connect(new StdioServerTransport());
 console.error(`[matryoshka] ready (project: ${projectDir})`);
 process.on("exit", () => {
-  if (ui) fs3.rmSync(path3.join(projectDir, ".matryoshka", "server.json"), { force: true });
+  preview?.killNow();
+  if (ui) fs5.rmSync(path5.join(projectDir, ".matryoshka", "server.json"), { force: true });
 });
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, () => {
-    void (ui ? ui.then((h) => h.close()) : Promise.resolve()).finally(() => process.exit(0));
+    void Promise.allSettled([preview?.stop(), ui ? ui.then((h) => h.close()) : null]).finally(() => process.exit(0));
   });
 }

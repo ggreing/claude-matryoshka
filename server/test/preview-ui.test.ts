@@ -1,0 +1,355 @@
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { Preview } from '../src/preview.js';
+import { FakePreview, runner, scene, settled, templateDir, type Scene } from './scenario.js';
+
+/**
+ * The app being built, inside the workspace, in a real browser.
+ *
+ * The states that are slow or hard to cause (installing, failures) are set by hand on a
+ * stand-in. Everything else runs the real thing: the template is installed once with npm
+ * (which needs the network the first time), a small app of four screens is put on it, and the
+ * real dev server serves it into the real page. Where npm cannot install, those checks are
+ * skipped. As in ui.test.ts, the whole file is skipped where Playwright is not installed, and
+ * MX_SHOTS keeps pictures.
+ */
+let playwright: any = null;
+try {
+  playwright = createRequire(import.meta.url)('playwright');
+} catch {
+  /* not installed: the suite is skipped */
+}
+const shots = process.env.MX_SHOTS ?? '';
+
+describe.skipIf(!playwright)('the app in the workspace', () => {
+  let browser: any;
+  let s: Scene | null = null;
+  /** A folder where the template's packages are installed, shared by every real app below. */
+  let warm = '';
+  let problems: string[] = [];
+  const pages: any[] = [];
+
+  beforeAll(async () => {
+    browser = await playwright.chromium.launch();
+    if (shots) fs.mkdirSync(shots, { recursive: true });
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mx-warm-')));
+    const first = new Preview({ projectDir: dir, templateDir, runner, workspace: async () => 'http://127.0.0.1:9' });
+    first.begin();
+    const end = await settled(first);
+    await first.stop();
+    if (end.status === 'ready') warm = dir;
+    else console.warn(`[preview-ui] the template could not be installed here, so the checks with a real app are skipped: ${end.error?.detail ?? end.status}`);
+  }, 240_000);
+  afterAll(async () => {
+    await browser?.close();
+    if (warm) fs.rmSync(warm, { recursive: true, force: true });
+  });
+  afterEach(async () => {
+    for (const page of pages.splice(0)) await page.close();
+    await s?.close();
+    s = null;
+  });
+
+  async function open(width = 1440, height = 900) {
+    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: shots ? 2 : 1 });
+    pages.push(page);
+    page.setDefaultTimeout(8000);
+    const seen: string[] = (problems = []);
+    page.on('console', (m: any) => m.type() === 'error' && seen.push(m.text()));
+    page.on('pageerror', (e: Error) => seen.push(String(e)));
+    await page.goto(s!.http.url);
+    await page.waitForSelector('#app[data-view="work"]');
+    await page.evaluate(() => (document as any).fonts.ready);
+    return page;
+  }
+  const shot = async (page: any, name: string) => {
+    if (shots) await page.screenshot({ path: path.join(shots, `${name}.png`) });
+  };
+  const wide = (page: any): Promise<boolean> => page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+  /** The app's own page, inside the frame. */
+  const app = (page: any) => page.frameLocator('#page iframe');
+  /** How the frame is laid out: its real size, how much it is scaled, and the box it shows through. */
+  const layout = (page: any): Promise<{ w: number; h: number; z: number; boxW: number; boxH: number }> =>
+    page.evaluate(() => {
+      const frame = document.querySelector('#page iframe') as HTMLIFrameElement;
+      const box = document.getElementById('page')!.getBoundingClientRect();
+      return { w: parseFloat(frame.style.width), h: parseFloat(frame.style.height), z: Number(/scale\(([\d.]+)\)/.exec(frame.style.transform)?.[1] ?? 1), boxW: box.width, boxH: box.height };
+    });
+  const real = async (ctx: { skip: (note?: string) => void }, opts: Parameters<typeof scene>[0] = {}) => {
+    if (!warm) ctx.skip('the template is not installed');
+    s = await scene({ app: 'real', modules: warm, ...opts });
+    return s;
+  };
+
+  it('keeps the tab shut while planning, then says what is happening until the app is up', async () => {
+    s = await scene({ app: 'fake', until: 'plan' });
+    const fake = s.preview as FakePreview;
+    const page = await open();
+    const tab = page.locator('.tab[data-tab="app"]');
+    expect(await tab.textContent()).toBe('미리보기');
+    expect(await tab.isDisabled()).toBe(true);
+    expect(await tab.getAttribute('title')).toContain('디자인 단계');
+
+    s.project.setStage('design');
+    fake.set({ status: 'installing' });
+    await page.waitForSelector('.tab[data-tab="app"]:not(:disabled)');
+    // Nobody is moved off the plan they are reading: the tab opens when pressed.
+    expect(await page.locator('.tab[aria-selected="true"]').textContent()).toBe('기획서');
+    // The tab itself says what it is waiting for, whichever view is open.
+    expect(await tab.textContent()).toBe('미리보기설치 중');
+    await tab.click();
+    await page.waitForSelector('#pstate h1.busy');
+    expect(await page.textContent('#pstate h1')).toBe('패키지를 설치하는 중');
+    expect(await page.textContent('#pstate .steps .now')).toBe('패키지 설치');
+    expect(await page.isHidden('#nv')).toBe(true);
+    expect(await page.isHidden('#sheet')).toBe(true);
+    // The time it has taken moves by itself.
+    const before = await page.textContent('#pstate p');
+    await page.waitForFunction((was: string) => document.querySelector('#pstate p')?.textContent !== was, before);
+    await shot(page, 'app-installing');
+
+    fake.set({ status: 'starting' });
+    await page.waitForFunction(() => document.querySelector('#pstate h1')?.textContent === '앱을 띄우는 중');
+    expect(await page.textContent('#pstate .steps .now')).toBe('앱 띄우기');
+    expect(await tab.textContent()).toBe('미리보기띄우는 중');
+    expect(await wide(page)).toBe(false);
+    expect(problems).toEqual([]);
+  });
+
+  it('says why when the app cannot be shown, with what was last printed, and tries again when asked', async () => {
+    s = await scene({ app: 'fake' });
+    const fake = s.preview as FakePreview;
+    fake.set({
+      status: 'failed',
+      error: {
+        kind: 'install',
+        detail: 'npm ended with code 1.',
+        log: ['npm error code ENOTFOUND', 'npm error syscall getaddrinfo', 'npm error network request to https://registry.npmjs.org/vite failed, reason: getaddrinfo ENOTFOUND registry.npmjs.org', 'npm error network This is a problem related to network connectivity.'],
+      },
+    });
+    const page = await open();
+    await page.click('.tab[data-tab="app"]');
+    await page.waitForSelector('#pstate h1.bad');
+    expect(await page.textContent('#pstate h1')).toBe('패키지를 설치하지 못했습니다');
+    expect(await page.textContent('.tab[data-tab="app"] .tn.bad')).toBe('멈춤');
+    expect(await page.textContent('#pstate')).toContain('에이전트의 작업은 멈추지 않습니다');
+    expect(await page.textContent('#pstate pre')).toContain('ENOTFOUND registry.npmjs.org');
+    expect(await page.textContent('#pstate .said')).toBe('npm ended with code 1.');
+    await shot(page, 'app-failed-install');
+    await page.click('#retry');
+    await expect.poll(() => fake.retried).toBe(1);
+
+    fake.set({ status: 'failed', error: { kind: 'port', detail: 'Port 5173 is used by another program.', log: [] } });
+    await page.waitForFunction(() => document.querySelector('#pstate h1')?.textContent === '미리보기 주소를 다른 프로그램이 쓰고 있습니다');
+    expect(await page.textContent('#pstate')).toContain('Port 5173 is used by another program.');
+    expect(await page.locator('#pstate pre').count()).toBe(0);
+    await shot(page, 'app-failed-port');
+
+    for (const [kind, title] of [
+      ['node', 'Node.js가 오래되어 앱을 띄울 수 없습니다'],
+      ['not_vite', '이 폴더에는 이미 다른 프로젝트가 있습니다'],
+      ['deps', '패키지가 설치되어 있지 않습니다'],
+      ['start', '앱을 띄우지 못했습니다'],
+      ['crash', '앱이 꺼졌습니다'],
+    ] as const) {
+      fake.set({ status: 'failed', error: { kind, detail: 'x', log: [] } });
+      await page.waitForFunction((t: string) => document.querySelector('#pstate h1')?.textContent === t, title);
+    }
+    // The app moved to another address: the page loads itself again, because only a page served anew may frame it.
+    await page.evaluate(() => ((window as any).before = true));
+    fake.set({ status: 'starting', origin: 'http://127.0.0.1:10' });
+    await page.waitForFunction(() => (window as any).before === undefined && document.querySelector('#app[data-view="work"]'));
+    expect(await page.getAttribute('meta[name="mx-preview"]', 'content')).toBe('http://127.0.0.1:10');
+    // In a narrow window the reason still fits.
+    await page.setViewportSize({ width: 760, height: 900 });
+    expect(await wide(page)).toBe(false);
+    expect(problems).toEqual([]);
+  });
+
+  it('shows the real app once it is up: a tab per screen, the page at its full height, scaled to the room', async (ctx) => {
+    await real(ctx);
+    const page = await open();
+    // The app comes up after the page is open, and the view moves to it once, by itself.
+    await page.waitForSelector('.tab.scr[data-path="/admin"]', { timeout: 60_000 });
+    expect(await page.locator('.tab.scr').allTextContents()).toEqual(['홈', '예약', '내 예약', '관리']);
+    await page.waitForSelector('.tab.scr[data-path="/"][aria-selected="true"]');
+    await expect.poll(() => app(page).locator('h1').textContent()).toBe('내일 아침 빵을 오늘 맡아 둡니다');
+    expect(await page.textContent('#sheet-name')).toBe('홈');
+
+    // The frame is as tall as the page, so the cell scrolls and the app does not.
+    await expect.poll(async () => (await layout(page)).h).toBeGreaterThan(1000);
+    const home = await layout(page);
+    expect(home.w).toBe(1280);
+    expect(home.z).toBeLessThan(1);
+    expect(home.boxW).toBeCloseTo(1280 * home.z, 0);
+    expect(home.boxH).toBeCloseTo(home.h * home.z, 0);
+    expect(await app(page).locator('html').evaluate((el: HTMLElement) => el.scrollHeight <= el.clientHeight + 1)).toBe(true);
+    expect(await page.textContent('#sheet-w')).toBe(`1280px · ${Math.round(home.z * 100)}%`);
+    await shot(page, 'app-home');
+
+    // Another screen from its tab. A short one: the frame gets shorter again.
+    await page.click('.tab.scr[data-path="/mine"]');
+    await expect.poll(() => app(page).locator('h1').textContent()).toBe('내 예약');
+    await expect.poll(async () => (await layout(page)).h).toBe(800);
+    expect(await page.textContent('#sheet-name')).toBe('내 예약');
+
+    // Moving about inside the app moves the tabs too.
+    await app(page).locator('nav a', { hasText: '예약' }).first().click();
+    await page.waitForSelector('.tab.scr[data-path="/book"][aria-selected="true"]');
+    await expect.poll(async () => (await layout(page)).h).toBeGreaterThan(800);
+    // And the app works: it is the real thing, not a picture.
+    await app(page).locator('button[aria-label="소금빵 하나 더"]').click();
+    expect(await app(page).locator('[data-total]').textContent()).toBe('9,600원');
+
+    // Width and scale.
+    await page.click('[data-width="phone"]');
+    await expect.poll(async () => (await layout(page)).w).toBe(390);
+    expect((await layout(page)).z).toBe(1);
+    expect(await page.textContent('#sheet-w')).toBe('390px · 100%');
+    await shot(page, 'app-phone');
+    await page.click('[data-width="desktop"]');
+    await page.click('[data-scale="50"]');
+    await expect.poll(async () => (await layout(page)).z).toBe(0.5);
+    await page.click('[data-scale="100"]');
+    await expect.poll(async () => (await layout(page)).z).toBe(1);
+    // Wider than the cell: the cell scrolls sideways, the window does not.
+    expect(await page.evaluate(() => document.getElementById('well')!.scrollWidth > document.getElementById('well')!.clientWidth)).toBe(true);
+    expect(await wide(page)).toBe(false);
+    await page.click('[data-scale="fit"]');
+
+    // Leaving for the plan and coming back does not load the app again: what was typed in it is still there.
+    await page.click('.tab[data-tab="plan"]');
+    expect(await page.isHidden('#appv')).toBe(true);
+    await page.click('.tab.scr[data-path="/book"]');
+    expect(await app(page).locator('[data-total]').textContent()).toBe('9,600원');
+
+    // A memo about the screen that is showing.
+    await page.click('button.nv-b');
+    expect(await page.textContent('#target')).toContain('예약 화면');
+    await page.fill('#whole', '합계를 더 크게 보여 주세요');
+    await page.press('#whole', 'Enter');
+    await expect.poll(() => s!.project.snapshot().tasks.at(-1)?.anchor?.label).toBe('예약 화면');
+
+    // A link in the app that leaves for somewhere else: the frame may show the app and nothing else, so the
+    // browser refuses, the workspace says so, and the tab brings the app back where it was.
+    await app(page).locator('body').evaluate((body: HTMLElement, to: string) => {
+      const a = body.ownerDocument.createElement('a');
+      a.href = to;
+      a.id = 'away';
+      a.textContent = 'away';
+      body.prepend(a);
+    }, `${new URL(s!.http.url).origin}/style.css`);
+    await app(page).locator('#away').click();
+    await page.waitForFunction(() => document.querySelector('#pstate h1')?.textContent === '앱이 다른 곳으로 나가려 했습니다');
+    await page.click('.tab[data-tab="app"]');
+    await page.waitForSelector('#sheet:not([hidden])');
+    await page.waitForSelector('.tab.scr[data-path="/book"]');
+
+    const link = page.locator('a.nv-a');
+    expect(await link.getAttribute('href')).toMatch(/^http:\/\/127\.0\.0\.1:\d+\/#\/book$/);
+    expect(await link.getAttribute('target')).toBe('_blank');
+    // The one complaint is the browser refusing, as it should, to show another address in the frame.
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain('violates the following Content Security Policy directive: "frame-src');
+  }, 120_000);
+
+  it('follows the files: an edit shows at once, a longer page grows, a shorter one shrinks back', async (ctx) => {
+    const sc = await real(ctx);
+    const page = await open();
+    await page.waitForSelector('.tab.scr[data-path="/mine"]', { timeout: 60_000 });
+    await page.click('.tab.scr[data-path="/mine"]');
+    await expect.poll(() => app(page).locator('h1').textContent()).toBe('내 예약');
+    await expect.poll(async () => (await layout(page)).h).toBe(800);
+
+    const file = path.join(sc.dir, 'src/bakery/Mine.tsx');
+    const original = fs.readFileSync(file, 'utf8');
+    // An agent rewrites the piece: the words change without the page loading again.
+    await app(page).locator('h1').evaluate((el: HTMLElement) => (el.dataset.kept = 'yes'));
+    fs.writeFileSync(file, original.replace('아직 예약이 없습니다.', '예약한 빵이 여기에 보입니다.'));
+    await expect.poll(() => app(page).locator('section p').textContent(), { timeout: 15_000 }).toBe('예약한 빵이 여기에 보입니다.');
+    expect(await app(page).locator('h1').getAttribute('data-kept')).toBe('yes');
+
+    // The piece gets long: the frame grows with it, by itself.
+    fs.writeFileSync(file, original.replace('<p className="mt-6', '<div className="h-[1500px] bg-[#e9dcc6]" data-tall />\n        <p className="mt-6'));
+    await app(page).locator('[data-tall]').waitFor({ timeout: 15_000 });
+    await expect.poll(async () => (await layout(page)).h, { timeout: 10_000 }).toBeGreaterThan(1500);
+    const tall = await layout(page);
+    expect(tall.boxH).toBeCloseTo(tall.h * tall.z, 0);
+
+    // And short again: checked once the edits pause.
+    fs.writeFileSync(file, original);
+    await app(page).locator('[data-tall]').waitFor({ state: 'detached', timeout: 15_000 });
+    await expect.poll(async () => (await layout(page)).h, { timeout: 10_000 }).toBe(800);
+
+    // A new screen in the app's list becomes a tab.
+    const list = path.join(sc.dir, 'src/screens.tsx');
+    fs.writeFileSync(list, fs.readFileSync(list, 'utf8').replace("  { name: '관리'", "  { name: '찾아오는 길', path: '/map', element: <Mine /> },\n  { name: '관리'"));
+    await page.waitForSelector('.tab.scr[data-path="/map"]', { timeout: 15_000 });
+    expect(await page.locator('.tab.scr').allTextContents()).toEqual(['홈', '예약', '내 예약', '찾아오는 길', '관리']);
+    expect(problems).toEqual([]);
+  }, 120_000);
+
+  it('says so when part of the page follows the window height, and does not grow without end', async (ctx) => {
+    const sc = await real(ctx);
+    const file = path.join(sc.dir, 'src/bakery/Mine.tsx');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('<section className="', '<section className="h-screen '));
+    const page = await open();
+    await page.waitForSelector('.tab.scr[data-path="/mine"]', { timeout: 60_000 });
+    await page.click('.tab.scr[data-path="/mine"]');
+    await expect.poll(() => app(page).locator('h1').textContent()).toBe('내 예약');
+    await page.waitForSelector('.nv-hint.warn');
+    expect(await page.textContent('.nv-hint')).toContain('창 높이에 맞춘 부분');
+    const a = (await layout(page)).h;
+    await page.waitForTimeout(1500);
+    expect((await layout(page)).h).toBe(a);
+    expect(a).toBeLessThan(1200);
+    expect(problems).toEqual([]);
+  }, 120_000);
+
+  it('shows it when the dev server ends, and brings the app back when asked', async (ctx) => {
+    const sc = await real(ctx);
+    const page = await open();
+    await page.waitForSelector('.tab.scr[data-path="/admin"]', { timeout: 60_000 });
+    await page.waitForSelector('#page iframe');
+    // The dev server is taken away from under the page.
+    const child = (sc.preview as unknown as { child: { kill(): void } }).child;
+    child.kill();
+    await page.waitForSelector('#pstate h1.bad');
+    expect(await page.textContent('#pstate h1')).toBe('앱이 꺼졌습니다');
+    expect(await page.locator('#page iframe').count()).toBe(0);
+    await shot(page, 'app-crash');
+    await page.click('#retry');
+    await page.waitForSelector('#page iframe', { timeout: 30_000 });
+    await expect.poll(() => app(page).locator('h1').first().textContent(), { timeout: 15_000 }).toBeTruthy();
+    await page.waitForSelector('#sheet:not([hidden])');
+    // The browser's own word that the connection was refused is the one complaint there may be.
+    expect(problems.filter((p) => !/ERR_CONNECTION|WebSocket|Failed to load resource/i.test(p))).toEqual([]);
+  }, 120_000);
+
+  it('fits a narrow window, and waits for a first screen when the app has none yet', async (ctx) => {
+    if (!warm) ctx.skip('the template is not installed');
+    s = await scene({ app: 'real', modules: warm });
+    // As it is right after the template is put down: no screens in the list.
+    fs.copyFileSync(path.join(templateDir, 'src/screens.tsx'), path.join(s.dir, 'src/screens.tsx'));
+    const page = await open(1000, 800);
+    await page.click('.tab[data-tab="app"]');
+    await page.waitForFunction(() => document.querySelector('#pstate h1')?.textContent === '앱이 떴습니다. 아직 화면이 없습니다', null, { timeout: 60_000 });
+    expect(await page.locator('.tab.scr').allTextContents()).toEqual(['미리보기']);
+    await shot(page, 'app-no-screens');
+
+    fs.cpSync(path.join(import.meta.dirname, 'fixtures/bakery/screens.tsx'), path.join(s.dir, 'src/screens.tsx'));
+    await page.waitForSelector('.tab.scr[data-path="/book"]', { timeout: 15_000 });
+    await page.waitForSelector('#sheet:not([hidden])');
+    await expect.poll(async () => (await layout(page)).h).toBeGreaterThan(1000);
+    expect(await wide(page)).toBe(false);
+    await shot(page, 'app-1000');
+    await page.setViewportSize({ width: 760, height: 900 });
+    await expect.poll(async () => (await layout(page)).boxW).toBeLessThan(600);
+    expect(await wide(page)).toBe(false);
+    await shot(page, 'app-760');
+    expect(problems).toEqual([]);
+  }, 120_000);
+});

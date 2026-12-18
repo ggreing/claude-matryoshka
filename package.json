@@ -5,7 +5,7 @@
   "description": "A live multi-agent build workspace: several agents build at once while you watch and leave memos. A plugin for Claude Code.",
   "type": "module",
   "engines": {
-    "node": ">=20"
+    "node": ">=20.19"
   },
   "scripts": {
     "build": "esbuild server/src/index.ts --bundle --platform=node --format=esm --target=node20 --outfile=server/dist/index.mjs --banner:js=\"import { createRequire as __mxCreateRequire } from 'node:module'; const require = __mxCreateRequire(import.meta.url);\"",

@@ -2,6 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
+import type { PreviewSnapshot } from './preview.js';
 import { Project, ProjectError } from './store.js';
 import type { Anchor, Profile } from './types.js';
 
@@ -30,6 +31,15 @@ const CONTENT_TYPES: Record<string, string> = {
 };
 const MAX_BODY_BYTES = 64 * 1024;
 
+/** What the workspace needs from whatever keeps the app being built on screen (see preview.ts). */
+export interface PreviewLike {
+  snapshot(): PreviewSnapshot;
+  reserve(): Promise<number>;
+  retry(): void;
+  on(event: 'change', listener: () => void): unknown;
+  off(event: 'change', listener: () => void): unknown;
+}
+
 const PROFILE_VALUES = {
   pace: ['fast', 'balanced', 'quality', 'auto'],
   mood: ['warm', 'minimal', 'bold', 'auto'],
@@ -45,11 +55,16 @@ const PROFILE_VALUES = {
  * must be a loopback name (protects against DNS rebinding). The hooks read the same token
  * from `.matryoshka/server.json`, which is written when the server starts.
  */
-export async function startHttp(project: Project, opts: { uiDir: string; port?: number }): Promise<HttpHandle> {
+export async function startHttp(project: Project, opts: { uiDir: string; port?: number; preview?: PreviewLike }): Promise<HttpHandle> {
   const token = randomBytes(16).toString('hex');
   const sseClients = new Set<http.ServerResponse>();
+  const preview = opts.preview ?? null;
+  // The app's address is fixed before the page is first served: the page may frame that address and no other.
+  // Without a port there is no preview, but the workspace itself must still come up.
+  await preview?.reserve().catch(() => undefined);
 
-  const frame = () => `event: state\ndata: ${JSON.stringify({ state: project.snapshotOrNull(), now: new Date().toISOString() })}\n\n`;
+  const payload = () => ({ state: project.snapshotOrNull(), preview: preview?.snapshot() ?? null, now: new Date().toISOString() });
+  const frame = () => `event: state\ndata: ${JSON.stringify(payload())}\n\n`;
   // Ten agents can produce a burst of hook events: send at most one snapshot per 100 ms.
   let pending: NodeJS.Timeout | null = null;
   const broadcast = () => {
@@ -60,6 +75,7 @@ export async function startHttp(project: Project, opts: { uiDir: string; port?: 
     }, 100);
   };
   project.on('change', broadcast);
+  preview?.on('change', broadcast);
 
   const server = http.createServer((req, res) => {
     handle(req, res).catch((err: unknown) => {
@@ -84,14 +100,17 @@ export async function startHttp(project: Project, opts: { uiDir: string; port?: 
     if (!url.pathname.startsWith('/api/')) {
       const name = method === 'GET' ? STATIC_FILES[url.pathname] : undefined;
       if (!name) throw new HttpError(404, 'Not found.');
+      const framed = preview?.snapshot().origin ?? null;
       res.writeHead(200, {
         'content-type': CONTENT_TYPES[path.extname(name)] ?? 'application/octet-stream',
         // Fonts never change between versions of a file name; everything else must always be fresh.
         'cache-control': name.endsWith('.woff2') ? 'public, max-age=604800' : 'no-store',
         'x-content-type-options': 'nosniff',
-        'content-security-policy': "default-src 'self'; frame-ancestors 'none'",
+        'content-security-policy': `default-src 'self'; frame-src ${framed ?? "'none'"}; frame-ancestors 'none'`,
       });
-      res.end(fs.readFileSync(path.join(opts.uiDir, name)));
+      const file = fs.readFileSync(path.join(opts.uiDir, name));
+      // The page is told which address it was allowed to frame, so it can reload itself if that changes.
+      res.end(name === 'index.html' ? file.toString('utf8').replace('__MX_PREVIEW__', framed ?? '') : file);
       return;
     }
 
@@ -99,7 +118,7 @@ export async function startHttp(project: Project, opts: { uiDir: string; port?: 
     if (!sameToken(given, token)) throw new HttpError(401, 'Missing or wrong token. Reopen the page from Claude Code.');
 
     const route = `${method} ${url.pathname}`;
-    if (route === 'GET /api/state') return json(res, 200, { state: project.snapshotOrNull(), now: new Date().toISOString() });
+    if (route === 'GET /api/state') return json(res, 200, payload());
 
     if (route === 'GET /api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
@@ -131,6 +150,10 @@ export async function startHttp(project: Project, opts: { uiDir: string; port?: 
     }
     if (route === 'POST /api/pause') {
       project.setPaused(body.on === true);
+      return json(res, 200, { ok: true });
+    }
+    if (route === 'POST /api/preview/retry') {
+      preview?.retry();
       return json(res, 200, { ok: true });
     }
     if (route === 'POST /api/finish') {
@@ -166,6 +189,7 @@ export async function startHttp(project: Project, opts: { uiDir: string; port?: 
     close: () =>
       new Promise((resolve) => {
         project.off('change', broadcast);
+        preview?.off('change', broadcast);
         if (pending) clearTimeout(pending);
         fs.rmSync(pointer, { force: true });
         for (const res of sseClients) res.end();

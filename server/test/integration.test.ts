@@ -68,6 +68,8 @@ beforeAll(async () => {
         ...(process.env as Record<string, string>),
         MATRYOSHKA_PROJECT_DIR: dir,
         MATRYOSHKA_NO_OPEN: '1',
+        // The app's packages and dev server have a file of their own (preview-e2e.test.ts).
+        MATRYOSHKA_PREVIEW: 'off',
         MATRYOSHKA_MAX_WAIT_SEC: '1',
         MATRYOSHKA_REST_AFTER_SEC: '1',
       },
@@ -164,7 +166,7 @@ describe('one project, end to end', () => {
   });
 
   it('splits a screen into pieces and asks for ten agents at once', async () => {
-    await call('set_stage', { stage: 'design', note: '따뜻한 색으로 갑니다' });
+    expect(await call('set_stage', { stage: 'design', note: '따뜻한 색으로 갑니다' })).toEqual({ ok: true });
     const added = await call('add_pieces', { stage: 'design', screen: '홈', pieces, shared_instructions: '토큰은 src/tokens.css' });
     expect(added.pieces).toHaveLength(12);
     const work = await call('wait_for_work');

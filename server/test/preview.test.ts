@@ -1,0 +1,398 @@
+import fs from 'node:fs';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { startHttp } from '../src/http.js';
+import { appBrowserCandidates, findAppBrowser, openMode, tabCommand } from '../src/open.js';
+import { nodeRunsVite, Preview, type PreviewOptions, type PreviewSnapshot } from '../src/preview.js';
+import { Project } from '../src/store.js';
+import { FakePreview, templateDir } from './scenario.js';
+
+/**
+ * The part of the server that keeps the app on screen, with npm and the dev server played by
+ * two small scripts that do what `fake.json` in the project folder tells them: so every way
+ * it can go is checked in a moment and without the network. The real npm and the real dev
+ * server are driven in preview-ui.test.ts and preview-e2e.test.ts.
+ */
+let tools: string;
+let fakeRunner: string;
+let fakeInstall: string;
+const open: Preview[] = [];
+const dirs: string[] = [];
+
+beforeAll(() => {
+  tools = fs.mkdtempSync(path.join(os.tmpdir(), 'mx-fake-'));
+  fakeRunner = path.join(tools, 'runner.mjs');
+  fakeInstall = path.join(tools, 'install.mjs');
+  const next = `
+    import fs from 'node:fs';
+    import path from 'node:path';
+    const next = (dir, key) => {
+      const file = path.join(dir, 'fake.json');
+      const plan = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+      const step = (plan[key] ?? []).shift() ?? 'ok';
+      fs.writeFileSync(file, JSON.stringify(plan));
+      return step;
+    };`;
+  fs.writeFileSync(
+    fakeRunner,
+    `${next}
+    const [dir, port, workspace] = process.argv.slice(2);
+    const step = next(dir, 'runner');
+    fs.appendFileSync(path.join(dir, 'runs.log'), port + ' ' + workspace + ' ' + step + '\\n');
+    const say = (m) => console.log(JSON.stringify(m));
+    if (step === 'port') { say({ error: { code: 'EADDRINUSE', message: 'Port ' + port + ' is already in use' } }); process.exit(1); }
+    if (step === 'fail') { console.error('error: vite.config.ts is broken'); say({ error: { code: null, message: 'failed to load config' } }); process.exit(1); }
+    if (step === 'silent') process.exit(7);
+    if (step !== 'hang') { console.log('  VITE ready in 120 ms'); say({ ready: true, port: Number(port) }); }
+    if (step === 'crash') setTimeout(() => { console.error('JavaScript heap out of memory'); process.exit(3); }, 100);
+    process.stdin.on('end', () => process.exit(0));
+    process.stdin.resume();`,
+  );
+  fs.writeFileSync(
+    fakeInstall,
+    `${next}
+    const dir = process.cwd();
+    const step = next(dir, 'install');
+    fs.appendFileSync(path.join(dir, 'installs.log'), step + '\\n');
+    if (step === 'fail') { console.error('npm error code ENOTFOUND'); console.error('npm error network request failed'); process.exit(1); }
+    if (step === 'hang') setTimeout(() => {}, 60000);
+    else { fs.mkdirSync(path.join(dir, 'node_modules/vite'), { recursive: true }); fs.writeFileSync(path.join(dir, 'node_modules/vite/package.json'), '{}'); }`,
+  );
+});
+
+afterEach(async () => {
+  for (const p of open.splice(0)) await p.stop();
+  for (const dir of dirs.splice(0)) fs.rmSync(dir, { recursive: true, force: true });
+});
+
+function folder(plan: { install?: string[]; runner?: string[] } = {}): string {
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mx-prev-')));
+  dirs.push(dir);
+  fs.writeFileSync(path.join(dir, 'fake.json'), JSON.stringify(plan));
+  return dir;
+}
+function make(dir: string, more: Partial<PreviewOptions> = {}): { preview: Preview; seen: PreviewSnapshot['status'][] } {
+  const preview = new Preview({
+    projectDir: dir,
+    templateDir,
+    runner: fakeRunner,
+    workspace: async () => 'http://127.0.0.1:4000',
+    install: { command: process.execPath, args: [fakeInstall] },
+    ...more,
+  });
+  open.push(preview);
+  const seen: PreviewSnapshot['status'][] = [];
+  preview.on('change', () => {
+    const now = preview.snapshot().status;
+    if (seen.at(-1) !== now) seen.push(now);
+  });
+  return { preview, seen };
+}
+const until = async (preview: Preview, status: PreviewSnapshot['status']): Promise<PreviewSnapshot> => {
+  await expect.poll(() => preview.snapshot().status, { timeout: 10_000 }).toBe(status);
+  return preview.snapshot();
+};
+const lines = (dir: string, file: string): string[] => (fs.existsSync(path.join(dir, file)) ? fs.readFileSync(path.join(dir, file), 'utf8').trim().split('\n') : []);
+
+describe('the app preview', () => {
+  it('starts from an empty folder: puts the template down, installs, and brings the app up', async () => {
+    const dir = folder();
+    const { preview, seen } = make(dir);
+    expect(preview.snapshot().status).toBe('off');
+    const added = preview.begin();
+    // The files are there the moment begin() returns, for the Worker to build on.
+    expect(added).toEqual(['.gitignore', 'index.html', 'package-lock.json', 'package.json', 'src/index.css', 'src/main.tsx', 'src/router.tsx', 'src/screens.tsx', 'tsconfig.json', 'vite.config.ts']);
+    for (const file of added) expect(fs.existsSync(path.join(dir, file)), file).toBe(true);
+    expect(fs.existsSync(path.join(dir, 'gitignore'))).toBe(false);
+
+    const up = await until(preview, 'ready');
+    expect(seen).toEqual(['copying', 'installing', 'starting', 'ready']);
+    expect(up.origin).toMatch(/^http:\/\/127\.0\.0\.1:\d+$/);
+    expect(up.error).toBeNull();
+    // The dev server was told where the app goes, and which page may talk to it.
+    expect(lines(dir, 'runs.log')).toEqual([`${new URL(up.origin!).port} http://127.0.0.1:4000 ok`]);
+    expect(JSON.parse(fs.readFileSync(path.join(dir, '.matryoshka/preview.json'), 'utf8')).lock).toMatch(/^[0-9a-f]{64}$/);
+
+    // Asking again changes nothing, and nothing is installed or started twice.
+    expect(preview.begin()).toEqual([]);
+    preview.start();
+    expect(preview.snapshot().status).toBe('ready');
+    expect(lines(dir, 'installs.log')).toEqual(['ok']);
+  });
+
+  it('pins every package of the template, with a lockfile that matches', () => {
+    const pkg = JSON.parse(fs.readFileSync(path.join(templateDir, 'package.json'), 'utf8'));
+    const lock = JSON.parse(fs.readFileSync(path.join(templateDir, 'package-lock.json'), 'utf8'));
+    const all = { ...pkg.dependencies, ...pkg.devDependencies } as Record<string, string>;
+    expect(Object.keys(all).sort()).toEqual(['@tailwindcss/vite', '@types/react', '@types/react-dom', '@vitejs/plugin-react', 'react', 'react-dom', 'tailwindcss', 'typescript', 'vite']);
+    for (const [name, version] of Object.entries(all)) {
+      expect(version, name).toMatch(/^\d+\.\d+\.\d+$/);
+      expect(lock.packages[`node_modules/${name}`].version, name).toBe(version);
+    }
+  });
+
+  it('never writes over what is already in the folder', async () => {
+    const dir = folder();
+    fs.mkdirSync(path.join(dir, 'src'));
+    fs.writeFileSync(path.join(dir, 'src/index.css'), '/* mine */');
+    const { preview } = make(dir);
+    expect(preview.begin()).not.toContain('src/index.css');
+    expect(fs.readFileSync(path.join(dir, 'src/index.css'), 'utf8')).toBe('/* mine */');
+    await until(preview, 'ready');
+  });
+
+  it('leaves a project that is not a Vite app alone, and says so', async () => {
+    const dir = folder();
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'api', dependencies: { express: '5.0.0' } }));
+    const { preview } = make(dir);
+    expect(preview.begin()).toEqual([]);
+    const end = await until(preview, 'failed');
+    expect(end.error?.kind).toBe('not_vite');
+    expect(fs.readdirSync(dir).sort()).toEqual(['fake.json', 'package.json']);
+    expect(lines(dir, 'installs.log')).toEqual([]);
+  });
+
+  it('does not install packages it did not choose, but runs a project whose packages are there', async () => {
+    const dir = folder();
+    fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'mine', devDependencies: { vite: '8.4.4', 'left-pad': '1.3.0' } }));
+    const { preview } = make(dir);
+    preview.begin();
+    const end = await until(preview, 'failed');
+    expect(end.error?.kind).toBe('deps');
+    expect(end.error?.detail).toContain('npm install');
+    expect(lines(dir, 'installs.log')).toEqual([]);
+
+    // The user installs them; trying again runs the app.
+    fs.mkdirSync(path.join(dir, 'node_modules/vite'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'node_modules/vite/package.json'), '{}');
+    preview.retry();
+    await until(preview, 'ready');
+    expect(lines(dir, 'installs.log')).toEqual([]);
+  });
+
+  it('shows why an install failed, with what npm last printed, and installs again when asked', async () => {
+    const dir = folder({ install: ['fail'] });
+    const { preview, seen } = make(dir);
+    preview.begin();
+    const end = await until(preview, 'failed');
+    expect(end.error).toEqual({ kind: 'install', detail: 'npm ended with code 1.', log: ['npm error code ENOTFOUND', 'npm error network request failed'] });
+    expect(lines(dir, 'runs.log')).toEqual([]);
+    preview.retry();
+    await until(preview, 'ready');
+    expect(seen).toEqual(['copying', 'installing', 'failed', 'installing', 'starting', 'ready']);
+    expect(lines(dir, 'installs.log')).toEqual(['fail', 'ok']);
+  });
+
+  it('installs again when an earlier install was cut short', async () => {
+    const dir = folder();
+    const first = make(dir);
+    first.preview.begin();
+    await until(first.preview, 'ready');
+    await first.preview.stop();
+    // As if the process had died halfway through installing: packages on disk, no note that it finished.
+    fs.rmSync(path.join(dir, '.matryoshka/preview.json'));
+    const second = make(dir);
+    second.preview.start();
+    await until(second.preview, 'ready');
+    expect(lines(dir, 'installs.log')).toEqual(['ok', 'ok']);
+    // And a finished install is not repeated.
+    await second.preview.stop();
+    const third = make(dir);
+    third.preview.start();
+    await until(third.preview, 'ready');
+    expect(third.seen).toEqual(['starting', 'ready']);
+    expect(lines(dir, 'installs.log')).toEqual(['ok', 'ok']);
+  });
+
+  it('gives up on an install that never ends', async () => {
+    const dir = folder({ install: ['hang'] });
+    const { preview } = make(dir, { installTimeoutMs: 300 });
+    preview.begin();
+    const end = await until(preview, 'failed');
+    expect(end.error?.kind).toBe('install');
+    expect(end.error?.detail).toContain('too long');
+  });
+
+  it('says so when npm is not there at all', async () => {
+    const dir = folder();
+    const { preview } = make(dir, { install: { command: path.join(tools, 'no-such-npm'), args: [] } });
+    preview.begin();
+    const end = await until(preview, 'failed');
+    expect(end.error?.kind).toBe('install');
+    expect(end.error?.detail).toContain('npm was not found');
+  });
+
+  it('moves to another port by itself when the one it picked was taken meanwhile', async () => {
+    const dir = folder({ runner: ['port'] });
+    const { preview } = make(dir);
+    const first = await preview.reserve();
+    preview.begin();
+    const up = await until(preview, 'ready');
+    const runs = lines(dir, 'runs.log');
+    expect(runs).toHaveLength(2);
+    expect(runs[0]).toBe(`${first} http://127.0.0.1:4000 port`);
+    expect(Number(new URL(up.origin!).port)).not.toBe(first);
+    expect(runs[1]).toBe(`${new URL(up.origin!).port} http://127.0.0.1:4000 ok`);
+  });
+
+  it('shows a port conflict when the port was asked for by name, and finds a free one on retry', async () => {
+    const dir = folder({ runner: ['port'] });
+    const { preview } = make(dir, { port: 5999 });
+    expect(preview.snapshot().origin).toBe('http://127.0.0.1:5999');
+    preview.begin();
+    const end = await until(preview, 'failed');
+    expect(end.error).toEqual({ kind: 'port', detail: 'Port 5999 is used by another program.', log: [] });
+    expect(end.origin).toBe('http://127.0.0.1:5999');
+    preview.retry();
+    const up = await until(preview, 'ready');
+    expect(up.origin).not.toBe('http://127.0.0.1:5999');
+  });
+
+  it('shows what the dev server said when it does not come up', async () => {
+    const dir = folder({ runner: ['fail', 'silent', 'hang'] });
+    const { preview } = make(dir, { startTimeoutMs: 300 });
+    preview.begin();
+    let end = await until(preview, 'failed');
+    expect(end.error).toEqual({ kind: 'start', detail: 'failed to load config', log: ['error: vite.config.ts is broken'] });
+    preview.retry();
+    await expect.poll(() => preview.snapshot().error?.detail, { timeout: 10_000 }).toBe('The dev server ended with code 7 before it came up.');
+    preview.retry();
+    await expect.poll(() => preview.snapshot().error?.detail, { timeout: 10_000 }).toBe('The dev server did not come up in time.');
+    end = preview.snapshot();
+    expect(end.error?.kind).toBe('start');
+  });
+
+  it('notices when the dev server ends after it was up, and brings it back when asked', async () => {
+    const dir = folder({ runner: ['crash'] });
+    const { preview, seen } = make(dir);
+    preview.begin();
+    const end = await until(preview, 'failed');
+    expect(end.error?.kind).toBe('crash');
+    expect(end.error?.detail).toBe('The dev server ended (code 3).');
+    expect(end.error?.log).toEqual(['  VITE ready in 120 ms', 'JavaScript heap out of memory']);
+    preview.retry();
+    await until(preview, 'ready');
+    expect(seen).toEqual(['copying', 'installing', 'starting', 'ready', 'failed', 'starting', 'ready']);
+  });
+
+  it('stops the dev server when asked, and stopping is not a crash', async () => {
+    const dir = folder();
+    const { preview } = make(dir);
+    preview.begin();
+    await until(preview, 'ready');
+    const child = (preview as unknown as { child: { pid: number; exitCode: number | null } }).child;
+    await preview.stop();
+    expect(preview.snapshot().status).toBe('off');
+    expect(child.exitCode).toBe(0);
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    expect(preview.snapshot().status).toBe('off');
+    // Stopped in the middle of installing, too.
+    const slow = folder({ install: ['hang'] });
+    const second = make(slow);
+    second.preview.begin();
+    await until(second.preview, 'installing');
+    await second.preview.stop();
+    expect(second.preview.snapshot().status).toBe('off');
+  });
+
+  it('refuses a Node that the dev server cannot run on', async () => {
+    expect(['18.20.0', '20.18.1', '21.7.0', '22.11.0'].map(nodeRunsVite)).toEqual([false, false, false, false]);
+    expect(['20.19.0', '22.12.0', '22.23.5', '24.1.0'].map(nodeRunsVite)).toEqual([true, true, true, true]);
+    const dir = folder();
+    const { preview } = make(dir, { nodeVersion: '18.20.0' });
+    preview.begin();
+    const end = await until(preview, 'failed');
+    expect(end.error?.kind).toBe('node');
+    expect(end.error?.detail).toContain('18.20.0');
+    expect(lines(dir, 'installs.log')).toEqual([]);
+  });
+
+  it('picks a port that is really free', async () => {
+    const { preview } = make(folder());
+    const port = await preview.reserve();
+    expect(await preview.reserve()).toBe(port);
+    await new Promise<void>((resolve, reject) => {
+      const probe = net.createServer().once('error', reject);
+      probe.listen(port, '127.0.0.1', () => probe.close(() => resolve()));
+    });
+  });
+});
+
+describe('the workspace page and the preview', () => {
+  it('may frame the one address of the app and nothing else, and passes the status on', async () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mx-prev-')));
+    dirs.push(dir);
+    const project = new Project(dir);
+    project.init('a small app');
+    const fake = new FakePreview();
+    const http = await startHttp(project, { uiDir: path.resolve(import.meta.dirname, '../ui'), preview: fake });
+    try {
+      const page = await fetch(http.url);
+      expect(page.headers.get('content-security-policy')).toBe("default-src 'self'; frame-src http://127.0.0.1:9; frame-ancestors 'none'");
+      expect(await page.text()).toContain('<meta name="mx-preview" content="http://127.0.0.1:9">');
+
+      const get = async () => (await (await fetch(`${http.url.replace('/?t=', '/api/state?t=')}`)).json()) as { preview: PreviewSnapshot };
+      expect((await get()).preview.status).toBe('off');
+      fake.set({ status: 'failed', error: { kind: 'port', detail: 'Port 9 is used by another program.', log: [] } });
+      expect((await get()).preview.error?.kind).toBe('port');
+
+      // Trying again needs the token, like everything else.
+      const retry = (token: string) => fetch(`http://127.0.0.1:${http.port}/api/preview/retry`, { method: 'POST', headers: { 'x-mx-token': token } });
+      expect((await retry('wrong')).status).toBe(401);
+      expect(fake.retried).toBe(0);
+      expect((await retry(http.token)).status).toBe(200);
+      expect(fake.retried).toBe(1);
+
+      // The app moved: a page served from now on may frame the new address, and only that.
+      fake.set({ status: 'ready', origin: 'http://127.0.0.1:10' });
+      expect((await fetch(http.url)).headers.get('content-security-policy')).toContain('frame-src http://127.0.0.1:10;');
+    } finally {
+      await http.close();
+    }
+  });
+
+  it('frames nothing when there is no preview', async () => {
+    const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mx-prev-')));
+    dirs.push(dir);
+    const project = new Project(dir);
+    const http = await startHttp(project, { uiDir: path.resolve(import.meta.dirname, '../ui') });
+    try {
+      const page = await fetch(http.url);
+      expect(page.headers.get('content-security-policy')).toBe("default-src 'self'; frame-src 'none'; frame-ancestors 'none'");
+      expect(await page.text()).toContain('<meta name="mx-preview" content="">');
+      expect(((await (await fetch(http.url.replace('/?t=', '/api/state?t='))).json()) as { preview: unknown }).preview).toBeNull();
+    } finally {
+      await http.close();
+    }
+  });
+});
+
+describe('opening the workspace', () => {
+  const has = (...files: string[]) => (file: string) => files.includes(file);
+
+  it('finds Chrome or Edge where each system keeps them', () => {
+    expect(findAppBrowser('darwin', { HOME: '/Users/me' }, has('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'))).toBe('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome');
+    expect(findAppBrowser('darwin', { HOME: '/Users/me' }, has('/Users/me/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge'))).toBe('/Users/me/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge');
+    const win = { ProgramFiles: 'C:\\Program Files', 'ProgramFiles(x86)': 'C:\\Program Files (x86)', LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' };
+    expect(findAppBrowser('win32', win, has('C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe'))).toBe('C:\\Program Files (x86)\\Microsoft\\Edge\\Application\\msedge.exe');
+    expect(findAppBrowser('win32', win, has('C:\\Users\\me\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe'))).toBe('C:\\Users\\me\\AppData\\Local\\Google\\Chrome\\Application\\chrome.exe');
+    expect(findAppBrowser('linux', { PATH: '/usr/local/bin:/usr/bin' }, has('/usr/bin/chromium'))).toBe('/usr/bin/chromium');
+    // Chrome before Edge when both are there.
+    expect(appBrowserCandidates('linux', { PATH: '/usr/bin' })[0]).toBe('/usr/bin/google-chrome');
+    // Neither: a tab in whatever browser the system opens.
+    expect(findAppBrowser('darwin', { HOME: '/Users/me' }, () => false)).toBeNull();
+    expect(findAppBrowser('linux', {}, () => true)).toBeNull();
+  });
+
+  it('opens a tab the way each system does, and can be told not to open anything', () => {
+    expect(tabCommand('darwin', 'http://x/')).toEqual(['open', ['http://x/']]);
+    expect(tabCommand('win32', 'http://x/')).toEqual(['cmd', ['/c', 'start', '', 'http://x/']]);
+    expect(tabCommand('linux', 'http://x/')).toEqual(['xdg-open', ['http://x/']]);
+    expect(openMode({})).toBe('app');
+    expect(openMode({ MATRYOSHKA_OPEN: 'tab' })).toBe('tab');
+    expect(openMode({ MATRYOSHKA_OPEN: 'none' })).toBe('none');
+    expect(openMode({ MATRYOSHKA_NO_OPEN: '1', MATRYOSHKA_OPEN: 'app' })).toBe('none');
+  });
+});

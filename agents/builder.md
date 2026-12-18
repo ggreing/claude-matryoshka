@@ -29,7 +29,9 @@ The message that started you says which agent number you are. Pass that number a
 - **Say what you are doing.** Call `report` with one short line when you start a piece and again after every few edits. Write it for a non-developer, in the user's language ("예약 날짜 고르는 칸을 만드는 중"). The user sees it next to your number.
 - **Memos can arrive mid-piece.** The result of `report`, or a note after an edit, may carry a memo the user just left about your file. Apply it as part of what you are doing, then call `resolve_task` for it. `finish_piece` is refused until you have.
 - **Do not ask the user anything**, and do not wait for them. When a choice would matter to the user and reasonable users would choose differently, let the proxy decide (below). Everything else, decide yourself: anything technical, anything with one sensible answer.
-- Do not run commands, install packages, or touch `.matryoshka/`. The Worker and the server take care of those.
+- Do not run commands, install packages, or touch `.matryoshka/`. The Worker and the server take care of those. The app is built with React and Tailwind alone: import nothing that is not already in `package.json`.
+- **The user sees your file the moment you save it**, in the running app. Keep it loadable at every save: keep the name the file exports, and do not leave an import of something that does not exist.
+- Size nothing to the height of the window (`h-screen`, `min-h-screen`, `100vh`). The workspace shows each page at its full height.
 - Text the user will see in the app is written in the language of the user's request.
 
 ## Letting the proxy decide

@@ -5,7 +5,7 @@ A plugin for Claude Code for building an app **without waiting for it**.
 With plain Claude Code you describe an app, then wait until the build is finished before you can see it or say what you want changed. Matryoshka turns that wait into something you take part in:
 
 - **Several agents build at the same time.** The main session splits each screen into pieces, and as many agents as you choose (10 by default, 1 to 20) build them in parallel, one file each.
-- **You watch it happen.** A workspace in your browser shows who is building what, live: every piece, every agent, and a timeline of what each agent did and when.
+- **You watch it happen.** A workspace in your browser shows the app itself as it is built, updating as each file is saved, and who is building what: every piece, every agent, and a timeline of what each agent did and when.
 - **A memo is a task.** Point at a piece, write what you want changed, and carry on watching. The first agent to finish picks it up. Nothing stops.
 - **Decisions do not stop the work either.** When an agent reaches a choice that is yours to make, a small "proxy" model answers in your place. If the proxy was unsure, its choice is applied anyway and put in front of you. Change it, and only that part is rebuilt.
 
@@ -13,9 +13,9 @@ With plain Claude Code you describe an app, then wait until the build is finishe
 
 *The real workspace, driven by the real server with ten scripted stand-in agents. Not a recording of a live Claude Code session.*
 
-> **Status: milestone 1 and the first of milestone 2's five steps, not yet run in a live Claude Code session.**
-> The server, the hooks and the workspace are built and tested against a simulated session (101 tests: ten agents driven over MCP, and the workspace driven in a real browser). What has **not** been verified is the part only a real session can show: that Claude Code runs ten plugin-provided subagents in the background as documented, how much subscription usage that costs, and how the prompts behave. See [Known limits](#known-limits).
-> The live preview with per-agent pointers is the rest of milestone 2. What it will look like: [docs/prototype/workspace-v4.mp4](docs/prototype/workspace-v4.mp4) (a scripted mock-up, not a recording of the product).
+> **Status: milestone 1 and two of milestone 2's five steps, not yet run in a live Claude Code session.**
+> The server, the hooks, the workspace and the live preview are built and tested against a simulated session (129 tests: ten agents driven over MCP, the workspace driven in a real browser, and a real app installed with npm and served by Vite into it). What has **not** been verified is the part only a real session can show: that Claude Code runs ten plugin-provided subagents in the background as documented, how much subscription usage that costs, and how the prompts behave. See [Known limits](#known-limits), and [docs/CHECKLIST.md](docs/CHECKLIST.md) (in Korean) for how to check it yourself.
+> Per-agent pointers on the preview and click-to-memo are the rest of milestone 2. What they will look like: [docs/prototype/workspace-v4.mp4](docs/prototype/workspace-v4.mp4) (a scripted mock-up, not a recording of the product).
 > No benchmark has been run, so this README makes no claims about quality or speed.
 
 ## How it works
@@ -27,7 +27,8 @@ You ── /matryoshka:start "a bakery reservation site"
 Claude Code main session = the Worker          Your browser = the workspace
   writes the plan                                 the plan as it is written
   splits each screen into pieces  ─────────────▶  the piece board: who builds what
-  starts agents 1..N in the background            a timeline row per agent
+  starts agents 1..N in the background            the app itself, live, a tab per screen
+                                                  a timeline row per agent
          │                                        your memos, and decisions the proxy was unsure about
          ▼                                                  │
 Agents 1..N (subagents), one file each                      │ memo / changed decision
@@ -39,6 +40,7 @@ Matryoshka server (local, MCP + HTTP on 127.0.0.1)
   hands out work: waiting memos first, then pieces, then a polish pass
   knows which agent is editing which file (reported by Claude Code hooks)
   refuses an edit to a file another agent is editing
+  puts the app template in the folder, installs it, runs its dev server ──▶ the preview
 ```
 
 The pieces that make "no waiting" work:
@@ -54,8 +56,9 @@ The pieces that make "no waiting" work:
    | high | 0.85 | applied, shown to you as unsure |
 
 4. **The Worker stays up.** Instead of ending its turn it waits on the server, so a memo left ten minutes later still finds someone to start an agent for it.
+5. **The server runs the app, not the agents.** When design begins, the server copies a pinned template (React, Vite, Tailwind) into the empty folder, installs it, and runs its dev server. Agents only write files, so there are no ten installs and no ten dev servers, and no shell for an agent to ask permission for. The app stays a plain Vite project: what the workspace needs from the page is added from outside when the dev server starts, and nothing of it is written into your files.
 
-The workspace is four cells. Top left: what is being made (the plan, then the piece board; the live preview arrives in the next step). Top right: what is waiting on you, with unsure decisions first and your memos under them. Bottom left: one row per agent, with a bar for each stretch of work, a tick for each edit, and a flag where you left a memo. Bottom right: what was said, including every question to the proxy and its answer.
+The workspace is four cells. Top left: what is being made (the plan, the piece board, and the app itself with a tab per screen). Top right: what is waiting on you, with unsure decisions first and your memos under them. Bottom left: one row per agent, with a bar for each stretch of work, a tick for each edit, and a flag where you left a memo. Bottom right: what was said, including every question to the proxy and its answer.
 
 The plan while the Worker writes it, with a memo on one of its lines, and twenty agents (agents 11 to 20 reuse the ten colours with a hollow mark):
 
@@ -64,12 +67,21 @@ The plan while the Worker writes it, with a memo on one of its lines, and twenty
 
 These are also from the simulated session.
 
+The app in the workspace: the real page at its full height, scaled to fit, at desktop or phone width. Until it is up, the same cell says what it is waiting for, and if it cannot come up, why:
+
+![The app being built, shown in the workspace with a tab per screen](docs/screenshots/preview.png)
+![The same app at phone width](docs/screenshots/preview-phone.png)
+![What the cell says when the packages could not be installed](docs/screenshots/preview-failed.png)
+
+Here the app is a small four-screen fixture served by the real dev server; the agents beside it are the scripted ones.
+
 The full design, in Korean: [docs/PLANNING.md](docs/PLANNING.md). The look of the workspace: [docs/DESIGN.md](docs/DESIGN.md).
 
 ## Requirements
 
 - A recent Claude Code, signed in with your own account (written against the documentation as of version 2.1.351; background subagents and hooks inside subagents are required)
-- Node.js 20 or later
+- Node.js 20.19 or later (on Node 22: 22.12 or later), with npm. The preview's dev server (Vite 8) needs it.
+- A network connection the first time a project is built, to install the app's packages
 
 Matryoshka runs inside your Claude Code session. It does not ask for, read, or store credentials, and it makes no model calls of its own. Every model call is one your Claude Code session makes, so **agents use your plan's usage: ten agents use it roughly ten times as fast as one.** You choose the number and can change it while they work.
 
@@ -87,7 +99,7 @@ Then, in Claude Code:
 /matryoshka:start "a reservation site for a neighborhood bakery, keep it simple"
 ```
 
-Your browser opens the workspace. Two things keep the terminal quiet afterwards:
+The workspace opens: as a window of its own if Chrome or Edge is installed, otherwise as a tab in your default browser. (`MATRYOSHKA_OPEN=tab` always opens a tab, `MATRYOSHKA_OPEN=none` opens nothing and the address is printed in Claude Code.) Two things keep the terminal quiet afterwards:
 
 - Press **Shift+Tab** once to accept file edits without being asked (subagents inherit the mode).
 - The first time a Matryoshka tool asks for permission, choose **always allow**.
@@ -105,6 +117,8 @@ Or put both in the project's `.claude/settings.json` yourself. The plugin never 
 
 The workspace is currently in Korean.
 
+When the design stage begins, the app appears in the workspace. The first time takes as long as `npm ci` takes on your connection. Set `MATRYOSHKA_PREVIEW=off` before starting Claude Code to keep the server from copying, installing or running anything (you then see the piece board only), and `MATRYOSHKA_PREVIEW_PORT` to choose the app's port.
+
 ## What is in the box
 
 | Path | What it is |
@@ -117,6 +131,10 @@ The workspace is currently in Korean.
 | `server/src/store.ts` | Project state and every rule: who gets which work, who owns which file, what happens to a memo |
 | `server/src/verdict.ts` | The verdict rules for the proxy's answers, as one pure function |
 | `server/src/tools.ts`, `http.ts` | The MCP tools for the models, the HTTP API for the browser, the endpoint for the hooks |
+| `template/` | The app every project starts from: React 19, Vite 8, Tailwind 4, TypeScript, every version pinned, with a small router and a list of screens |
+| `server/src/preview.ts` | Copies the template, installs it, runs and stops the dev server, and reports why when it cannot |
+| `server/preview/runner.mjs` | The separate process that runs the project's own Vite, and adds the page's side of the conversation with the workspace |
+| `server/src/open.ts` | Opens the workspace as an app window or a tab |
 | `server/ui/` | The workspace (no build step, no dependencies) |
 | `server/test/scenario.ts` | A scripted project with stand-in agents, for the browser checks and for looking at the workspace without Claude Code |
 | `server/dist/index.mjs` | The bundled server, committed so the plugin runs without `npm install` |
@@ -132,11 +150,13 @@ npm run check   # type-check, tests, bundle
 
 The tests include an end-to-end run that drives the bundled server the way Claude Code does: MCP over stdio for the Worker, ten agents and the proxy, the hook script for what Claude Code would report, and the HTTP API for the user.
 
-Nine more tests open the workspace in a real browser against the real server, with ten and twenty scripted agents, and press what a user would press. They need Playwright, which is not a dependency of this project, and are skipped where it is missing:
+The preview has three files of tests. `preview.test.ts` plays npm and the dev server with two small scripts, so every way it can go (install fails, port taken, server dies, install cut short) is checked in a moment and offline. `preview-e2e.test.ts` runs the bundle from an empty folder to a served app with the real npm and the real Vite; it needs the network the first time and skips itself, after checking that the failure is reported as such, where npm cannot install.
+
+Sixteen more tests open the workspace in a real browser against the real server and press what a user would press: nine with ten and twenty scripted agents, seven with the preview (a small real app, edited on disk while the page is open). They need Playwright, which is not a dependency of this project, and are skipped where it is missing:
 
 ```bash
 npm i --no-save playwright && npx playwright install chromium
-MX_SHOTS=shots npx vitest run server/test/ui.test.ts   # MX_SHOTS keeps a picture of each state
+MX_SHOTS=shots npx vitest run server/test/ui.test.ts server/test/preview-ui.test.ts   # MX_SHOTS keeps a picture of each state
 ```
 
 Rebuild (`npm run build`) after changing anything under `server/src/`, since the plugin runs the bundle.
@@ -145,7 +165,11 @@ Rebuild (`npm run build`) after changing anything under `server/src/`, since the
 
 - **Not yet run in a live Claude Code session.** The skills, the agent prompts and the hook wiring follow the Claude Code documentation, but the models' behaviour and the points the documentation leaves open are untested. The open points, to be checked first ([docs/PLANNING.md](docs/PLANNING.md), section 14): whether ten plugin-provided subagents really start in the background at once; whether context added by a hook inside a subagent reaches that subagent (memos also travel through tool results, which does not depend on this); how many times in a row a stopping subagent can be told to continue; how many permission prompts appear on first use; how much usage ten agents cost.
 - **Waiting costs a little.** The Worker's wait returns every 100 seconds (Claude Code moves longer MCP calls to the background) and is called again, which is one small model turn each time. After 15 idle minutes the Worker rests, and typing anything in the terminal wakes it.
-- **No live preview yet.** The workspace shows the piece board and the timeline, not the app. Run the app yourself (`npm install && npm run dev` in the project folder) to see it. The preview, the per-agent pointers and click-to-memo are milestone 2.
+- **The preview shows the app, not yet who is working where in it.** Pointers for each agent, the map of the whole page and leaving a memo by clicking on the page are the next steps of milestone 2. For now a memo can name a screen ("this screen") or a piece.
+- **The preview shows each page at its full height,** so the cell scrolls and the page does not. Anything sized to the window height (`h-screen`, `100vh`) stretches with it, and the workspace says so when it sees it; fixed elements sit at the top or bottom of the whole page. The template and the agents' instructions avoid both.
+- **The server installs only what it chose.** It runs `npm ci --ignore-scripts` for the template's pinned packages. If you change the dependencies, it stops installing for you and says to run `npm install` yourself. A folder that already holds a project that is not a Vite app is left alone, with no preview.
+- **Opening the workspace as an app window is untested on real machines.** Finding Chrome or Edge is tested; whether the window appears on your system is not. The preview was run on Linux only so far.
+- On Windows, an install that is interrupted may leave an npm child process behind.
 - **A memo reaches a busy agent at its next report or edit, or when its piece ends,** not instantly.
 - **Files shared by several pieces have no owner.** One file per piece keeps agents apart, but two agents each fixing a memo that is not tied to a piece could both edit a shared file (tokens, global styles) around the same time. The Worker writes shared files before the agents start, and agents are told to leave them alone unless a memo needs it.
 - The pause button stops new work from being handed out. An agent in the middle of a piece finishes it.

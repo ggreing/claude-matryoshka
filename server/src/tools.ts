@@ -18,6 +18,8 @@ export interface ToolContext {
   maxWaitSec: number;
   /** With nothing to do for this long, the Worker stops waiting. */
   restAfterSec: number;
+  /** Puts the app template in place and starts installing and running it. Returns the files it added. */
+  beginPreview?: () => string[];
   now?: () => number;
 }
 
@@ -180,7 +182,22 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
         note: z.string().max(200).optional().describe("One line for the conversation list, in the user's language."),
       },
     },
-    ({ stage, note }) => run(() => (project.setStage(stage, note), { ok: true })),
+    ({ stage, note }) =>
+      run(() => {
+        project.setStage(stage, note);
+        if ((stage !== 'design' && stage !== 'develop') || !ctx.beginPreview) return { ok: true };
+        const added = ctx.beginPreview();
+        return {
+          ok: true,
+          app: {
+            added,
+            note:
+              added.length > 0
+                ? 'The app template is now in the project folder (React, Vite, Tailwind). Build on these files. The server installs the packages and runs the dev server for the preview: do not run npm or a dev server, and do not add dependencies.'
+                : 'Nothing was added: the project folder already has an app, which is used as it is. The server runs its dev server for the preview: do not run npm or a dev server.',
+          },
+        };
+      }),
   );
 
   server.registerTool(

@@ -38,8 +38,14 @@ const SPAWN_GRACE_MS = 120000;
 const NOW_AT = 0.9; // where "now" sits on the timeline once the window is full
 const CHECK = '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 8.5l3 3 6-7"/></svg>';
 const COMMAND = '/matryoshka:start';
+/** The one address this page was allowed to show in a frame when it was served. */
+const FRAMED = document.querySelector('meta[name="mx-preview"]')?.content ?? '';
+/** The widths the app can be looked at in, each with the window height a page of that width is measured at. */
+const WIDTHS = { desktop: { w: 1280, h: 800 }, phone: { w: 390, h: 844 } };
 
 let state = null;
+/** The app being built: installing, starting, up at an address, or failed and why. Null when the server shows none. */
+let preview = null;
 /** Server clock minus this browser's clock, so elapsed times do not depend on the user's clock. */
 let skew = 0;
 let connected = false;
@@ -51,6 +57,7 @@ const ui = {
   tab: null,
   tabChosen: false,
   sawPieces: false,
+  sawApp: false,
   boardStage: null,
   boardStageChosen: false,
   /** Where the next memo goes: null for the whole thing, or { piece } / { label }. */
@@ -86,6 +93,13 @@ function connect() {
   source.addEventListener('state', (event) => {
     const data = JSON.parse(event.data);
     state = data.state;
+    preview = data.preview ?? null;
+    // The app moved to another address (its port was taken): only a page served anew may frame it.
+    if (preview?.origin && preview.origin !== FRAMED && sessionStorage.getItem('mx-framed') !== preview.origin) {
+      sessionStorage.setItem('mx-framed', preview.origin);
+      location.reload();
+      return;
+    }
     skew = Date.parse(data.now) - Date.now();
     connected = true;
     everConnected = true;
@@ -247,6 +261,7 @@ function tabsFor() {
   const list = [];
   if (!state.profile && !state.finished) list.push('start');
   list.push('plan', 'pieces');
+  if (preview) list.push('app');
   return list;
 }
 
@@ -260,17 +275,36 @@ function renderPreview(numbers) {
     // Not from under someone who is still answering the first questions.
     if (!ui.tabChosen && ui.tab !== 'start') ui.tab = 'pieces';
   }
-  if (!tabs.includes(ui.tab) || (ui.tab === 'pieces' && !hasPieces)) {
+  syncFrame();
+  // A third time: to the app itself, the first time it is on screen.
+  if (appLive() && !ui.sawApp) {
+    ui.sawApp = true;
+    if (!ui.tabChosen && ui.tab !== 'start') ui.tab = 'app';
+  }
+  const appOpen = !planning() || preview?.status !== 'off';
+  if (!tabs.includes(ui.tab) || (ui.tab === 'pieces' && !hasPieces) || (ui.tab === 'app' && !appOpen)) {
     ui.tab = ui.tab === null && tabs[0] === 'start' ? 'start' : hasPieces ? 'pieces' : 'plan';
     ui.tabChosen = false;
   }
 
   const label = { start: '시작 질문', plan: '기획서', pieces: '조각' };
   setHtml($('tabs'), tabs
-    .map((id) => {
+    .flatMap((id) => {
+      if (id === 'app') {
+        // One tab per screen of the app, once the app has said which screens it has.
+        if (!appOpen) return ['<button type="button" role="tab" class="tab scr first" data-tab="app" aria-controls="appv" aria-selected="false" tabindex="-1" disabled title="디자인 단계에서 앱이 뜨면 열립니다">미리보기</button>'];
+        // Until the app is on screen the one tab says, in a word, what it is waiting for.
+        const wait = appLive() ? '' : preview.status === 'failed' ? '<span class="tn bad">멈춤</span>' : preview.status === 'copying' || preview.status === 'installing' ? '<span class="tn">설치 중</span>' : preview.status === 'starting' ? '<span class="tn">띄우는 중</span>' : '';
+        const screens = appLive() && pv.screens.length ? pv.screens : [{ name: '미리보기', path: null }];
+        const here = screens.some((s) => s.path === pv.path) ? pv.path : screens[0].path;
+        return screens.map((s, i) => {
+          const on = ui.tab === 'app' && s.path === here;
+          return `<button type="button" role="tab" class="tab scr${i ? '' : ' first'}" data-tab="app"${s.path === null ? '' : ` data-path="${esc(s.path)}"`} aria-controls="appv" aria-selected="${on}" tabindex="${on ? 0 : -1}">${esc(s.name)}${wait}</button>`;
+        });
+      }
       const off = id === 'pieces' && !hasPieces;
       const n = id === 'pieces' && hasPieces ? `<span class="tn">${state.pieces.filter((p) => p.stage === boardStage()).length}</span>` : '';
-      return `<button type="button" role="tab" class="tab" data-tab="${id}" aria-controls="body" aria-selected="${ui.tab === id}" tabindex="${ui.tab === id ? 0 : -1}"${off ? ' disabled title="디자인 단계에서 조각을 나누면 열립니다"' : ''}>${label[id]}${n}</button>`;
+      return [`<button type="button" role="tab" class="tab" data-tab="${id}" aria-controls="body" aria-selected="${ui.tab === id}" tabindex="${ui.tab === id ? 0 : -1}"${off ? ' disabled title="디자인 단계에서 조각을 나누면 열립니다"' : ''}>${label[id]}${n}</button>`];
     })
     .join(''));
 
@@ -295,6 +329,8 @@ function renderPreview(numbers) {
     : '';
   setHtml($('pv-st'), `${seg}<span class="st">${st}</span>${bar}`);
 
+  renderApp();
+  if (ui.tab === 'app') return;
   const body = $('body');
   const changedTab = body.dataset.tab !== ui.tab;
   body.dataset.tab = ui.tab;
@@ -723,6 +759,234 @@ function renderFeed(numbers) {
   if (atBottom) feed.scrollTop = feed.scrollHeight;
 }
 
+// ---------------------------------------------------------------- the app in its frame
+
+/** Where the frame is: created once the app is up, kept while the tabs change, so the app does not reload. */
+const pv = {
+  frame: null,
+  origin: null,
+  /** The page's script has answered. */
+  hello: false,
+  /** It had answered, then loaded another page and went silent. */
+  left: false,
+  awaiting: false,
+  silence: 0,
+  /** The app keeps a list of its screens (the template does). */
+  registry: false,
+  screens: [],
+  path: '/',
+  height: 0,
+  scale: 'fit',
+  width: 'desktop',
+  z: 1,
+  measuring: 0,
+  measureId: 0,
+  /** The height may be out of date: measure when the app is next on screen. */
+  stale: true,
+  /** Part of the page follows the window's height, so it grows with the frame. */
+  stretch: false,
+  quiet: 0,
+};
+
+const busyPreview = () => preview && (preview.status === 'copying' || preview.status === 'installing' || preview.status === 'starting');
+/** The app is on screen: up, answering, and (if it lists screens) with at least one. */
+const appLive = () => Boolean(pv.frame && pv.hello && (!pv.registry || pv.screens.length > 0));
+const screenNow = () => pv.screens.find((s) => s.path === pv.path) ?? null;
+
+function syncFrame() {
+  const want = preview?.status === 'ready' && preview.origin === FRAMED ? preview.origin : null;
+  if (pv.origin === want) return;
+  pv.frame?.remove();
+  clearTimeout(pv.silence);
+  Object.assign(pv, { frame: null, origin: want, hello: false, left: false, awaiting: false, height: 0, measuring: 0, stale: true, stretch: false });
+  if (!want) return;
+  const frame = document.createElement('iframe');
+  frame.title = '만들어지는 앱';
+  // The app may run scripts and keep its own storage, but it cannot take over the page around it.
+  frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads');
+  frame.addEventListener('load', () => {
+    pv.awaiting = true;
+    frame.contentWindow?.postMessage({ mx: 1, type: 'hello' }, want);
+    // The app answers at once, also after it reloads itself. A page that loads and stays silent is not the app.
+    clearTimeout(pv.silence);
+    pv.silence = setTimeout(() => {
+      if (!pv.awaiting || pv.frame !== frame) return;
+      pv.left = pv.hello;
+      pv.hello = false;
+      render();
+    }, 1500);
+  });
+  frame.src = `${want}/${pv.path !== '/' ? `#${pv.path}` : ''}`;
+  pv.frame = frame;
+  $('page').append(frame);
+}
+
+const tellFrame = (message) => pv.frame?.contentWindow?.postMessage({ mx: 1, ...message }, pv.origin);
+
+addEventListener('message', (event) => {
+  if (!pv.frame || event.source !== pv.frame.contentWindow || event.origin !== pv.origin) return;
+  const m = event.data;
+  if (!m || m.mx !== 1) return;
+  if (m.type === 'hello') {
+    // What it shows follows at once, in its next message: the screen is drawn then.
+    pv.awaiting = false;
+    pv.hello = true;
+    pv.left = false;
+    pv.stale = true;
+  } else if (m.type === 'screens') {
+    if (Array.isArray(m.screens)) {
+      pv.screens = m.screens.filter((s) => s && typeof s.name === 'string' && typeof s.path === 'string').slice(0, 40);
+      pv.registry = m.registry === true;
+    }
+    const path = typeof m.path === 'string' ? m.path : '/';
+    // The address the app shows may be inside a screen ("/menu/3"): the tab is the screen the app says it is on.
+    const moved = (typeof m.current === 'string' ? m.current : path) !== pv.path;
+    pv.path = typeof m.current === 'string' ? m.current : path;
+    if (moved) $('well').scrollTop = 0;
+    render();
+    measure();
+  } else if (m.type === 'height' && Number.isFinite(m.value)) {
+    const base = WIDTHS[pv.width].h;
+    if (m.id !== undefined) {
+      if (m.id !== pv.measuring) return;
+      pv.measuring = 0;
+      pv.height = m.value;
+      layoutFrame();
+    } else if (pv.measuring) {
+      // An answer to the measuring is on its way.
+    } else if (m.echo) {
+      // The page grew only because the frame did: something in it follows the window's height.
+      const stretch = m.value > Math.max(base, pv.height) + 1;
+      if (stretch !== pv.stretch) {
+        pv.stretch = stretch;
+        renderApp();
+      }
+    } else if (m.value > pv.height) {
+      pv.height = m.value;
+      layoutFrame();
+    }
+  } else if (m.type === 'changed') {
+    // A file changed. Growing shows by itself; whether the page got shorter is checked once the edits pause.
+    clearTimeout(pv.quiet);
+    pv.quiet = setTimeout(measure, 1200);
+  }
+});
+
+/**
+ * Ask the page how tall it is at a normal window height. The frame is as tall as the page, so
+ * the page cannot say by itself that it got shorter: the frame is put back first, then asked.
+ */
+function measure() {
+  if (!pv.frame || !pv.hello) return;
+  if (ui.tab !== 'app') {
+    pv.stale = true;
+    return;
+  }
+  pv.stale = false;
+  pv.stretch = false;
+  const id = ++pv.measureId;
+  pv.measuring = id;
+  pv.frame.style.height = `${WIDTHS[pv.width].h}px`;
+  tellFrame({ type: 'measure', id });
+  // No answer: put the frame back as it was.
+  setTimeout(() => {
+    if (pv.measuring !== id) return;
+    pv.measuring = 0;
+    layoutFrame();
+  }, 1500);
+}
+
+/** Sizes are set here, from script: the frame at the screen's real width, scaled down to the room there is. */
+function layoutFrame() {
+  if (!pv.frame || ui.tab !== 'app') return;
+  const { w, h } = WIDTHS[pv.width];
+  const room = $('well').clientWidth - 48;
+  pv.z = pv.scale === 'fit' ? Math.min(1, Math.max(0.2, room / w)) : Number(pv.scale) / 100;
+  const height = Math.max(h, pv.height);
+  const frame = pv.frame.style;
+  frame.width = `${w}px`;
+  if (!pv.measuring) frame.height = `${height}px`;
+  frame.transform = `scale(${pv.z})`;
+  const page = $('page').style;
+  page.width = `${Math.round(w * pv.z)}px`;
+  page.height = `${Math.round(height * pv.z)}px`;
+  $('sheet').style.width = page.width;
+  // The line above the sheet stays within what is visible, however wide the sheet is.
+  $('sheet-cap').style.width = `${Math.min(Math.round(w * pv.z), Math.max(120, room))}px`;
+  $('sheet-w').textContent = `${w}px · ${Math.round(pv.z * 100)}%`;
+}
+
+function goScreen(path) {
+  if (path === pv.path) return;
+  pv.path = path;
+  $('well').scrollTop = 0;
+  tellFrame({ type: 'go', path });
+}
+
+const STEPS = ['바탕 넣기', '패키지 설치', '앱 띄우기'];
+const steps = (now) => `<ol class="steps">${STEPS.map((s, i) => `<li class="${i < now ? 'past' : i === now ? 'now' : ''}">${s}</li>`).join('')}</ol>`;
+const FAILS = {
+  node: ['Node.js가 오래되어 앱을 띄울 수 없습니다', '미리보기에는 Node 20.19 이상이나 22.12 이상이 필요합니다. Node를 올린 뒤 Claude Code를 다시 열어 주세요.'],
+  not_vite: ['이 폴더에는 이미 다른 프로젝트가 있습니다', 'Vite로 만든 앱만 미리 볼 수 있습니다. 빈 폴더에서 시작하면 앱의 바탕을 넣어 드립니다.'],
+  deps: ['패키지가 설치되어 있지 않습니다', '이 프로젝트의 패키지는 바탕과 달라서 대신 설치하지 않았습니다. 프로젝트 폴더에서 npm install 을 실행한 뒤 다시 시도해 주세요.'],
+  install: ['패키지를 설치하지 못했습니다', '인터넷 연결을 확인한 뒤 다시 시도해 주세요.'],
+  port: ['미리보기 주소를 다른 프로그램이 쓰고 있습니다', '다시 시도하면 비어 있는 주소를 찾아 띄웁니다.'],
+  start: ['앱을 띄우지 못했습니다', 'vite.config 나 package.json 에 문제가 있을 수 있습니다.'],
+  crash: ['앱이 꺼졌습니다', '개발 서버가 멈췄습니다. 다시 시도하면 다시 띄웁니다.'],
+};
+
+/** What is said in place of the app while there is none to show. */
+function previewState() {
+  const since = preview ? Math.max(0, (shownNow() - Date.parse(preview.since)) / 1000) : 0;
+  const board = state.pieces.length ? '<p>에이전트는 기다리지 않고 만들고 있습니다. 진행은 조각 탭에서 볼 수 있습니다.</p>' : '';
+  const status = preview?.status ?? 'off';
+  if (status === 'failed' && preview.error) {
+    const [title, help] = FAILS[preview.error.kind] ?? FAILS.start;
+    const log = preview.error.log.length ? `<p class="said">마지막으로 남긴 말</p><pre tabindex="0">${esc(preview.error.log.join('\n'))}</pre>` : '';
+    return `<h1 class="bad">${title}</h1><p>${help}</p><p>에이전트의 작업은 멈추지 않습니다. 만든 것은 프로젝트 폴더에 그대로 쌓입니다.</p>
+      <p class="said">${esc(preview.error.detail)}</p>${log}<div class="go"><button type="button" class="ok" id="retry">다시 시도</button></div>`;
+  }
+  if (status === 'copying' || status === 'installing') {
+    return `<h1 class="busy">패키지를 설치하는 중</h1><p>처음 한 번만 합니다. 보통 1분 안에 끝납니다 · ${clock(since)}</p>${board}${steps(1)}`;
+  }
+  if (status === 'starting') return `<h1 class="busy">앱을 띄우는 중</h1><p>곧 여기에 나타납니다 · ${clock(since)}</p>${board}${steps(2)}`;
+  if (status === 'ready') {
+    if (pv.frame && pv.hello) return `<h1>앱이 떴습니다. 아직 화면이 없습니다</h1><p>작업자가 첫 화면의 뼈대를 쓰면 여기에 나타납니다.</p>${board}`;
+    if (pv.left) return `<h1>앱이 다른 곳으로 나가려 했습니다</h1><p>앱 안의 링크가 바깥 주소를 열었습니다. 이 칸에는 만들고 있는 앱만 보여 줍니다. 위의 미리보기 탭을 누르면 앱으로 돌아옵니다.</p>`;
+    return `<h1 class="busy">앱을 여는 중</h1><p>잠시 뒤에도 나타나지 않으면 이 페이지를 새로 고쳐 주세요.</p>`;
+  }
+  return `<h1 class="busy">미리보기를 준비하는 중</h1><p>디자인 단계가 시작되면 앱의 바탕을 넣고 띄웁니다.</p>`;
+}
+
+function renderApp() {
+  const shown = ui.tab === 'app';
+  $('body').hidden = shown;
+  $('appv').hidden = !shown;
+  if (!shown) return;
+  const live = appLive();
+  $('appv').classList.toggle('solo', !live);
+  $('sheet').hidden = !live;
+  $('pstate').hidden = live;
+  $('nv').hidden = !live;
+  setHtml($('pstate'), live ? '' : previewState());
+  if (!live) return;
+
+  const screen = screenNow();
+  $('sheet-name').textContent = screen?.name ?? '미리보기';
+  const seg = (group, key, options) =>
+    `<div class="seg" role="group" aria-label="${group}">${options.map(([value, text]) => `<button type="button" data-${key}="${value}" aria-pressed="${String(pv[key]) === String(value)}">${text}</button>`).join('')}</div>`;
+  const address = `${pv.origin}/${pv.path !== '/' ? `#${pv.path}` : ''}`;
+  setHtml($('nv'), `
+    <div class="nv-g"><span class="nv-l">배율</span>${seg('배율', 'scale', [['fit', '맞춤'], ['50', '50'], ['100', '100']])}</div>
+    <div class="nv-g"><span class="nv-l">너비</span>${seg('너비', 'width', [['desktop', '데스크톱'], ['phone', '휴대폰']])}</div>
+    ${screen ? `<div class="nv-g"><span class="nv-l">메모</span><button type="button" class="nv-b" data-memo-label="${esc(screen.name)} 화면">이 화면에 메모</button></div>` : ''}
+    <div class="nv-g"><span class="nv-l">앱</span><a class="nv-b nv-a" href="${esc(address)}" target="_blank" rel="noopener" title="${esc(address)}">새 탭으로 열기 ↗</a></div>
+    <p class="nv-hint${pv.stretch ? ' warn' : ''}">${pv.stretch ? '창 높이에 맞춘 부분이 있어 실제보다 길게 보일 수 있습니다.' : '눌러 볼 수 있는 실제 앱입니다.'}</p>`);
+  layoutFrame();
+  if (pv.stale) measure();
+}
+new ResizeObserver(() => layoutFrame()).observe($('well'));
+
 // ---------------------------------------------------------------- actions
 
 function fail(err) {
@@ -774,7 +1038,20 @@ document.addEventListener('click', (event) => {
   if (d.tab) {
     ui.tab = d.tab;
     ui.tabChosen = true;
+    // The app went somewhere it cannot be heard from (a link to another site): bring it back.
+    if (d.tab === 'app' && pv.frame && !pv.hello && pv.left) pv.frame.src = `${pv.origin}/${(d.path ?? pv.path) !== '/' ? `#${d.path ?? pv.path}` : ''}`;
+    else if (d.path) goScreen(d.path);
     render();
+  } else if (d.scale || d.width) {
+    if (d.scale) pv.scale = d.scale;
+    if (d.width && d.width !== pv.width) {
+      pv.width = d.width;
+      pv.height = 0;
+      pv.stale = true;
+    }
+    renderApp();
+  } else if (el.id === 'retry') {
+    act(post('/api/preview/retry'));
   } else if (d.board) {
     ui.boardStage = d.board;
     ui.boardStageChosen = true;
@@ -856,6 +1133,7 @@ setInterval(() => {
   const numbers = memoNumbers();
   renderTimeline(numbers);
   if (state.tasks.some((t) => t.status === 'working' && t.kind === 'memo')) renderMine(numbers);
+  if (ui.tab === 'app' && busyPreview()) renderApp();
 }, 1000);
 
 connect();
