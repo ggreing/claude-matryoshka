@@ -280,18 +280,27 @@ function parseAnchor(value: unknown): Anchor | null {
   const v = value as Record<string, unknown>;
   const anchor: Anchor = {};
   if (typeof v.piece === 'string' && v.piece) anchor.piece = v.piece.slice(0, 40);
-  if (typeof v.source === 'string' && v.source) anchor.source = v.source.slice(0, 400);
+  if (typeof v.source === 'string' && /^[^\0]{1,380}:\d{1,7}:\d{1,7}$/.test(v.source)) {
+    anchor.source = v.source;
+    if (typeof v.tag === 'string' && /^[a-z][a-z0-9-]{0,30}$/.test(v.tag)) anchor.tag = v.tag;
+    if (typeof v.text === 'string' && v.text.trim()) anchor.text = v.text.trim().slice(0, 60);
+    if (Number.isInteger(v.nth) && (v.nth as number) >= 0 && (v.nth as number) < 10_000) anchor.nth = v.nth as number;
+    if (Number.isInteger(v.of) && (v.of as number) > Math.max(1, anchor.nth ?? 0) && (v.of as number) <= 10_000) anchor.of = v.of as number;
+  }
   if (typeof v.label === 'string' && v.label) anchor.label = v.label.slice(0, 120);
   if (typeof v.screen === 'string' && v.screen) anchor.screen = v.screen.slice(0, 80);
-  const point = (p: unknown, a: string, b: string): Record<string, number> | null => {
+  const pair = (p: unknown, a: string, b: string): [number, number] | null => {
     if (p === null || typeof p !== 'object') return null;
     const o = p as Record<string, unknown>;
-    return typeof o[a] === 'number' && typeof o[b] === 'number' ? { [a]: o[a], [b]: o[b] } : null;
+    const x = o[a];
+    const y = o[b];
+    return typeof x === 'number' && typeof y === 'number' && Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null;
   };
-  const relative = point(v.relative, 'x', 'y');
-  if (relative) anchor.relative = relative as { x: number; y: number };
-  const viewport = point(v.viewport, 'w', 'h');
-  if (viewport) anchor.viewport = viewport as { w: number; h: number };
+  const within = (n: number, max: number): number => Math.min(max, Math.max(0, n));
+  const relative = pair(v.relative, 'x', 'y');
+  if (relative) anchor.relative = { x: within(relative[0], 1), y: within(relative[1], 1) };
+  const viewport = pair(v.viewport, 'w', 'h');
+  if (viewport) anchor.viewport = { w: Math.round(within(viewport[0], 20_000)), h: Math.round(within(viewport[1], 200_000)) };
   return Object.keys(anchor).length > 0 ? anchor : null;
 }
 

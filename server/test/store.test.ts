@@ -318,6 +318,28 @@ describe('memo = task', () => {
     expect(p.snapshot().agents[0]).toMatchObject({ edits: 3, file: 'src/P1.tsx', editing: false });
   });
 
+  it('left on one element says which element, to the agent that gets it', () => {
+    building(1, 1);
+    start(1);
+    const one = pieceOf(p.nextTask(1));
+    p.hookPostEdit('id-1', abs(one.file));
+    // The place alone names the file and its piece: the page knows nothing of pieces.
+    const memo = p.addMemo('더 크게', { source: `${one.file}:11:13`, tag: 'a', text: '빵 예약하기', nth: 0, label: '링크 · 빵 예약하기' });
+    expect(memo).toMatchObject({ file: one.file, piece: one.id, anchor: { tag: 'a', text: '빵 예약하기', nth: 0 } });
+    expect(p.hookPostEdit('id-1', abs(one.file)).context).toMatch(
+      /task_001: 더 크게 \[left on the <a> that reads "빵 예약하기", at lines 11 to 13 of src\/P1\.tsx when the memo was left: the memo is about that element\]/,
+    );
+    // With nothing known but the lines, it still says there was one element, and one line reads as one.
+    // One of several drawn by the same lines is told as such.
+    p.addMemo('빼기', { source: `${one.file}:4:4`, nth: 1, of: 4 });
+    expect(() => p.finishPiece(1, one.id, '')).toThrow(
+      /task_002: 빼기 \[left on one element, at line 4 of src\/P1\.tsx when the memo was left, number 2 of the 4 those lines drew \(a memo about how it looks is about all of them\): the memo/,
+    );
+    // A memo on a piece as a whole says nothing of the kind.
+    p.addMemo('색을 더 진하게', { piece: one.id });
+    expect(p.hookPostEdit('id-1', abs(one.file)).context).toMatch(/task_003: 색을 더 진하게$/);
+  });
+
   it('without a place can be taken by anyone, and wakes an agent when all are resting', () => {
     building(1, 3);
     start(1);

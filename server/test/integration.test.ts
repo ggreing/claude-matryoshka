@@ -288,6 +288,68 @@ describe('one project, end to end', () => {
     expect(await call('wait_for_work')).toMatchObject({ status: 'start_agents', agents: [1] });
     expect(await startAgent(1)).toMatchObject({ kind: 'memo', task: { file: 'src/components/Piece10.tsx' } });
     await call('resolve_task', { agent: 1, id: 'task_006', summary: '넣음' });
+
+    // Left by pressing one element of the page: what the page says of it is kept, cut to size, and told to the agent.
+    const where = {
+      source: 'src/components/Piece10.tsx:4:6',
+      tag: 'button',
+      text: `  ${'가'.repeat(80)}`,
+      nth: 2,
+      of: 6,
+      label: '버튼 · 예약하기',
+      relative: { x: 1.4, y: -0.2 },
+      viewport: { w: 1280.6, h: 80.2 },
+      screen: '홈',
+      extra: 'dropped',
+    };
+    expect((await api('/api/memos', { text: '더 크게', anchor: where })).status).toBe(200);
+    // What does not read as a place in a file is left out, and so is all that came with it.
+    expect((await api('/api/memos', { text: '둥글게', anchor: { source: 'src/components/Piece10.tsx', tag: 'button', text: '예약', nth: 1 } })).status).toBe(200);
+    expect((await api('/api/memos', { text: '빼기', anchor: { source: 'src/components/Piece10.tsx:9:9', tag: 'A B', nth: -1, of: 1 } })).status).toBe(200);
+    const kept = (await state()).tasks.slice(-3);
+    expect(kept[0]).toMatchObject({ file: 'src/components/Piece10.tsx', piece: 'pc_010' });
+    expect(kept[0].anchor).toEqual({
+      source: 'src/components/Piece10.tsx:4:6',
+      tag: 'button',
+      text: '가'.repeat(60),
+      nth: 2,
+      of: 6,
+      label: '버튼 · 예약하기',
+      relative: { x: 1, y: 0 },
+      viewport: { w: 1281, h: 80 },
+      screen: '홈',
+    });
+    expect(kept[1]).toMatchObject({ file: null });
+    expect(kept[1].anchor).toBeNull();
+    expect(kept[2].anchor).toMatchObject({ source: 'src/components/Piece10.tsx:9:9' });
+    expect(kept[2].anchor).not.toHaveProperty('tag');
+    expect(kept[2].anchor).not.toHaveProperty('nth');
+    expect(kept[2].anchor).not.toHaveProperty('of');
+
+    const pressed = await call('next_task', { agent: 1 });
+    expect(pressed).toMatchObject({
+      kind: 'memo',
+      task: {
+        id: 'task_007',
+        file: 'src/components/Piece10.tsx',
+        where: '버튼 · 예약하기',
+        element_the_user_pressed: { tag: 'button', begins_with_the_words: '가'.repeat(60), lines_when_the_memo_was_left: [4, 6], those_lines_drew: 6, it_was_number: 3 },
+      },
+    });
+    expect(pressed.instructions).toMatch(/pressed one element on the screen to leave it: the <button> that was at lines 4 to 6 when the memo was left/);
+    // One of several drawn by the same lines: how it looks is about all of them.
+    expect(pressed.instructions).toMatch(/Those lines drew 6 of them \(a list\) and the user pressed number 3\..*change the shared markup/);
+    await call('resolve_task', { agent: 1, id: 'task_007', summary: '키움' });
+    const plain = await call('next_task', { agent: 1 });
+    expect(plain).toMatchObject({ kind: 'memo', task: { id: 'task_008', file: null } });
+    expect(plain.task).not.toHaveProperty('element_the_user_pressed');
+    expect(plain.instructions).not.toMatch(/pressed one element/);
+    await call('resolve_task', { agent: 1, id: 'task_008', summary: '둥글게 함' });
+    const line = await call('next_task', { agent: 1 });
+    expect(line.task.element_the_user_pressed).toEqual({ tag: null, begins_with_the_words: null, lines_when_the_memo_was_left: [9, 9] });
+    expect(line.instructions).toMatch(/the element that was at line 9 when the memo was left/);
+    expect(line.instructions).not.toMatch(/Those lines drew/);
+    await call('resolve_task', { agent: 1, id: 'task_009', summary: '뺌' });
     expect(await call('next_task', { agent: 1 })).toMatchObject({ kind: 'none' });
 
     expect((await api('/api/pause', { on: true })).status).toBe(200);

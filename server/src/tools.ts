@@ -58,7 +58,15 @@ function pieceView(p: Piece) {
   return { id: p.id, stage: p.stage, screen: p.screen, name: p.name, file: p.file, brief: p.brief, status: p.status, agent: p.agent };
 }
 
+/** The element the user pressed to leave a memo, for the agent that has to find it in the file. */
+function pressed(t: Task): { tag: string | null; reads: string | null; first: number; last: number; nth: number; of: number } | null {
+  const lines = t.anchor?.source ? /:(\d+):(\d+)$/.exec(t.anchor.source) : null;
+  if (!lines) return null;
+  return { tag: t.anchor?.tag ?? null, reads: t.anchor?.text ?? null, first: Number(lines[1]), last: Number(lines[2]), nth: t.anchor?.nth ?? 0, of: t.anchor?.of ?? 1 };
+}
+
 function taskView(t: Task) {
+  const el = pressed(t);
   return {
     id: t.id,
     kind: t.kind,
@@ -66,6 +74,16 @@ function taskView(t: Task) {
     file: t.file,
     piece: t.piece,
     where: t.anchor?.label ?? null,
+    ...(el
+      ? {
+          element_the_user_pressed: {
+            tag: el.tag,
+            begins_with_the_words: el.reads,
+            lines_when_the_memo_was_left: [el.first, el.last],
+            ...(el.of > 1 ? { those_lines_drew: el.of, it_was_number: el.nth + 1 } : {}),
+          },
+        }
+      : {}),
     ...(t.note ? { note_from_the_agent_that_passed_it_on: t.note } : {}),
   };
 }
@@ -74,6 +92,21 @@ function taskView(t: Task) {
 function named(id: string | undefined, what: 'piece' | 'task'): string {
   if (!id) throw new ProjectError(`Pass the id of the ${what} as "id".`);
   return id;
+}
+
+/** What to do when the pressed element is one of several that the same lines draw. */
+function several(el: { nth: number; of: number }): string {
+  if (el.of < 2) return '';
+  return `Those lines drew ${el.of} of them (a list) and the user pressed number ${el.nth + 1}. They share one piece of markup, so a memo about how it looks (size, colour, shape, spacing) is about all of them: change the shared markup, and do not single one out by its id or its place. Change only that one when the memo is about what that one says or holds. Say which you did in your summary. `;
+}
+
+/** One sentence that points the agent at the pressed element. Empty for a memo on a piece or a screen. */
+function pressedWords(t: Task): string {
+  const el = pressed(t);
+  if (!el) return '';
+  const what = el.tag ? `the <${el.tag}>` : 'the element';
+  const lines = el.first === el.last ? `line ${el.first}` : `lines ${el.first} to ${el.last}`;
+  return `The user pressed one element on the screen to leave it: ${what} that was at ${lines} when the memo was left (see element_the_user_pressed; the lines may have moved since). The memo is about that element, so change it and leave the rest of the file as it is unless the memo asks for more. ${several(el)}`;
 }
 
 function workView(work: NextWork) {
@@ -107,7 +140,7 @@ function workView(work: NextWork) {
             ? 'The user changed this decision. Redo only the part that depended on it, to match the new choice. '
             : 'The user left this memo while watching the work. Apply it. ') +
           (work.task.file
-            ? `It is about ${work.task.file}: change that file. `
+            ? `It is about ${work.task.file}: change that file. ${pressedWords(work.task)}`
             : `It names no file: where_things_are lists the parts ${work.task.anchor?.screen ? 'of the screen the user was looking at' : 'of the app'} and their files, so find the part it is about there and read that file yourself. Prefer one change in a shared file (tokens, global styles) over many small ones. If the change belongs in a file another agent is editing, your edit is refused: do not work around it and do not resolve the memo with nothing changed. Call pass_task with id "${work.task.id}" and that file, and the memo goes to that agent. `) +
           `Then call resolve_task with your number as agent, id "${work.task.id}" and a one-sentence summary of what changed, then next_task.`,
       };

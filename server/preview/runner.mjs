@@ -39,7 +39,7 @@ async function stop(code) {
 const BRIDGE_PATH = '/@matryoshka/bridge.js';
 
 /** The page's side of the conversation with the workspace. Runs in the app, only inside the workspace's frame. */
-function bridgeSource(workspaceOrigin) {
+export function bridgeSource(workspaceOrigin) {
   let allowed = [];
   try {
     const url = new URL(workspaceOrigin);
@@ -151,35 +151,188 @@ if (window.parent !== window && ALLOWED.length > 0) {
         post({ type: 'height', value: lastHeight, viewport: window.innerHeight, id: message.id });
       });
     } else if (message.type === 'look') {
-      post({ type: 'look', id: message.id, ...look(Array.isArray(message.targets) ? message.targets.slice(0, 60) : []) });
+      const list = (value, most) => (Array.isArray(value) ? value.slice(0, most) : []);
+      post({ type: 'look', id: message.id, ...look(list(message.targets, 60), list(message.marks, 200)) });
+    } else if (message.type === 'pick') {
+      setPicking(message.on === true);
     }
   });
 
+  // ---- pointing at things: the workspace's memo mode
+  //
+  // While it is on, a press in the app is not the app's. It tells the workspace which element
+  // was pressed, and the workspace asks the user what to change about it.
+  const GAPS = new RegExp('[' + String.fromCharCode(1) + '- ' + String.fromCharCode(160) + ']+', 'g');
+  /** The start of what an element says, for its name in the workspace and to find it again. */
+  const words = (el) => {
+    const tag = el.localName;
+    let text = '';
+    if (tag === 'img') text = el.getAttribute('alt') || '';
+    else if (tag === 'input' || tag === 'textarea' || tag === 'select') text = el.getAttribute('aria-label') || el.getAttribute('placeholder') || '';
+    else text = el.getAttribute('aria-label') || el.textContent || '';
+    return text.replace(GAPS, ' ').trim().slice(0, 60);
+  };
+  const KINDS = {
+    button: 'button', summary: 'button', a: 'link',
+    h1: 'heading', h2: 'heading', h3: 'heading', h4: 'heading', h5: 'heading', h6: 'heading',
+    img: 'image', svg: 'image', picture: 'image', canvas: 'image', video: 'image', figure: 'image',
+    textarea: 'field', select: 'field',
+    p: 'text', span: 'text', strong: 'text', em: 'text', b: 'text', i: 'text', small: 'text', label: 'text', blockquote: 'text', time: 'text',
+    ul: 'list', ol: 'list', dl: 'list', li: 'item', dt: 'item', dd: 'item',
+    nav: 'nav', header: 'header', footer: 'footer', form: 'form', table: 'table', tr: 'row', td: 'cell', th: 'cell',
+  };
+  const kind = (el) => {
+    if (el.getAttribute('role') === 'button') return 'button';
+    if (el.localName === 'input') {
+      const type = (el.getAttribute('type') || 'text').toLowerCase();
+      if (type === 'button' || type === 'submit' || type === 'reset') return 'button';
+      return type === 'checkbox' || type === 'radio' ? 'choice' : 'field';
+    }
+    return KINDS[el.localName] || 'area';
+  };
+  /** The element a press or the mouse is on: the nearest one that says where it came from. A drawing counts as one thing. */
+  const marked = (node) => {
+    let el = node instanceof Element ? node : node && node.parentElement;
+    if (!el) return null;
+    while (el.ownerSVGElement) el = el.ownerSVGElement;
+    return el.closest('[data-mx], [data-mx-at]');
+  };
+  // Where an element came from: the place it was used (when a component passed that down to
+  // it) before the place it was written. "The button on the home screen" is in the home
+  // screen's file, though the <a> itself is written in the router.
+  const origins = (el) => [el.getAttribute('data-mx-at'), el.getAttribute('data-mx')].filter(Boolean);
+  const origin = (el) => origins(el)[0] || '';
+  const boxOf = (el) => {
+    const r = el.getBoundingClientRect();
+    return [Math.round(r.left + window.scrollX), Math.round(r.top + window.scrollY), Math.round(r.width), Math.round(r.height)];
+  };
+  const describe = (el) => ({ source: origin(el), tag: el.localName, as: kind(el), text: words(el), box: boxOf(el) });
+
+  let picking = false;
+  let hovered = null;
+  let cross = null;
+  const setPicking = (on) => {
+    picking = on;
+    hovered = null;
+    if (on && !cross) {
+      cross = document.createElement('style');
+      cross.textContent = '* { cursor: crosshair !important; }';
+    }
+    if (on) document.head.appendChild(cross);
+    else if (cross) cross.remove();
+  };
+  window.addEventListener(
+    'mousemove',
+    (event) => {
+      if (!picking) return;
+      const el = marked(event.target);
+      if (el === hovered) return;
+      hovered = el;
+      post({ type: 'hover', el: el ? describe(el) : null });
+    },
+    true,
+  );
+  document.documentElement.addEventListener('mouseleave', () => {
+    if (!picking || !hovered) return;
+    hovered = null;
+    post({ type: 'hover', el: null });
+  });
+  const press = (event) => {
+    if (!picking) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (event.type !== 'click') return;
+    const el = marked(event.target);
+    const page = { w: document.documentElement.clientWidth, h: window.innerHeight };
+    if (!el) {
+      post({ type: 'picked', el: null, x: Math.round(event.clientX + window.scrollX), y: Math.round(event.clientY + window.scrollY), ...page });
+      return;
+    }
+    const d = describe(el);
+    // A press from the keyboard has no place of its own: the middle of the element.
+    const mouse = event.detail > 0;
+    const x = mouse ? event.clientX + window.scrollX : d.box[0] + d.box[2] / 2;
+    const y = mouse ? event.clientY + window.scrollY : d.box[1] + d.box[3] / 2;
+    const part = (v, from, size) => (size > 0 ? Math.min(1, Math.max(0, (v - from) / size)) : 0.5);
+    const same = Array.from(document.querySelectorAll('[data-mx], [data-mx-at]')).filter((o) => o.localName === d.tag && origin(o) === d.source);
+    post({ type: 'picked', el: { ...d, nth: Math.max(0, same.indexOf(el)), of: same.length, rx: part(x, d.box[0], d.box[2]), ry: part(y, d.box[1], d.box[3]) }, x: Math.round(x), y: Math.round(y), ...page });
+  };
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'submit']) {
+    window.addEventListener(type, press, true);
+  }
+
+  /**
+   * The element a memo was left on, found again after the files changed. Its lines may have
+   * moved and its words may have been rewritten, so: same file and same tag, the same words
+   * if any still has them, otherwise the nearest lines. Null when nothing is close enough,
+   * which is how the workspace learns that the element is gone.
+   */
+  const NEAR_LINES = 12;
+  const place = (value) => {
+    const m = /^(.*):([0-9]+):([0-9]+)$/.exec(value || '');
+    return m ? { file: m[1], first: Number(m[2]) } : null;
+  };
+  const again = (mark, all) => {
+    const want = place(mark.source);
+    if (!want) return null;
+    let best = null;
+    let least = Infinity;
+    for (const el of all) {
+      if (el.localName !== mark.tag) continue;
+      const value = origin(el);
+      const has = place(value);
+      if (!has || has.file !== want.file) continue;
+      const sameWords = Boolean(mark.text) && words(el) === mark.text;
+      const far = Math.abs(has.first - want.first);
+      if (!sameWords && far > NEAR_LINES) continue;
+      const score = (sameWords ? 0 : 100000) + far + (value === mark.source ? 0 : 0.5);
+      if (score < least) {
+        best = el;
+        least = score;
+      }
+    }
+    if (!best) return null;
+    // The same lines may draw several (a list): the one it was, by its words or its turn.
+    const value = origin(best);
+    const group = all.filter((el) => el.localName === mark.tag && origin(el) === value);
+    if (group.length < 2) return best;
+    const turn = group[Math.min(Number.isInteger(mark.nth) ? mark.nth : 0, group.length - 1)];
+    if (!mark.text || words(turn) === mark.text) return turn;
+    return group.find((el) => words(el) === mark.text) || turn;
+  };
+
   // Where things are on the page, for the pointers and the map in the workspace. Every element
   // drawn by one of the app's own files says which file and which lines it came from
-  // (data-mx="file:first:last", added by the dev server the workspace started).
+  // (data-mx="file:first:last", added by the dev server the workspace started), and where it
+  // was used when a component passed that on (data-mx-at). It counts as part of both files.
   //   files: for each file, the box around everything it draws on this screen
   //   at:    for each asked { key, file, line }, the box of the innermost element around that line
-  const look = (targets) => {
+  //   marks: for each asked memo { key, source, tag, text, nth }, the box of its element now
+  //   unseen: the memos whose element is there but not drawn (hidden at this width)
+  const look = (targets, memos) => {
     const sx = window.scrollX;
     const sy = window.scrollY;
     const files = {};
     const own = new Map();
-    for (const el of document.querySelectorAll('[data-mx]')) {
-      const m = /^(.*):([0-9]+):([0-9]+)$/.exec(el.getAttribute('data-mx') || '');
-      if (!m || el.getClientRects().length === 0) continue;
+    const all = Array.from(document.querySelectorAll('[data-mx], [data-mx-at]'));
+    for (const el of all) {
+      if (el.getClientRects().length === 0) continue;
       const r = el.getBoundingClientRect();
       const box = [r.left + sx, r.top + sy, r.right + sx, r.bottom + sy];
-      const f = files[m[1]];
-      if (!f) files[m[1]] = box.slice();
-      else {
-        f[0] = Math.min(f[0], box[0]);
-        f[1] = Math.min(f[1], box[1]);
-        f[2] = Math.max(f[2], box[2]);
-        f[3] = Math.max(f[3], box[3]);
+      for (const value of origins(el)) {
+        const m = /^(.*):([0-9]+):([0-9]+)$/.exec(value);
+        if (!m) continue;
+        const f = files[m[1]];
+        if (!f) files[m[1]] = box.slice();
+        else {
+          f[0] = Math.min(f[0], box[0]);
+          f[1] = Math.min(f[1], box[1]);
+          f[2] = Math.max(f[2], box[2]);
+          f[3] = Math.max(f[3], box[3]);
+        }
+        if (!own.has(m[1])) own.set(m[1], []);
+        own.get(m[1]).push({ first: Number(m[2]), last: Number(m[3]), box });
       }
-      if (!own.has(m[1])) own.set(m[1], []);
-      own.get(m[1]).push({ first: Number(m[2]), last: Number(m[3]), box });
     }
     const round = (b) => [Math.round(b[0]), Math.round(b[1]), Math.round(b[2] - b[0]), Math.round(b[3] - b[1])];
     const at = {};
@@ -194,7 +347,22 @@ if (window.parent !== window && ALLOWED.length > 0) {
       if (best) at[t.key] = round(best.box);
     }
     for (const name of Object.keys(files)) files[name] = round(files[name]);
-    return { files, at, w: document.documentElement.scrollWidth, h: height() };
+    const marks = {};
+    const unseen = [];
+    for (const mark of memos) {
+      if (!mark || typeof mark.key !== 'string' || typeof mark.source !== 'string' || typeof mark.tag !== 'string') continue;
+      const el = again(mark, all);
+      if (!el) continue;
+      if (el.getClientRects().length === 0) unseen.push(mark.key);
+      else marks[mark.key] = boxOf(el);
+    }
+    // What the mouse is on may have moved with the page, or be gone.
+    let hover;
+    if (picking && hovered) {
+      if (!hovered.isConnected) hovered = null;
+      hover = hovered ? describe(hovered) : null;
+    }
+    return { files, at, marks, unseen, ...(hover === undefined ? {} : { hover }), w: document.documentElement.scrollWidth, h: height() };
   };
 
   if (import.meta.hot) {
@@ -244,12 +412,18 @@ function sources(root, parser) {
 }
 
 /**
- * The code with `data-mx` on every plain element (`div`, `h1`, not `Hero`), or null when there
+ * A component (`Hero`, `Link`) gets `data-mx-at` instead: where it is used. One that hands its
+ * props on to the element it draws (the template's `Link` does) makes that element say both
+ * where it is written and where it is used. One that does not simply ignores it.
+ *
+ * The code with `data-mx` on every plain element (`div`, `h1`), `data-mx-at` on every component, or null when there
  * is none or the file cannot be read (half-written files are common here: they are served as
  * they are, and the app's own tools report what is wrong with them).
  *
  * `parse(code)` returns the file as an ESTree with JSX, each node with `start` and `end`.
  */
+const NOT_MARKED = new Set(['Fragment', 'Suspense', 'StrictMode', 'Profiler', 'Activity', 'ViewTransition']);
+
 export function mark(parse, code, rel) {
   let tree;
   try {
@@ -279,9 +453,11 @@ export function mark(parse, code, rel) {
     if (node.type === 'JSXElement') {
       const opening = node.openingElement;
       const name = opening?.name;
-      if (name?.type === 'JSXIdentifier' && /^[a-z]/.test(name.name) && Number.isInteger(name.end)) {
-        const has = (opening.attributes ?? []).some((a) => a.type === 'JSXAttribute' && a.name?.name === 'data-mx');
-        if (!has) inserts.push([name.end, ` data-mx="${rel}:${line(node.start)}:${line(Math.max(node.start, node.end - 1))}"`]);
+      // Plain names only: not React.Fragment or Theme.Provider, and not the parts of React that take no props of their own.
+      if (name?.type === 'JSXIdentifier' && Number.isInteger(name.end) && !NOT_MARKED.has(name.name)) {
+        const attr = /^[a-z]/.test(name.name) ? 'data-mx' : 'data-mx-at';
+        const has = (opening.attributes ?? []).some((a) => a.type === 'JSXAttribute' && a.name?.name === attr);
+        if (!has) inserts.push([name.end, ` ${attr}="${rel}:${line(node.start)}:${line(Math.max(node.start, node.end - 1))}"`]);
       }
     }
     for (const key of Object.keys(node)) if (key !== 'type' && key !== 'start' && key !== 'end') visit(node[key]);

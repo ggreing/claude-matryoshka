@@ -37151,7 +37151,7 @@ var Project = class extends EventEmitter {
       if (arrived.length > 0) this.commit({ type: "tasks_delivered", agent: n, ids: arrived.map((t) => t.id) });
       throw new ProjectError(
         `Handle ${waiting.map((t) => t.id).join(", ")} first (they are about this file), call resolve_task for each, then finish_piece.` + arrived.map((t) => `
-- ${t.id}: ${t.text}${t.note ? ` (from the agent that looked into it: ${t.note})` : ""}`).join("")
+${this.memoLine(t)}`).join("")
       );
     }
     if (piece.status === "polishing") piece.polish += 1;
@@ -37397,7 +37397,7 @@ var Project = class extends EventEmitter {
     if (delivered.length === 0) return {};
     return {
       context: `The user left ${delivered.length === 1 ? "a memo" : "memos"} about the file you are working on. Apply it as part of your current work, then call resolve_task for it.
-` + delivered.map((t) => `- ${t.id}: ${t.text}${t.note ? ` (from the agent that looked into it: ${t.note})` : ""}`).join("\n")
+` + delivered.map((t) => this.memoLine(t)).join("\n")
     };
   }
   /**
@@ -37624,6 +37624,12 @@ var Project = class extends EventEmitter {
     const all = [...byFile.values()];
     const ofScreen = screen ? all.filter((p) => p.screen === screen) : [];
     return (ofScreen.length > 0 ? ofScreen : all).slice(0, PLACES_LIMIT);
+  }
+  /** One line that hands a memo to an agent, naming the element it was left on when the user pressed one. */
+  memoLine(t) {
+    const lines = t.anchor?.source ? /:(\d+):(\d+)$/.exec(t.anchor.source) : null;
+    const on = lines ? ` [left on ${t.anchor?.tag ? `the <${t.anchor.tag}>` : "one element"}${t.anchor?.text ? ` that reads "${t.anchor.text}"` : ""}, at ${lines[1] === lines[2] ? `line ${lines[1]}` : `lines ${lines[1]} to ${lines[2]}`} of ${t.file ?? "its file"} when the memo was left${(t.anchor?.of ?? 1) > 1 ? `, number ${(t.anchor?.nth ?? 0) + 1} of the ${t.anchor?.of} those lines drew (a memo about how it looks is about all of them)` : ""}: the memo is about that element]` : "";
+    return `- ${t.id}: ${t.text}${on}${t.note ? ` (from the agent that looked into it: ${t.note})` : ""}`;
   }
   /** Hand waiting tasks about a file to the agent that is editing that file. */
   deliverToOwner(n) {
@@ -38016,18 +38022,27 @@ function parseAnchor(value) {
   const v = value;
   const anchor2 = {};
   if (typeof v.piece === "string" && v.piece) anchor2.piece = v.piece.slice(0, 40);
-  if (typeof v.source === "string" && v.source) anchor2.source = v.source.slice(0, 400);
+  if (typeof v.source === "string" && /^[^\0]{1,380}:\d{1,7}:\d{1,7}$/.test(v.source)) {
+    anchor2.source = v.source;
+    if (typeof v.tag === "string" && /^[a-z][a-z0-9-]{0,30}$/.test(v.tag)) anchor2.tag = v.tag;
+    if (typeof v.text === "string" && v.text.trim()) anchor2.text = v.text.trim().slice(0, 60);
+    if (Number.isInteger(v.nth) && v.nth >= 0 && v.nth < 1e4) anchor2.nth = v.nth;
+    if (Number.isInteger(v.of) && v.of > Math.max(1, anchor2.nth ?? 0) && v.of <= 1e4) anchor2.of = v.of;
+  }
   if (typeof v.label === "string" && v.label) anchor2.label = v.label.slice(0, 120);
   if (typeof v.screen === "string" && v.screen) anchor2.screen = v.screen.slice(0, 80);
-  const point = (p, a, b) => {
+  const pair = (p, a, b) => {
     if (p === null || typeof p !== "object") return null;
     const o = p;
-    return typeof o[a] === "number" && typeof o[b] === "number" ? { [a]: o[a], [b]: o[b] } : null;
+    const x = o[a];
+    const y = o[b];
+    return typeof x === "number" && typeof y === "number" && Number.isFinite(x) && Number.isFinite(y) ? [x, y] : null;
   };
-  const relative = point(v.relative, "x", "y");
-  if (relative) anchor2.relative = relative;
-  const viewport = point(v.viewport, "w", "h");
-  if (viewport) anchor2.viewport = viewport;
+  const within = (n, max) => Math.min(max, Math.max(0, n));
+  const relative = pair(v.relative, "x", "y");
+  if (relative) anchor2.relative = { x: within(relative[0], 1), y: within(relative[1], 1) };
+  const viewport = pair(v.viewport, "w", "h");
+  if (viewport) anchor2.viewport = { w: Math.round(within(viewport[0], 2e4)), h: Math.round(within(viewport[1], 2e5)) };
   return Object.keys(anchor2).length > 0 ? anchor2 : null;
 }
 function parseProfile(body) {
@@ -38453,7 +38468,13 @@ function forAsker(d) {
 function pieceView(p) {
   return { id: p.id, stage: p.stage, screen: p.screen, name: p.name, file: p.file, brief: p.brief, status: p.status, agent: p.agent };
 }
+function pressed(t) {
+  const lines = t.anchor?.source ? /:(\d+):(\d+)$/.exec(t.anchor.source) : null;
+  if (!lines) return null;
+  return { tag: t.anchor?.tag ?? null, reads: t.anchor?.text ?? null, first: Number(lines[1]), last: Number(lines[2]), nth: t.anchor?.nth ?? 0, of: t.anchor?.of ?? 1 };
+}
 function taskView(t) {
+  const el = pressed(t);
   return {
     id: t.id,
     kind: t.kind,
@@ -38461,12 +38482,31 @@ function taskView(t) {
     file: t.file,
     piece: t.piece,
     where: t.anchor?.label ?? null,
+    ...el ? {
+      element_the_user_pressed: {
+        tag: el.tag,
+        begins_with_the_words: el.reads,
+        lines_when_the_memo_was_left: [el.first, el.last],
+        ...el.of > 1 ? { those_lines_drew: el.of, it_was_number: el.nth + 1 } : {}
+      }
+    } : {},
     ...t.note ? { note_from_the_agent_that_passed_it_on: t.note } : {}
   };
 }
 function named(id, what) {
   if (!id) throw new ProjectError(`Pass the id of the ${what} as "id".`);
   return id;
+}
+function several(el) {
+  if (el.of < 2) return "";
+  return `Those lines drew ${el.of} of them (a list) and the user pressed number ${el.nth + 1}. They share one piece of markup, so a memo about how it looks (size, colour, shape, spacing) is about all of them: change the shared markup, and do not single one out by its id or its place. Change only that one when the memo is about what that one says or holds. Say which you did in your summary. `;
+}
+function pressedWords(t) {
+  const el = pressed(t);
+  if (!el) return "";
+  const what = el.tag ? `the <${el.tag}>` : "the element";
+  const lines = el.first === el.last ? `line ${el.first}` : `lines ${el.first} to ${el.last}`;
+  return `The user pressed one element on the screen to leave it: ${what} that was at ${lines} when the memo was left (see element_the_user_pressed; the lines may have moved since). The memo is about that element, so change it and leave the rest of the file as it is unless the memo asks for more. ${several(el)}`;
 }
 function workView(work) {
   switch (work.kind) {
@@ -38491,7 +38531,7 @@ function workView(work) {
         piece: work.piece ? pieceView(work.piece) : null,
         ...work.places.length > 0 ? { where_things_are: work.places } : {},
         decision: work.decision ? forAsker(work.decision) : null,
-        instructions: (work.again ? "You have not finished this task yet. " : "") + (work.task.kind === "redo" ? "The user changed this decision. Redo only the part that depended on it, to match the new choice. " : "The user left this memo while watching the work. Apply it. ") + (work.task.file ? `It is about ${work.task.file}: change that file. ` : `It names no file: where_things_are lists the parts ${work.task.anchor?.screen ? "of the screen the user was looking at" : "of the app"} and their files, so find the part it is about there and read that file yourself. Prefer one change in a shared file (tokens, global styles) over many small ones. If the change belongs in a file another agent is editing, your edit is refused: do not work around it and do not resolve the memo with nothing changed. Call pass_task with id "${work.task.id}" and that file, and the memo goes to that agent. `) + `Then call resolve_task with your number as agent, id "${work.task.id}" and a one-sentence summary of what changed, then next_task.`
+        instructions: (work.again ? "You have not finished this task yet. " : "") + (work.task.kind === "redo" ? "The user changed this decision. Redo only the part that depended on it, to match the new choice. " : "The user left this memo while watching the work. Apply it. ") + (work.task.file ? `It is about ${work.task.file}: change that file. ${pressedWords(work.task)}` : `It names no file: where_things_are lists the parts ${work.task.anchor?.screen ? "of the screen the user was looking at" : "of the app"} and their files, so find the part it is about there and read that file yourself. Prefer one change in a shared file (tokens, global styles) over many small ones. If the change belongs in a file another agent is editing, your edit is refused: do not work around it and do not resolve the memo with nothing changed. Call pass_task with id "${work.task.id}" and that file, and the memo goes to that agent. `) + `Then call resolve_task with your number as agent, id "${work.task.id}" and a one-sentence summary of what changed, then next_task.`
       };
     case "none":
       return {

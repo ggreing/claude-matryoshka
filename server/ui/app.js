@@ -66,6 +66,9 @@ const ui = {
   allDecisions: false,
   window: 300,
   hot: null,
+  /** The memo under the mouse in the list, and the one whose number on the page was just pressed. */
+  hotMemo: null,
+  litMemo: null,
   copied: 0,
 };
 
@@ -156,7 +159,10 @@ const buildStage = () => (state.stage === 'design' || state.stage === 'develop' 
 /** Where a memo was left, in words. */
 function whereOf(task) {
   const piece = task.piece ? pieceById(task.piece) : null;
-  if (piece) return `${piece.screen} › ${piece.name}`;
+  // A memo left by pressing the page also says which element: "홈 › 메인 소개 › 버튼 · 예약하기".
+  const el = task.anchor?.source && task.anchor.tag && task.anchor.label ? task.anchor.label : null;
+  if (piece) return `${piece.screen} › ${piece.name}${el && el !== piece.name ? ` › ${el}` : ''}`;
+  if (el && task.anchor.screen) return `${task.anchor.screen} › ${el}`;
   return task.anchor?.label ?? '전체';
 }
 /** What a task is called on the timeline and in the lists. */
@@ -230,6 +236,8 @@ function render() {
   renderFeed(numbers);
   syncHands();
   drawBroke();
+  tellPick();
+  syncPins();
   lookSoon();
 }
 
@@ -516,10 +524,16 @@ function renderMine(numbers) {
             const held = state.resting || state.finished;
             st = `<span class="ms ${held ? 'held' : 'wait'}">${owner ? av(owner) : ''}<span>${esc(waitReason(t))}</span></span>`;
           }
-          return `<div class="memo${t.status === 'done' ? ' done' : ''}"><span class="no${t.status === 'done' ? ' done' : ''}">${t.status === 'done' ? CHECK : n}</span><span class="mb"><span class="mt">${esc(t.text)}</span><span class="mw">${esc(whereOf(t))}</span></span>${st}</div>`;
+          // A memo left on the page leads back to it. One whose element is gone says so.
+          const onPage = Boolean(t.anchor?.source && t.anchor.tag);
+          const gone = onPage && t.status !== 'done' && lost.has(t.id) ? ' · <span class="gone">위치 없음</span>' : '';
+          const where = onPage
+            ? `<button type="button" class="mw mwb" data-show-memo="${esc(t.id)}" title="화면에서 보기">${esc(whereOf(t))}${gone}</button>`
+            : `<span class="mw">${esc(whereOf(t))}</span>`;
+          return `<div class="memo${t.status === 'done' ? ' done' : ''}${ui.litMemo === t.id ? ' lit' : ''}" data-memo="${esc(t.id)}"><span class="no${t.status === 'done' ? ' done' : ''}">${t.status === 'done' ? CHECK : n}</span><span class="mb"><span class="mt">${esc(t.text)}</span>${where}</span>${st}</div>`;
         })
         .join('')
-    : '<p class="empty">아직 남긴 메모가 없습니다. 기획서의 항목이나 조각 옆의 “메모”를 누르거나 아래에 적으면, 작업을 멈추지 않고 반영합니다.</p>');
+    : '<p class="empty">아직 남긴 메모가 없습니다. 미리보기에서 고칠 곳을 누르거나, 기획서의 항목이나 조각 옆의 “메모”를 누르거나, 아래에 적으면 작업을 멈추지 않고 반영합니다.</p>');
 
   // The target of the next memo: gone if the thing it pointed at is gone.
   if (ui.target?.piece && !pieceById(ui.target.piece)) ui.target = null;
@@ -777,6 +791,10 @@ const pv = {
   left: false,
   /** The app threw and has nothing drawn: what it said. Null once it is drawn again. */
   broken: null,
+  /** What a press in the app does: 'memo' leaves a memo on what was pressed, 'use' is the app's own. */
+  press: 'memo',
+  /** What the page was last told about that. Null: not told since it loaded. */
+  pickSent: null,
   awaiting: false,
   silence: 0,
   /** The app keeps a list of its screens (the template does). */
@@ -842,7 +860,15 @@ addEventListener('message', (event) => {
     pv.left = false;
     pv.stale = true;
     pv.broken = null;
+    pv.pickSent = null;
+    hov = null;
     drawBroke();
+  } else if (m.type === 'hover') {
+    const el = pressedEl(m.el);
+    hov = el ? { box: el.box, label: el.label } : null;
+    drawHover();
+  } else if (m.type === 'picked') {
+    openPop(m);
   } else if (m.type === 'broken') {
     pv.broken = { message: typeof m.message === 'string' ? m.message.slice(0, 160) : '' };
     drawBroke();
@@ -858,7 +884,12 @@ addEventListener('message', (event) => {
     // The address the app shows may be inside a screen ("/menu/3"): the tab is the screen the app says it is on.
     const moved = (typeof m.current === 'string' ? m.current : path) !== pv.path;
     pv.path = typeof m.current === 'string' ? m.current : path;
-    if (moved) $('well').scrollTop = 0;
+    if (moved) {
+      $('well').scrollTop = 0;
+      // What was pressed is on the screen that was left.
+      closePop();
+      hov = null;
+    }
     render();
     measure();
   } else if (m.type === 'height' && Number.isFinite(m.value)) {
@@ -937,6 +968,9 @@ function layoutFrame() {
   $('sheet-cap').style.width = `${Math.min(Math.round(w * pv.z), Math.max(120, room))}px`;
   $('sheet-w').textContent = `${w}px · ${Math.round(pv.z * 100)}%`;
   drawMap();
+  drawHover();
+  placePop();
+  syncPins();
 }
 
 function goScreen(path) {
@@ -1002,10 +1036,15 @@ function renderApp() {
   setHtml($('nv-c'), `
     <div class="nv-g"><span class="nv-l">배율</span>${seg('배율', 'scale', [['fit', '맞춤'], ['50', '50'], ['100', '100']])}</div>
     <div class="nv-g"><span class="nv-l">너비</span>${seg('너비', 'width', [['desktop', '데스크톱'], ['phone', '휴대폰']])}</div>
+    <div class="nv-g"><span class="nv-l">누르면</span>${seg('앱을 누르면', 'press', [['memo', '메모'], ['use', '눌러 보기']])}</div>
     ${screen ? `<div class="nv-g"><span class="nv-l">메모</span><button type="button" class="nv-b" data-memo-label="${esc(screen.name)} 화면" data-memo-screen="${esc(screen.name)}">이 화면에 메모</button></div>` : ''}
     <div class="nv-g"><span class="nv-l">앱</span><a class="nv-b nv-a" href="${esc(address)}" target="_blank" rel="noopener" title="${esc(address)}">새 탭으로 열기 ↗</a></div>`);
   $('nv-hint').classList.toggle('warn', pv.stretch);
-  $('nv-hint').textContent = pv.stretch ? '창 높이에 맞춘 부분이 있어 실제보다 길게 보일 수 있습니다.' : '눌러 볼 수 있는 실제 앱입니다.';
+  $('nv-hint').textContent = pv.stretch
+    ? '창 높이에 맞춘 부분이 있어 실제보다 길게 보일 수 있습니다.'
+    : picking()
+      ? '고칠 곳을 누르면 메모가 됩니다. 작업은 멈추지 않습니다.'
+      : '눌러 볼 수 있는 실제 앱입니다.';
   layoutFrame();
   if (pv.stale) measure();
 }
@@ -1027,7 +1066,9 @@ const DRAG_MS = 460;
 const FLASH_MS = 1100;
 
 /** What the page last said about where things are: { files, at, w, h }, in the page's own pixels. */
-let seen = { files: {}, at: {}, w: 0, h: 0 };
+let seen = { files: {}, at: {}, marks: {}, unseen: new Set(), path: null, asked: new Set(), w: 0, h: 0 };
+/** What the last question was about: the screen it was asked on, and which memos. */
+let lookAsked = { path: null, keys: new Set() };
 let lookId = 0;
 let lookTimer = 0;
 /** The drawn pointers, by agent number (0 is the Worker). */
@@ -1071,7 +1112,15 @@ function lookSoon(delay = 120) {
     const targets = whereabouts()
       .filter((w) => w.file && w.line !== null)
       .map((w) => ({ key: String(w.n), file: w.file, line: w.line }));
-    tellFrame({ type: 'look', id: ++lookId, targets });
+    // And the elements my memos were left on.
+    const marks = state.tasks
+      .filter((t) => t.kind === 'memo' && t.anchor?.source && t.anchor.tag)
+      .slice(-199)
+      .map((t) => ({ key: t.id, source: t.anchor.source, tag: t.anchor.tag, text: t.anchor.text ?? '', nth: t.anchor.nth ?? 0 }));
+    // And the one a memo is being written on now: agents keep changing the page while I type.
+    if (pop?.anchor?.source) marks.unshift({ key: POP_KEY, source: pop.anchor.source, tag: pop.anchor.tag, text: pop.anchor.text ?? '', nth: pop.anchor.nth });
+    lookAsked = { path: pv.path, keys: new Set(marks.map((m) => m.key)) };
+    tellFrame({ type: 'look', id: ++lookId, targets, marks });
   }, delay);
 }
 
@@ -1079,8 +1128,21 @@ function onLook(m) {
   if (m.id !== lookId) return;
   const box = (b) => Array.isArray(b) && b.length === 4 && b.every(Number.isFinite);
   const pick = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([, b]) => box(b)).slice(0, 400));
-  seen = { files: pick(m.files), at: pick(m.at), w: Number(m.w) || 0, h: Number(m.h) || 0 };
+  const unseen = new Set(Array.isArray(m.unseen) ? m.unseen.filter((k) => typeof k === 'string') : []);
+  seen = { files: pick(m.files), at: pick(m.at), marks: pick(m.marks), unseen, path: lookAsked.path, asked: lookAsked.keys, w: Number(m.w) || 0, h: Number(m.h) || 0 };
   syncHands();
+  syncPins();
+  // What the mouse is on and what is being written on may have moved with the page.
+  if ('hover' in m && picking()) {
+    const el = pressedEl(m.hover);
+    hov = el ? { box: el.box, label: el.label } : null;
+    drawHover();
+  }
+  const moved = seen.marks[POP_KEY];
+  if (pop?.box && moved && moved.some((v, i) => v !== pop.box[i])) {
+    pop.box = moved;
+    placePop();
+  }
 }
 
 function hand(n) {
@@ -1398,6 +1460,384 @@ function showHandOf(n) {
   return true;
 }
 
+// ---------------------------------------------------------------- my memos on the page
+//
+// In memo mode a press in the app is a memo. The page says which element was pressed; its
+// name, the box to write in and the numbers that stay on the page are drawn here, over the
+// frame. A memo keeps where its element came from (file and lines) and what it was (tag,
+// words), so the number finds the element again after the files change.
+
+const KIND = {
+  button: '버튼', link: '링크', heading: '제목', image: '그림', field: '입력 칸', choice: '선택 칸', text: '글', list: '목록', item: '항목',
+  nav: '메뉴', header: '머리글', footer: '바닥글', form: '입력 양식', table: '표', row: '줄', cell: '칸', area: '영역',
+};
+const QUICK = ['더 크게', '더 작게', '더 진하게', '둥글게', '빼기'];
+/** The element a memo is being written on, among the ones the page is asked about. No task has this id. */
+const POP_KEY = '~pop';
+/** A finished memo's number turns into a check, then steps back. */
+const PIN_FADE_MS = 6000;
+/** How long an element must be missing before the memo says so: the page is redrawn in steps. */
+const LOST_MS = 1500;
+
+/** What the mouse is on in memo mode: { box, label }. */
+let hov = null;
+/** The memo being written: { anchor, form, mark, pin, x, y, sending }. x and y are the page's own pixels. */
+let pop = null;
+/** Each memo's number on the page: id -> { el, x, y, done, missing }. */
+const pins = new Map();
+/** Memos whose element is no longer on its screen. */
+const lost = new Set();
+let wantMemo = null;
+let pinTimer = 0;
+
+const picking = () => Boolean(state) && ui.tab === 'app' && appLive() && pv.press === 'memo' && connected && !state.finished;
+
+/** Tell the page whether a press is a memo or the app's own. */
+function tellPick() {
+  const on = picking();
+  // What is being written is put away when I leave the app or memo mode. A dropped connection
+  // or a restarting app is no reason to lose the words.
+  if (pop && (ui.tab !== 'app' || pv.press !== 'memo' || state?.finished || !pv.frame)) closePop();
+  // While the app is being used, the numbers on it let presses through to what is under them.
+  $('mk').classList.toggle('use', !on);
+  if (pv.pickSent === on) return;
+  pv.pickSent = on;
+  tellFrame({ type: 'pick', on });
+  if (!on) {
+    hov = null;
+    drawHover();
+  }
+}
+
+/** What the page said about an element, checked, with the name the user sees. */
+function pressedEl(el) {
+  if (!el || typeof el !== 'object') return null;
+  const box = el.box;
+  if (typeof el.source !== 'string' || !/^.{1,380}:\d{1,7}:\d{1,7}$/.test(el.source) || typeof el.tag !== 'string') return null;
+  if (!Array.isArray(box) || box.length !== 4 || !box.every(Number.isFinite)) return null;
+  const file = el.source.replace(/:\d+:\d+$/, '');
+  const text = typeof el.text === 'string' ? el.text.slice(0, 60) : '';
+  const short = text.length > 16 ? `${text.slice(0, 15).trimEnd()}…` : text;
+  // An element with no words is called by its kind and the piece it belongs to: "그림 · 오시는 길".
+  const piece = state.pieces.findLast((p) => p.file === file);
+  const label = `${Object.hasOwn(KIND, el.as) ? KIND[el.as] : KIND.area}${short ? ` · ${short}` : piece ? ` · ${piece.name}` : ''}`;
+  const part = (v) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : 0.5);
+  const nth = Number.isInteger(el.nth) && el.nth >= 0 ? el.nth : 0;
+  return { source: el.source, tag: el.tag, text, box, label, nth, of: Number.isInteger(el.of) && el.of > nth ? el.of : nth + 1, rx: part(el.rx), ry: part(el.ry) };
+}
+
+const boxed = (el, box) => {
+  const z = pv.z;
+  el.style.transform = `translate(${(box[0] * z).toFixed(1)}px,${(box[1] * z).toFixed(1)}px)`;
+  el.style.width = `${Math.max(2, box[2] * z).toFixed(1)}px`;
+  el.style.height = `${Math.max(2, box[3] * z).toFixed(1)}px`;
+};
+
+function drawHover() {
+  const mk = $('mk');
+  let el = mk.querySelector('.hov');
+  // What is being written on is already marked and named: no second outline on it.
+  if (!hov || !picking() || (pop?.box && pop.box.every((v, i) => v === hov.box[i]))) {
+    el?.remove();
+    return;
+  }
+  if (!el) {
+    el = document.createElement('div');
+    el.className = 'hov';
+    el.innerHTML = '<span class="hov-l"></span>';
+    mk.prepend(el);
+  }
+  boxed(el, hov.box);
+  el.classList.toggle('low', hov.box[1] * pv.z < 17);
+  el.firstChild.textContent = hov.label;
+}
+
+/**
+ * Where a memo's number sits: where the press was. On something small (a button, a word) it
+ * sits on the corner instead, so it does not cover what the memo is about.
+ */
+function pinSpot(box, rel) {
+  const z = pv.z;
+  if (box[2] * z < 240 && box[3] * z < 72) return { x: (box[0] + box[2]) * z + 5, y: box[1] * z, small: true };
+  return { x: (box[0] + rel.x * box[2]) * z, y: (box[1] + rel.y * box[3]) * z, small: false };
+}
+
+/** The page was pressed in memo mode: mark what was pressed and ask what to change. */
+function openPop(m) {
+  if (!picking()) return;
+  if (pop) {
+    // Words already written are not thrown away by a press elsewhere: the box says it is still here.
+    const input = pop.form.querySelector('textarea');
+    if (pop.sending || input.value.trim()) {
+      input.focus({ preventScroll: true });
+      pop.form.classList.remove('nudge');
+      void pop.form.offsetWidth;
+      pop.form.classList.add('nudge');
+      return;
+    }
+  }
+  const el = pressedEl(m.el);
+  const screen = screenNow();
+  const anchor = el
+    ? {
+        source: el.source,
+        tag: el.tag,
+        ...(el.text ? { text: el.text } : {}),
+        nth: el.nth,
+        // One of several that the same lines drew (a list): how many there were.
+        ...(el.of > 1 ? { of: el.of } : {}),
+        label: el.label,
+        relative: { x: el.rx, y: el.ry },
+        viewport: { w: Number(m.w) || 0, h: Number(m.h) || 0 },
+        ...(screen ? { screen: screen.name } : {}),
+      }
+    : screen
+      ? { label: `${screen.name} 화면`, screen: screen.name }
+      : null;
+  closePop();
+  const number = state.tasks.filter((t) => t.kind === 'memo').length + 1;
+  const mk = $('mk');
+  const form = document.createElement('form');
+  form.className = 'pop';
+  form.setAttribute('aria-label', '메모 남기기');
+  form.innerHTML = `<div class="pop-h"><i>${number}</i><b>${esc(anchor?.label ?? '전체')}</b><span>에 메모</span><button type="button" data-pop="close">닫기</button></div>
+    <textarea aria-label="메모" placeholder="무엇을 어떻게 바꿀까요"></textarea>
+    <div class="quick" role="group" aria-label="빠른 답">${QUICK.map((q) => `<button type="button" data-quick="${q}">${q}</button>`).join('')}</div>
+    <div class="pop-f"><span>Enter로 남기기 · 작업은 멈추지 않습니다</span><button type="submit">남기기</button></div>`;
+  const mark = el ? Object.assign(document.createElement('div'), { className: 'pick' }) : null;
+  const pin = Object.assign(document.createElement('div'), { className: 'pin new', textContent: String(number) });
+  if (mark) mk.append(mark);
+  mk.append(pin, form);
+  pop = { anchor, form, mark, pin, box: el?.box ?? null, rel: el ? { x: el.rx, y: el.ry } : null, x: Number(m.x) || 0, y: Number(m.y) || 0, sending: false };
+  placePop();
+
+  const input = form.querySelector('textarea');
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    sendPop(input.value);
+  });
+  input.addEventListener('keydown', (event) => {
+    // Enter while a syllable is still being put together (Korean, Japanese, Chinese input) is not "send".
+    if (event.key === 'Enter' && !event.shiftKey && !event.isComposing && event.keyCode !== 229) {
+      event.preventDefault();
+      sendPop(input.value);
+    } else if (event.key === 'Escape') {
+      event.stopPropagation();
+      closePop();
+      backToPage();
+    }
+  });
+  form.addEventListener('click', (event) => {
+    const b = event.target.closest('button');
+    if (b?.dataset.pop === 'close') closePop();
+    // A quick answer is the words themselves, sent as the memo. How to do it is the agent's to work out.
+    else if (b?.dataset.quick) sendPop(input.value.trim() ? `${input.value.trim()}, ${b.dataset.quick}` : b.dataset.quick);
+  });
+  input.focus({ preventScroll: true });
+}
+
+/** Put the box beside what was pressed, inside what the cell shows. */
+function placePop() {
+  if (!pop) return;
+  const z = pv.z;
+  const spot = pop.box ? pinSpot(pop.box, pop.rel) : { x: pop.x * z, y: pop.y * z, small: false };
+  if (pop.mark && pop.box) boxed(pop.mark, pop.box);
+  pop.pin.style.transform = `translate(${spot.x.toFixed(1)}px,${spot.y.toFixed(1)}px)`;
+  const well = $('well');
+  const sheet = $('sheet');
+  const visibleBottom = well.scrollTop - sheet.offsetTop + well.clientHeight;
+  const height = pop.form.offsetHeight;
+  // Under what was pressed, so the box does not cover it: what is being written about stays in sight.
+  // Something tall (a whole section) would push it out of view, so there it sits beside the press.
+  // Above when there is no room below.
+  const clear = pop.box !== null && pop.box[3] * z < 260;
+  const left = spot.small ? pop.box[0] * z : spot.x - 24;
+  const under = clear ? (pop.box[1] + pop.box[3]) * z + 8 : spot.y + 14;
+  const over = (clear ? pop.box[1] * z - 10 : spot.y - 16) - height;
+  pop.form.style.left = `${Math.round(Math.max(8, Math.min(left, sheet.clientWidth - 328)))}px`;
+  pop.form.style.top = `${Math.round(under + height > visibleBottom - 8 ? Math.max(8, over) : under)}px`;
+  drawHover();
+}
+
+/** After the box is put away the keys are the page's again (scrolling). No ring is drawn for that: nobody moved there. */
+function backToPage() {
+  const well = $('well');
+  well.classList.add('quiet');
+  well.addEventListener('blur', () => well.classList.remove('quiet'), { once: true });
+  well.focus({ preventScroll: true });
+}
+
+function closePop(sent = false) {
+  if (!pop) return;
+  pop.form.remove();
+  pop.mark?.remove();
+  // Once sent, the number stays where it is until the memo's own number takes its place.
+  const ghost = pop.pin;
+  if (sent) {
+    ghost.classList.add('ghost');
+    setTimeout(() => ghost.remove(), 2000);
+  } else ghost.remove();
+  pop = null;
+  drawHover();
+}
+
+function sendPop(raw) {
+  const text = raw.trim();
+  if (!pop || pop.sending) return;
+  if (!text) return void pop.form.querySelector('textarea').focus();
+  const mine = pop;
+  mine.sending = true;
+  mine.form.classList.add('busy');
+  act(
+    post('/api/memos', { text, anchor: mine.anchor }).then(
+      () => {
+        if (pop !== mine) return;
+        closePop(true);
+        backToPage();
+      },
+      (err) => {
+        // The words stay in the box rather than be lost.
+        mine.sending = false;
+        mine.form.classList.remove('busy');
+        throw err;
+      },
+    ),
+  );
+}
+// A press elsewhere puts an empty box away. One with words in it stays.
+document.addEventListener('mousedown', (event) => {
+  if (pop && !pop.sending && !pop.form.contains(event.target) && !pop.form.querySelector('textarea').value.trim()) closePop();
+});
+
+/** Match the numbers on the page to the memos and to where the page says their elements are now. */
+function syncPins() {
+  if (!state) return;
+  const mk = $('mk');
+  const live = ui.tab === 'app' && appLive();
+  const numbers = memoNumbers();
+  const z = pv.z;
+  const now = serverNow();
+  const tick = performance.now();
+  const shown = screenNow()?.name ?? null;
+  const want = new Set();
+  let changed = false;
+  let again = 0;
+  for (const t of state.tasks) {
+    if (t.kind !== 'memo' || !t.anchor?.source || !t.anchor.tag) continue;
+    let p = pins.get(t.id);
+    if (!p) pins.set(t.id, (p = { el: null, x: 0, y: 0, done: false, missing: 0 }));
+    const box = live ? (seen.marks[t.id] ?? null) : null;
+    // Only the screen the memo was left on can say that its element is gone.
+    const asked = live && !pv.broken && seen.asked.has(t.id) && seen.path === pv.path && (!pv.registry || !t.anchor.screen || t.anchor.screen === shown);
+    if (box || (asked && seen.unseen.has(t.id))) {
+      p.missing = 0;
+      if (lost.delete(t.id)) changed = true;
+    } else if (asked) {
+      p.missing ||= tick;
+      if (tick - p.missing >= LOST_MS) {
+        if (!lost.has(t.id)) changed = true;
+        lost.add(t.id);
+      } else again = Math.max(again, LOST_MS - (tick - p.missing) + 80);
+    }
+    if (!box) continue;
+    want.add(t.id);
+    if (!p.el) {
+      p.el = document.createElement('button');
+      p.el.type = 'button';
+      p.el.dataset.pin = t.id;
+      mk.append(p.el);
+      // The number written while the box was open has done its work.
+      mk.querySelector('.pin.ghost')?.remove();
+    }
+    const spot = pinSpot(box, t.anchor.relative ?? { x: 0.5, y: 0.5 });
+    p.x = spot.x;
+    p.y = spot.y;
+    p.done = t.status === 'done';
+    const since = p.done ? now - Date.parse(t.doneAt) : 0;
+    if (p.done && since < PIN_FADE_MS) again = Math.max(again, PIN_FADE_MS - since + 50);
+    p.el.className = `pin${p.done ? ' done' : ''}${p.done && since >= PIN_FADE_MS ? ' faded' : ''}${ui.hotMemo === t.id ? ' show' : ''}`;
+    p.el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;
+    const face = p.done ? 'done' : String(numbers.get(t.id));
+    if (p.el.dataset.face !== face) {
+      p.el.dataset.face = face;
+      p.el.innerHTML = p.done ? CHECK : face;
+    }
+    const said = `메모 ${numbers.get(t.id)} · ${t.text}`;
+    if (p.el.title !== said) {
+      p.el.title = said;
+      p.el.setAttribute('aria-label', said);
+    }
+  }
+  for (const [id, p] of pins) {
+    if (want.has(id)) continue;
+    p.el?.remove();
+    p.el = null;
+    if (!state.tasks.some((t) => t.id === id)) pins.delete(id);
+  }
+  if (wantMemo && want.has(wantMemo)) {
+    const p = pins.get(wantMemo);
+    const well = $('well');
+    well.scrollTop = Math.max(0, p.y + $('sheet').offsetTop - well.clientHeight / 3);
+    wantMemo = null;
+  }
+  if (again && !pinTimer) {
+    pinTimer = setTimeout(() => {
+      pinTimer = 0;
+      lookSoon();
+      syncPins();
+    }, again);
+  }
+  drawMemoDots();
+  if (changed) renderMine(numbers);
+}
+
+/** Open memos on the map, in my colour. */
+function drawMemoDots() {
+  const mini = $('mini');
+  const keep = new Set();
+  if (mapScale && !$('mini-g').hidden) {
+    for (const [id, p] of pins) {
+      if (!p.el || p.done) continue;
+      keep.add(id);
+      let dot = mini.querySelector(`.md.me[data-memo="${CSS.escape(id)}"]`);
+      if (!dot) {
+        dot = Object.assign(document.createElement('div'), { className: 'md me' });
+        dot.dataset.memo = id;
+        mini.append(dot);
+      }
+      dot.style.transform = `translate(${(p.x * mapScale).toFixed(1)}px,${(p.y * mapScale).toFixed(1)}px)`;
+    }
+  }
+  for (const dot of [...mini.querySelectorAll('.md.me')]) if (!keep.has(dot.dataset.memo)) dot.remove();
+}
+
+/** Go to where a memo was left: its screen, then its number. */
+function showMemo(id) {
+  const t = state.tasks.find((x) => x.id === id);
+  if (!t?.anchor?.source) return;
+  if (ui.tab !== 'app') {
+    ui.tab = 'app';
+    ui.tabChosen = true;
+  }
+  const path = t.anchor.screen ? (pv.screens.find((s) => s.name === t.anchor.screen)?.path ?? null) : null;
+  wantMemo = id;
+  setTimeout(() => {
+    if (wantMemo === id) wantMemo = null;
+  }, 4000);
+  if (path && path !== pv.path) goScreen(path);
+  render();
+}
+/** The memo under the mouse in the list shows its number on the page, and the other way round. */
+function hotMemo(id) {
+  if (ui.hotMemo === id) return;
+  ui.hotMemo = id;
+  for (const [key, p] of pins) p.el?.classList.toggle('show', key === id);
+}
+$('memos').addEventListener('mouseover', (event) => hotMemo(event.target.closest('[data-memo]')?.dataset.memo ?? null));
+$('memos').addEventListener('mouseleave', () => hotMemo(null));
+$('memos').addEventListener('focusin', (event) => hotMemo(event.target.closest('[data-memo]')?.dataset.memo ?? null));
+$('memos').addEventListener('focusout', () => hotMemo(null));
+
 // ---------------------------------------------------------------- actions
 
 function fail(err) {
@@ -1453,6 +1893,20 @@ document.addEventListener('click', (event) => {
     if (d.tab === 'app' && pv.frame && !pv.hello && pv.left) pv.frame.src = `${pv.origin}/${(d.path ?? pv.path) !== '/' ? `#${d.path ?? pv.path}` : ''}`;
     else if (d.path) goScreen(d.path);
     render();
+  } else if (d.press) {
+    pv.press = d.press === 'use' ? 'use' : 'memo';
+    render();
+  } else if (d.showMemo) {
+    showMemo(d.showMemo);
+  } else if (d.pin) {
+    // The number on the page leads to its memo in the list.
+    ui.litMemo = d.pin;
+    render();
+    $('memos').querySelector(`[data-memo="${CSS.escape(d.pin)}"]`)?.scrollIntoView({ block: 'nearest' });
+    setTimeout(() => {
+      if (ui.litMemo === d.pin) ui.litMemo = null;
+      render();
+    }, 1600);
   } else if (d.scale || d.width) {
     if (d.scale) pv.scale = d.scale;
     if (d.width && d.width !== pv.width) {

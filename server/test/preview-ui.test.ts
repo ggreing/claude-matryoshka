@@ -196,7 +196,8 @@ describe.skipIf(!playwright)('the app in the workspace', () => {
     await expect.poll(async () => (await layout(page)).h).toBe(800);
     expect(await page.textContent('#sheet-name')).toBe('내 예약');
 
-    // Moving about inside the app moves the tabs too.
+    // Moving about inside the app moves the tabs too. A press is a memo until the view is told to let the app have it.
+    await page.click('[data-press="use"]');
     await app(page).locator('nav a', { hasText: '예약' }).first().click();
     await page.waitForSelector('.tab.scr[data-path="/book"][aria-selected="true"]');
     await expect.poll(async () => (await layout(page)).h).toBeGreaterThan(800);
@@ -484,6 +485,233 @@ describe.skipIf(!playwright)('the app in the workspace', () => {
     expect(await wide(page)).toBe(false);
     expect(problems).toEqual([]);
   }, 120_000);
+
+  it('turns a press on the app into a memo on that element, and keeps its number on it while the files change', async (ctx) => {
+    const sc = await real(ctx, { agents: 2, until: 'plan' });
+    const p = sc.project;
+    const file = path.join(sc.dir, 'src/bakery/Home.tsx');
+    p.setStage('design');
+    const [piece] = p.addPieces('design', '홈', [{ name: '홈 화면', file: 'src/bakery/Home.tsx', brief: 'x' }], { shared: 'x' });
+    p.bindAgent('id-1', 1);
+    p.join(1);
+    expect(p.nextTask(1)).toMatchObject({ kind: 'piece' });
+    // What was left while planning is already there: these memos are numbered after it.
+    const base = p.snapshot().tasks.length;
+    const memos = () => p.snapshot().tasks.slice(base);
+    const page = await open();
+    await page.waitForSelector('.tab.scr[data-path="/"][aria-selected="true"]', { timeout: 60_000 });
+    await expect.poll(() => app(page).locator('h1').textContent()).toBe('내일 아침 빵을 오늘 맡아 둡니다');
+
+    /** A box drawn over the app, in the app's own pixels. */
+    const drawn = (selector: string): Promise<{ x: number; y: number; w: number; h: number } | null> =>
+      page.evaluate((sel: string) => {
+        const el = document.querySelector(sel) as HTMLElement | null;
+        if (!el) return null;
+        const z = Number(/scale\(([\d.]+)\)/.exec((document.querySelector('#page iframe') as HTMLElement).style.transform)?.[1] ?? 1);
+        const sheet = document.getElementById('page')!.getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        return { x: (r.left - sheet.left) / z, y: (r.top - sheet.top) / z, w: r.width / z, h: r.height / z };
+      }, selector);
+    const inApp = (locator: any): Promise<{ x: number; y: number; w: number; h: number }> =>
+      locator.evaluate((el: HTMLElement) => {
+        const r = el.getBoundingClientRect();
+        return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height };
+      });
+    /** Whether a memo's number sits on an element of the app: inside it, or on its corner when it is small. */
+    const pinOn = async (id: string, locator: any): Promise<boolean> => {
+      const pin = await drawn(`#mk .pin[data-pin="${id}"]`);
+      const box = await inApp(locator).catch(() => null);
+      if (!pin || !box) return false;
+      const x = pin.x + pin.w / 2;
+      const y = pin.y + pin.h / 2;
+      return x >= box.x - 2 && x <= box.x + box.w + 10 && y >= box.y - 2 && y <= box.y + box.h + 2;
+    };
+    const cta = app(page).locator('section a', { hasText: '빵 예약하기' });
+
+    // Memo mode is how the app starts, and the view says so.
+    expect(await page.getAttribute('[data-press="memo"]', 'aria-pressed')).toBe('true');
+    expect(await page.textContent('#nv-hint')).toContain('고칠 곳을 누르면 메모가 됩니다');
+
+    // What the mouse is on is outlined and named.
+    await app(page).locator('h1').hover();
+    await page.waitForSelector('#mk .hov');
+    expect(await page.textContent('#mk .hov-l')).toBe('제목 · 내일 아침 빵을 오늘 맡아…');
+    const title = await inApp(app(page).locator('h1'));
+    const outline = (await drawn('#mk .hov'))!;
+    for (const k of ['x', 'y', 'w', 'h'] as const) expect(Math.abs(outline[k] - title[k]), k).toBeLessThan(2);
+
+    // A press on a link does not follow it. It asks what to change about the link.
+    await cta.click();
+    await page.waitForSelector('#mk .pop textarea:focus');
+    expect(await page.textContent('#mk .pop-h b')).toBe('링크 · 빵 예약하기');
+    expect(await page.textContent('#mk .pop-h i')).toBe(String(base + 1));
+    expect(await page.getAttribute('.tab.scr[data-path="/"]', 'aria-selected')).toBe('true');
+    const picked = (await drawn('#mk .pick'))!;
+    const link = await inApp(cta);
+    for (const k of ['x', 'y', 'w', 'h'] as const) expect(Math.abs(picked[k] - link[k]), k).toBeLessThan(2);
+    expect(await wide(page)).toBe(false);
+    await shot(page, 'memo-pop');
+    // In a narrower window the box is still whole and inside what is shown.
+    for (const width of [1000, 760]) {
+      await page.setViewportSize({ width, height: 700 });
+      await expect.poll(() => wide(page)).toBe(false);
+      await expect
+        .poll(() =>
+          page.evaluate(() => {
+            const r = document.querySelector('#mk .pop')!.getBoundingClientRect();
+            const well = document.getElementById('well')!.getBoundingClientRect();
+            return r.width >= 300 && r.left >= well.left && r.right <= well.right + 1;
+          }),
+        )
+        .toBe(true);
+      await shot(page, `memo-pop-${width}`);
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // Escape puts the box away and nothing was sent.
+    await page.keyboard.press('Escape');
+    await expect.poll(() => page.locator('#mk .pop').count()).toBe(0);
+    expect(await page.locator('#mk .pin').count()).toBe(0);
+    expect(memos()).toHaveLength(0);
+
+    // Enter sends it. The link was written in the router, but it is the home screen's link: that is the file.
+    await cta.click();
+    await page.fill('#mk .pop textarea', '버튼을 더 크게 해 주세요');
+    await page.press('#mk .pop textarea', 'Enter');
+    await expect.poll(() => memos().length).toBe(1);
+    const first = memos()[0]!;
+    expect(first).toMatchObject({ kind: 'memo', text: '버튼을 더 크게 해 주세요', file: 'src/bakery/Home.tsx', piece: piece!.id });
+    expect(first.anchor).toMatchObject({ source: 'src/bakery/Home.tsx:11:13', tag: 'a', text: '빵 예약하기', nth: 0, label: '링크 · 빵 예약하기', screen: '홈', viewport: { w: 1280 } });
+    expect(first.anchor!.relative!.x).toBeGreaterThan(0);
+    expect(first.anchor!.relative!.x).toBeLessThan(1);
+    await expect.poll(() => page.locator('#mk .pop').count()).toBe(0);
+    // Its number stays on the link, and the list says where it was left.
+    await expect.poll(() => pinOn(first.id, cta)).toBe(true);
+    expect(await page.textContent(`#mk .pin[data-pin="${first.id}"]`)).toBe(String(base + 1));
+    expect(await page.textContent(`#memos [data-memo="${first.id}"] .mw`)).toBe('홈 › 홈 화면 › 링크 · 빵 예약하기');
+
+    // A quick answer is the memo.
+    await app(page).locator('h2', { hasText: '오늘의 빵' }).click();
+    await page.waitForSelector('#mk .pop');
+    expect(await page.textContent('#mk .pop-h i')).toBe(String(base + 2));
+    await page.click('#mk .pop [data-quick="더 진하게"]');
+    await expect.poll(() => memos().length).toBe(2);
+    expect(memos()[1]).toMatchObject({ text: '더 진하게', file: 'src/bakery/Home.tsx', anchor: { source: 'src/bakery/Home.tsx:16:16', tag: 'h2', label: '제목 · 오늘의 빵' } });
+
+    // One of several drawn by the same lines: which one is kept.
+    const third = app(page).locator('li b').nth(2);
+    const bread = (await third.textContent())!;
+    await third.click();
+    await page.waitForSelector('#mk .pop');
+    expect(await page.textContent('#mk .pop-h b')).toBe(`글 · ${bread}`);
+    await page.fill('#mk .pop textarea', '이름을 더 굵게');
+    await page.click('#mk .pop button[type="submit"]');
+    await expect.poll(() => memos().length).toBe(3);
+    const third3 = memos()[2]!;
+    expect(third3.anchor).toMatchObject({ source: 'src/bakery/Home.tsx:22:22', tag: 'b', text: bread, nth: 2, of: await app(page).locator('li b').count() });
+    // One of a kind says nothing of the sort.
+    expect(first.anchor).not.toHaveProperty('of');
+    await expect.poll(() => pinOn(third3.id, third)).toBe(true);
+    expect(await pinOn(third3.id, app(page).locator('li b').nth(0))).toBe(false);
+    await shot(page, 'memo-pins');
+
+    // The files change under the memos: lines move down, and the words on the link are rewritten.
+    const original = fs.readFileSync(file, 'utf8');
+    const padded = original.replace('      <section className="px-6 py-16', '      <div className="h-40 bg-[#e9dcc6]" data-pad />\n      <div className="h-2" />\n      <section className="px-6 py-16');
+    // A memo is being written when that happens. A press elsewhere does not throw its words away,
+    await app(page).locator('h1').click();
+    await page.fill('#mk .pop textarea', '제목을 짧게');
+    await app(page).locator('h2', { hasText: '오늘의 빵' }).click({ position: { x: 12, y: 8 } });
+    await page.waitForSelector('#mk .pop.nudge');
+    expect(await page.textContent('#mk .pop-h b')).toBe('제목 · 내일 아침 빵을 오늘 맡아…');
+    expect(await page.inputValue('#mk .pop textarea')).toBe('제목을 짧게');
+    expect(await page.locator('#mk .pop').count()).toBe(1);
+    const titleBefore = await inApp(app(page).locator('h1'));
+    fs.writeFileSync(file, padded);
+    await app(page).locator('[data-pad]').waitFor({ timeout: 15_000 });
+    // and the box stays on its element as the page moves under it.
+    const titleAfter = await inApp(app(page).locator('h1'));
+    expect(titleAfter.y - titleBefore.y).toBeGreaterThan(100);
+    await expect.poll(async () => Math.abs((await drawn('#mk .pick'))!.y - titleAfter.y), { timeout: 10_000 }).toBeLessThan(2);
+    expect(await page.inputValue('#mk .pop textarea')).toBe('제목을 짧게');
+    await page.press('#mk .pop textarea', 'Escape');
+    await expect.poll(() => page.locator('#mk .pop').count()).toBe(0);
+    expect(memos()).toHaveLength(3);
+    await expect.poll(() => pinOn(first.id, cta), { timeout: 10_000 }).toBe(true);
+    await expect.poll(() => pinOn(third3.id, third), { timeout: 10_000 }).toBe(true);
+    const reworded = padded.replace('빵 예약하기', '지금 예약');
+    fs.writeFileSync(file, reworded);
+    const renamed = app(page).locator('section a', { hasText: '지금 예약' });
+    await renamed.waitFor({ timeout: 15_000 });
+    await expect.poll(() => pinOn(first.id, renamed), { timeout: 10_000 }).toBe(true);
+    expect(await page.locator(`#memos [data-memo="${first.id}"] .gone`).count()).toBe(0);
+
+    // The number on the page leads to its memo, and the memo leads back to the page.
+    await page.click(`#mk .pin[data-pin="${third3.id}"]`);
+    await page.waitForSelector(`#memos .memo.lit[data-memo="${third3.id}"]`);
+    await page.evaluate(() => (document.getElementById('well')!.scrollTop = 0));
+    await page.click(`#memos [data-show-memo="${third3.id}"]`);
+    await expect.poll(() => page.evaluate(() => document.getElementById('well')!.scrollTop)).toBeGreaterThan(100);
+
+    // A finished memo's number becomes a check.
+    // The agent building that file is handed the memos before it may call the piece done, each with its element.
+    expect(() => p.finishPiece(1, piece!.id, 'x')).toThrow('left on the <a> that reads "빵 예약하기", at lines 11 to 13 of src/bakery/Home.tsx when the memo was left');
+    p.resolveTask(1, first.id, '버튼을 키웠습니다');
+    await page.waitForSelector(`#mk .pin.done[data-pin="${first.id}"] svg`);
+
+    // The element is taken out: its number goes, and the memo says its place is gone.
+    fs.writeFileSync(file, reworded.replace(/\{BREADS\.map[\s\S]*?\)\)\}/, ''));
+    await expect.poll(() => app(page).locator('li b').count(), { timeout: 15_000 }).toBe(0);
+    await expect.poll(() => page.locator(`#mk .pin[data-pin="${third3.id}"]`).count(), { timeout: 10_000 }).toBe(0);
+    await expect.poll(() => page.textContent(`#memos [data-memo="${third3.id}"] .mw`), { timeout: 10_000 }).toContain('위치 없음');
+    // The others are where they were.
+    const second = memos()[1]!;
+    expect(await page.locator(`#memos [data-memo="${second.id}"] .gone`).count()).toBe(0);
+    // One that is still in the page but not drawn (hidden at this width, say) has no number, and is not called gone.
+    await page.waitForSelector(`#mk .pin[data-pin="${second.id}"]`);
+    const gone = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(file, gone.replace('<h2 className="text-2xl', '<h2 className="hidden text-2xl'));
+    await expect.poll(() => page.locator(`#mk .pin[data-pin="${second.id}"]`).count(), { timeout: 15_000 }).toBe(0);
+    await new Promise((r) => setTimeout(r, 2200));
+    expect(await page.locator(`#memos [data-memo="${second.id}"] .gone`).count()).toBe(0);
+    fs.writeFileSync(file, gone);
+    await page.waitForSelector(`#mk .pin[data-pin="${second.id}"]`, { timeout: 15_000 });
+
+    // On another screen the home screen's numbers are not drawn, and nothing is called gone for that.
+    await page.click('.tab.scr[data-path="/mine"]');
+    await expect.poll(() => app(page).locator('h1').textContent()).toBe('내 예약');
+    await expect.poll(() => page.locator('#mk .pin').count()).toBe(0);
+    await new Promise((r) => setTimeout(r, 2200));
+    expect(await page.locator('#memos .gone').count()).toBe(1);
+    await page.click('.tab.scr[data-path="/"]');
+    await expect.poll(() => page.locator('#mk .pin').count()).toBeGreaterThan(0);
+
+    // "눌러 보기": the app is the app again.
+    await page.click('[data-press="use"]');
+    expect(await page.textContent('#nv-hint')).toBe('눌러 볼 수 있는 실제 앱입니다.');
+    await app(page).locator('h1').hover();
+    expect(await page.locator('#mk .hov').count()).toBe(0);
+    await renamed.click();
+    await page.waitForSelector('.tab.scr[data-path="/book"][aria-selected="true"]');
+    expect(await page.locator('#mk .pop').count()).toBe(0);
+    expect(memos()).toHaveLength(3);
+
+    // Back in memo mode, a press where nothing of the app's own is drawn is a memo on the screen.
+    await page.click('[data-press="memo"]');
+    // The page has been told once its pointer is the one for pointing at things.
+    await expect.poll(() => app(page).locator('head style').evaluateAll((all: HTMLElement[]) => all.some((el) => (el.textContent ?? '').includes('crosshair')))).toBe(true);
+    await app(page).locator('body').evaluate((body: HTMLElement) => body.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, clientX: 6, clientY: 6, detail: 1 })));
+    await page.waitForSelector('#mk .pop');
+    expect(await page.textContent('#mk .pop-h b')).toBe('예약 화면');
+    await page.fill('#mk .pop textarea', '여백을 넓게');
+    await page.press('#mk .pop textarea', 'Enter');
+    await expect.poll(() => memos().length).toBe(4);
+    expect(memos()[3]).toMatchObject({ file: null, anchor: { label: '예약 화면', screen: '예약' } });
+    expect(memos()[3]!.anchor!.source).toBeUndefined();
+    // After the work is called done, the app is only the app.
+    p.finish();
+    await expect.poll(() => page.textContent('#nv-hint')).toBe('눌러 볼 수 있는 실제 앱입니다.');
+    expect(problems).toEqual([]);
+  }, 180_000);
 
   it('says so when part of the page follows the window height, and does not grow without end', async (ctx) => {
     const sc = await real(ctx);

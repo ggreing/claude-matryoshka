@@ -603,7 +603,7 @@ export class Project extends EventEmitter {
       if (arrived.length > 0) this.commit({ type: 'tasks_delivered', agent: n, ids: arrived.map((t) => t.id) });
       throw new ProjectError(
         `Handle ${waiting.map((t) => t.id).join(', ')} first (they are about this file), call resolve_task for each, then finish_piece.` +
-          arrived.map((t) => `\n- ${t.id}: ${t.text}${t.note ? ` (from the agent that looked into it: ${t.note})` : ''}`).join(''),
+          arrived.map((t) => `\n${this.memoLine(t)}`).join(''),
       );
     }
     if (piece.status === 'polishing') piece.polish += 1;
@@ -874,7 +874,7 @@ export class Project extends EventEmitter {
       context:
         `The user left ${delivered.length === 1 ? 'a memo' : 'memos'} about the file you are working on. ` +
         'Apply it as part of your current work, then call resolve_task for it.\n' +
-        delivered.map((t) => `- ${t.id}: ${t.text}${t.note ? ` (from the agent that looked into it: ${t.note})` : ''}`).join('\n'),
+        delivered.map((t) => this.memoLine(t)).join('\n'),
     };
   }
 
@@ -1134,6 +1134,19 @@ export class Project extends EventEmitter {
     const all = [...byFile.values()];
     const ofScreen = screen ? all.filter((p) => p.screen === screen) : [];
     return (ofScreen.length > 0 ? ofScreen : all).slice(0, PLACES_LIMIT);
+  }
+
+  /** One line that hands a memo to an agent, naming the element it was left on when the user pressed one. */
+  private memoLine(t: Task): string {
+    const lines = t.anchor?.source ? /:(\d+):(\d+)$/.exec(t.anchor.source) : null;
+    const on = lines
+      ? ` [left on ${t.anchor?.tag ? `the <${t.anchor.tag}>` : 'one element'}${t.anchor?.text ? ` that reads "${t.anchor.text}"` : ''}, at ${
+          lines[1] === lines[2] ? `line ${lines[1]}` : `lines ${lines[1]} to ${lines[2]}`
+        } of ${t.file ?? 'its file'} when the memo was left${
+          (t.anchor?.of ?? 1) > 1 ? `, number ${(t.anchor?.nth ?? 0) + 1} of the ${t.anchor?.of} those lines drew (a memo about how it looks is about all of them)` : ''
+        }: the memo is about that element]`
+      : '';
+    return `- ${t.id}: ${t.text}${on}${t.note ? ` (from the agent that looked into it: ${t.note})` : ''}`;
   }
 
   /** Hand waiting tasks about a file to the agent that is editing that file. */

@@ -1,4 +1,4 @@
-import { useEffect, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useSyncExternalStore, type ComponentProps, type ReactNode } from 'react';
 
 /** A small router on the address after "#": enough for an app of a few screens, and nothing to install. */
 export interface Screen {
@@ -22,10 +22,10 @@ export function navigate(path: string): void {
   window.location.hash = path;
 }
 
-/** A link to another screen: <Link to="/book">Book</Link>. */
-export function Link({ to, className, children }: { to: string; className?: string; children: ReactNode }) {
+/** A link to another screen: <Link to="/book">Book</Link>. Anything else it is given goes to the <a>. */
+export function Link({ to, children, ...rest }: { to: string } & Omit<ComponentProps<'a'>, 'href'>) {
   return (
-    <a href={`#${to}`} className={className}>
+    <a {...rest} href={`#${to}`}>
       {children}
     </a>
   );

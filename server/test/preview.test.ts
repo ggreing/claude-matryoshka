@@ -10,7 +10,7 @@ import { Project } from '../src/store.js';
 import { FakePreview, templateDir } from './scenario.js';
 import { parseAst } from 'vite';
 // @ts-expect-error plain JS module without types
-import { mark } from '../preview/runner.mjs';
+import { bridgeSource, mark } from '../preview/runner.mjs';
 
 /**
  * The part of the server that keeps the app on screen, with npm and the dev server played by
@@ -102,7 +102,17 @@ const lines = (dir: string, file: string): string[] => (fs.existsSync(path.join(
 describe('marking what each file draws', () => {
   const parse = (code: string) => parseAst(code, { lang: 'tsx' });
 
-  it('writes the file and the lines on every plain element, and on nothing else', () => {
+  it('gives the page a script that is whole', () => {
+    // It is written inside a string, where a stray backslash or backtick would silently change it.
+    const script: string = bridgeSource('http://127.0.0.1:4780');
+    expect(() => parseAst(script)).not.toThrow();
+    expect(script).toContain('"http://127.0.0.1:4780"');
+    expect(script).not.toContain('[object Object]');
+    // Outside the workspace's frame, and with no workspace to talk to, it does nothing at all.
+    expect(bridgeSource('not an address')).toContain('const ALLOWED = [];');
+  });
+
+  it('writes the file and the lines on every plain element, and where it is used on every component', () => {
     const code = [
       "import { Hero } from './Hero';",
       'export function Home({ items }: { items: string[] }) {',
@@ -115,6 +125,7 @@ describe('marking what each file draws', () => {
       '      <>',
       '        <span>끝</span>',
       '      </>',
+      '      <Suspense><Theme.Provider value="warm"><Link to="/book">예약</Link></Theme.Provider></Suspense>',
       '    </main>',
       '  );',
       '}',
@@ -126,13 +137,15 @@ describe('marking what each file draws', () => {
       'export function Home({ items }: { items: string[] }) {',
       '  const rows = items.map((n) => <li data-mx="src/screens/Home.tsx:3:3" key={n}>{n} 개</li>);',
       '  return (',
-      '    <main data-mx="src/screens/Home.tsx:5:12" className="p-4">',
-      '      <Hero title="빵 🍞" />',
+      '    <main data-mx="src/screens/Home.tsx:5:13" className="p-4">',
+      '      <Hero data-mx-at="src/screens/Home.tsx:6:6" title="빵 🍞" />',
       '      <ul data-mx="src/screens/Home.tsx:7:7">{rows}</ul>',
       '      <br data-mx="src/screens/Home.tsx:8:8"/>',
       '      <>',
       '        <span data-mx="src/screens/Home.tsx:10:10">끝</span>',
       '      </>',
+      // The parts of React that take no props of their own, and names with a dot, are left as they are.
+      '      <Suspense><Theme.Provider value="warm"><Link data-mx-at="src/screens/Home.tsx:12:12" to="/book">예약</Link></Theme.Provider></Suspense>',
       '    </main>',
       '  );',
       '}',

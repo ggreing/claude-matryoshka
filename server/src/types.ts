@@ -112,14 +112,27 @@ export interface Piece {
   doneAt: string | null;
 }
 
-/** Where on the screen a memo points. In M1 the user points at a piece, not at pixels. */
+/**
+ * Where a memo points: a piece, a whole screen, or one element the user pressed in the preview.
+ * A position in pixels alone would point at something else once the layout changes, so an
+ * element is kept by where it came from, with enough of what it was to find it again.
+ */
 export interface Anchor {
   piece?: string;
-  /** `file:line:col` of the element, written by the build plugin (M2). */
+  /** `file:first:last`: the lines the pressed element came from, as the dev server marked it. */
   source?: string;
+  /** The element's tag and the start of its words when the memo was left. */
+  tag?: string;
+  text?: string;
+  /** Which one, when the same lines draw several (a list). */
+  nth?: number;
+  /** How many elements those lines drew when the memo was left, when more than one (a list). */
+  of?: number;
   /** The screen the user was looking at when the memo is about a whole screen. */
   screen?: string;
+  /** What the user sees it called: "버튼 · 예약하기". */
   label?: string;
+  /** Where in the element the press was, 0 to 1: the memo's number is drawn there. */
   relative?: { x: number; y: number };
   viewport?: { w: number; h: number };
 }
