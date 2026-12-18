@@ -13,8 +13,9 @@ With plain Claude Code you describe an app, then wait until the build is finishe
 
 *The real workspace, driven by the real server with ten scripted stand-in agents. Not a recording of a live Claude Code session.*
 
-> **Status: milestone 1 and two of milestone 2's five steps, not yet run in a live Claude Code session.**
-> The server, the hooks, the workspace and the live preview are built and tested against a simulated session (129 tests: ten agents driven over MCP, the workspace driven in a real browser, and a real app installed with npm and served by Vite into it). What has **not** been verified is the part only a real session can show: that Claude Code runs ten plugin-provided subagents in the background as documented, how much subscription usage that costs, and how the prompts behave. See [Known limits](#known-limits), and [docs/CHECKLIST.md](docs/CHECKLIST.md) (in Korean) for how to check it yourself.
+> **Status: milestone 1 and two of milestone 2's five steps. Run in live Claude Code sessions at small scale only: three agents, a two-screen app.**
+> The server, the hooks, the workspace and the live preview are built and tested against a simulated session (133 tests: ten agents driven over MCP, the workspace driven in a real browser, and a real app installed with npm and served by Vite into it). In four live sessions with three agents the whole loop held: agents built in parallel in the background, a memo reached the agent building that piece within seconds, the proxy answered the decisions, and a memo left after everything was built brought an agent back. Recording of the fourth: [docs/demo/live-session.mp4](docs/demo/live-session.mp4) (3 min 17 s shown at 1.6x; only the pointer playing the user and the caption bar were drawn in afterwards).
+> What has **not** been run: ten agents at once, an interactive session with its permission prompts, and anything but Linux. See [Known limits](#known-limits), and [docs/CHECKLIST.md](docs/CHECKLIST.md) (in Korean) for how to check it yourself.
 > Per-agent pointers on the preview and click-to-memo are the rest of milestone 2. What they will look like: [docs/prototype/workspace-v4.mp4](docs/prototype/workspace-v4.mp4) (a scripted mock-up, not a recording of the product).
 > No benchmark has been run, so this README makes no claims about quality or speed.
 
@@ -46,7 +47,7 @@ Matryoshka server (local, MCP + HTTP on 127.0.0.1)
 The pieces that make "no waiting" work:
 
 1. **One file, one piece.** The Worker splits along component files and writes the shared files itself first, so ten agents can edit at once without colliding. A hook refuses an edit to a file another agent holds.
-2. **Agents pull their own work.** After each piece an agent asks the server for the next thing. Waiting memos come before waiting pieces, so a memo is picked up by whoever finishes first. A memo about a file that is still being built goes to the agent building it.
+2. **Agents pull their own work.** After each piece an agent asks the server for the next thing. Waiting memos come before waiting pieces, so a memo is picked up by whoever finishes first. A memo about a file that is still being built goes to the agent building it, and an agent that finds its memo needs such a file passes the memo on instead of closing it.
 3. **The proxy judges blind, and never blocks.** It does not see what the asking agent would pick. Its self-reported confidence is not trusted alone: a choice counts as sure only if it clears a threshold for the decision's impact and, for anything that matters, agrees with the asker's hidden recommendation. Unsure choices are applied and shown, not held.
 
    | Impact | Confidence needed | If the proxy and the asker disagree |
@@ -55,7 +56,7 @@ The pieces that make "no waiting" work:
    | medium | 0.70 | applied, shown to you as unsure |
    | high | 0.85 | applied, shown to you as unsure |
 
-4. **The Worker stays up.** Instead of ending its turn it waits on the server, so a memo left ten minutes later still finds someone to start an agent for it.
+4. **The Worker stays up.** Instead of ending its turn it waits on the server, so a memo left ten minutes later still finds someone to start an agent for it. A hook sends it back to waiting if it tries to end its turn before you press finish.
 5. **The server runs the app, not the agents.** When design begins, the server copies a pinned template (React, Vite, Tailwind) into the empty folder, installs it, and runs its dev server. Agents only write files, so there are no ten installs and no ten dev servers, and no shell for an agent to ask permission for. The app stays a plain Vite project: what the workspace needs from the page is added from outside when the dev server starts, and nothing of it is written into your files.
 
 The workspace is four cells. Top left: what is being made (the plan, the piece board, and the app itself with a tab per screen). Top right: what is waiting on you, with unsure decisions first and your memos under them. Bottom left: one row per agent, with a bar for each stretch of work, a tick for each edit, and a flag where you left a memo. Bottom right: what was said, including every question to the proxy and its answer.
@@ -79,7 +80,7 @@ The full design, in Korean: [docs/PLANNING.md](docs/PLANNING.md). The look of th
 
 ## Requirements
 
-- A recent Claude Code, signed in with your own account (written against the documentation as of version 2.1.351; background subagents and hooks inside subagents are required)
+- A recent Claude Code, signed in with your own account (run with version 2.1.352; background subagents and hooks inside subagents are required)
 - Node.js 20.19 or later (on Node 22: 22.12 or later), with npm. The preview's dev server (Vite 8) needs it.
 - A network connection the first time a project is built, to install the app's packages
 
@@ -152,7 +153,7 @@ The tests include an end-to-end run that drives the bundled server the way Claud
 
 The preview has three files of tests. `preview.test.ts` plays npm and the dev server with two small scripts, so every way it can go (install fails, port taken, server dies, install cut short) is checked in a moment and offline. `preview-e2e.test.ts` runs the bundle from an empty folder to a served app with the real npm and the real Vite; it needs the network the first time and skips itself, after checking that the failure is reported as such, where npm cannot install.
 
-Sixteen more tests open the workspace in a real browser against the real server and press what a user would press: nine with ten and twenty scripted agents, seven with the preview (a small real app, edited on disk while the page is open). They need Playwright, which is not a dependency of this project, and are skipped where it is missing:
+Seventeen more tests open the workspace in a real browser against the real server and press what a user would press: nine with ten and twenty scripted agents, eight with the preview (a small real app, edited on disk while the page is open). They need Playwright, which is not a dependency of this project, and are skipped where it is missing:
 
 ```bash
 npm i --no-save playwright && npx playwright install chromium
@@ -163,8 +164,10 @@ Rebuild (`npm run build`) after changing anything under `server/src/`, since the
 
 ## Known limits
 
-- **Not yet run in a live Claude Code session.** The skills, the agent prompts and the hook wiring follow the Claude Code documentation, but the models' behaviour and the points the documentation leaves open are untested. The open points, to be checked first ([docs/PLANNING.md](docs/PLANNING.md), section 14): whether ten plugin-provided subagents really start in the background at once; whether context added by a hook inside a subagent reaches that subagent (memos also travel through tool results, which does not depend on this); how many times in a row a stopping subagent can be told to continue; how many permission prompts appear on first use; how much usage ten agents cost.
-- **Waiting costs a little.** The Worker's wait returns every 100 seconds (Claude Code moves longer MCP calls to the background) and is called again, which is one small model turn each time. After 15 idle minutes the Worker rests, and typing anything in the terminal wakes it.
+- **Run live with three agents only.** Four sessions of the same small request (a two-screen bakery site), headless (`claude -p`) on Linux, with a script pressing the workspace as the user. What they showed, what broke and what was changed is in [docs/PLANNING.md](docs/PLANNING.md), section 17. Still open: whether ten plugin-provided subagents start in the background at once and what that costs; how many permission prompts an interactive session shows; how many times in a row a stopping subagent can be told to continue (the agents never needed it); other kinds of requests; changing a decision, pausing and resuming in a live session.
+- **What a run cost.** Each of those sessions took a little over three minutes and Claude Code reported 0.92 to 0.99 USD for it (the API-equivalent figure; on a subscription it is that much of your plan's usage). Ten agents on a larger app will cost several times that.
+- **Waiting costs a little.** The Worker's wait returns every 100 seconds (Claude Code moves longer MCP calls to the background) and is called again, which is one small model turn each time: about 56k cached input tokens re-read, measured at 1 to 1.5% of a whole session per wait. After 15 idle minutes the Worker rests, and typing anything in the terminal wakes it.
+- **A memo that needed no change still reads "고쳤습니다" (fixed).** The agent's summary under it says what it found; the status does not yet tell the two apart.
 - **The preview shows the app, not yet who is working where in it.** Pointers for each agent, the map of the whole page and leaving a memo by clicking on the page are the next steps of milestone 2. For now a memo can name a screen ("this screen") or a piece.
 - **The preview shows each page at its full height,** so the cell scrolls and the page does not. Anything sized to the window height (`h-screen`, `100vh`) stretches with it, and the workspace says so when it sees it; fixed elements sit at the top or bottom of the whole page. The template and the agents' instructions avoid both.
 - **The server installs only what it chose.** It runs `npm ci --ignore-scripts` for the template's pinned packages. If you change the dependencies, it stops installing for you and says to run `npm install` yourself. A folder that already holds a project that is not a Vite app is left alone, with no preview.
@@ -175,6 +178,6 @@ Rebuild (`npm run build`) after changing anything under `server/src/`, since the
 - The pause button stops new work from being handed out. An agent in the middle of a piece finishes it.
 - The server cannot tell callers apart: agents pass their own number, and nothing stops the Worker from calling `submit_choices` itself. The skills tell it not to.
 - The write guard covers Claude Code's file-writing tools, not shell commands (the builder agent has no shell). It switches off when you press finish.
-- The workspace is tested against scripted agents that act every few seconds. A real agent edits once every few tens of seconds, so how the timeline reads in a real session (bar lengths, the five-minute window) is still to be seen.
+- The workspace is tested against scripted agents that act every few seconds. With three real agents the timeline read well; how ten rows read at real speed (bar lengths, the five-minute window) is still to be seen.
 - The timeline's axis is time since the project started. A project resumed after Claude Code was closed shows the closed time as an empty stretch.
 - Error messages from the server are in English; the workspace shows them after a Korean lead-in.

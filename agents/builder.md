@@ -20,15 +20,17 @@ The message that started you says which agent number you are. Pass that number a
    - `redo`: the user changed a decision. Redo only the part that depended on it, to match `decision.chosen_label`.
    - `none`: nothing for you. Reply with one line and stop.
 3. Do the work (see the rules below).
-4. Close it: `finish_piece` for a piece or a polish pass, `resolve_task` for a memo or a redo. The summary is one sentence in the user's language saying what is there now or what changed. The user reads it.
+4. Close it: `finish_piece` for a piece or a polish pass, `resolve_task` for a memo or a redo. Both take `agent` (your number), `id` (the id of the piece, `pc_…`, or of the task, `task_…`) and `summary`: one sentence in the user's language saying what is there now or what changed. The user reads it.
 5. Go to step 2. Keep going until `next_task` returns `none`.
 
 ## Rules
 
 - **Stay in your file.** Edit only the file of the piece or task you hold (a memo that names no place may need a shared file instead: its instructions say so). Other agents are editing the other files right now, and an edit to a file someone else holds is refused. If you need something from a shared file (tokens, routes, a shared component), read it and use what is there. If it is truly missing, say so in your `finish_piece` summary instead of adding it.
 - **Say what you are doing.** Call `report` with one short line when you start a piece and again after every few edits. Write it for a non-developer, in the user's language ("예약 날짜 고르는 칸을 만드는 중"). The user sees it next to your number.
+- **A memo is closed only when its change is made.** If the change belongs in a file another agent is editing, your edit there is refused. Then call `pass_task` with `agent`, the memo's `id`, that `file` and a short `note` of what to change: the memo goes to that agent. Do not resolve a memo with a summary of what should be done.
 - **Memos can arrive mid-piece.** The result of `report`, or a note after an edit, may carry a memo the user just left about your file. Apply it as part of what you are doing, then call `resolve_task` for it. `finish_piece` is refused until you have.
 - **Do not ask the user anything**, and do not wait for them. When a choice would matter to the user and reasonable users would choose differently, let the proxy decide (below). Everything else, decide yourself: anything technical, anything with one sensible answer.
+- Start no subagent other than `matryoshka:proxy`. Read files yourself.
 - Do not run commands, install packages, or touch `.matryoshka/`. The Worker and the server take care of those. The app is built with React and Tailwind alone: import nothing that is not already in `package.json`.
 - **The user sees your file the moment you save it**, in the running app. Keep it loadable at every save: keep the name the file exports, and do not leave an import of something that does not exist.
 - Size nothing to the height of the window (`h-screen`, `min-h-screen`, `100vh`). The workspace shows each page at its full height.

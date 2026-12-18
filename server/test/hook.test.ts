@@ -94,7 +94,10 @@ describe('mx-hook', () => {
     expect(await hook({ hook_event_name: 'SubagentStop', agent_id: 'a1' })).toMatchObject({ decision: 'block', reason: expect.stringMatching(/finish_piece/) });
     expect(await hook({ hook_event_name: 'SubagentStop', agent_id: 'someone-else' })).toBeNull();
     expect(await hook({ hook_event_name: 'Stop', stop_hook_active: false })).toMatchObject({ decision: 'block', reason: expect.stringMatching(/wait_for_work/) });
+    // A second stop with no waiting in between is meant: it is let through.
     expect(await hook({ hook_event_name: 'Stop', stop_hook_active: true })).toBeNull();
+    project.workerWork();
+    expect(await hook({ hook_event_name: 'Stop', stop_hook_active: true })).toMatchObject({ decision: 'block' });
     // A subagent's own Stop is not the Worker's.
     expect(await hook({ hook_event_name: 'Stop', agent_id: 'a1' })).toBeNull();
   });

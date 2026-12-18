@@ -699,6 +699,8 @@ function feedWords(item, numbers) {
     case 'task_taken':
       if (task?.kind === 'memo') return { line: `${name}를 맡았습니다.` };
       return { line: task?.kind === 'check' ? '점검에서 나온 오류를 고칩니다.' : '바뀐 결정에 맞춰 그 부분을 다시 만듭니다.', sub: task?.text };
+    case 'task_passed':
+      return { line: `${name}를 에이전트 ${nn(d.to)}에게 넘겼습니다.`, sub: '고칠 파일을 그 에이전트가 만드는 중이라, 이어서 고칩니다.' };
     case 'task_done':
       return { line: task?.kind === 'memo' ? `${name}를 고쳤습니다.` : task?.kind === 'check' ? '점검에서 나온 오류를 고쳤습니다.' : '바뀐 결정대로 다시 만들었습니다.', sub: task?.summary };
     case 'changed':
@@ -979,7 +981,7 @@ function renderApp() {
   setHtml($('nv'), `
     <div class="nv-g"><span class="nv-l">배율</span>${seg('배율', 'scale', [['fit', '맞춤'], ['50', '50'], ['100', '100']])}</div>
     <div class="nv-g"><span class="nv-l">너비</span>${seg('너비', 'width', [['desktop', '데스크톱'], ['phone', '휴대폰']])}</div>
-    ${screen ? `<div class="nv-g"><span class="nv-l">메모</span><button type="button" class="nv-b" data-memo-label="${esc(screen.name)} 화면">이 화면에 메모</button></div>` : ''}
+    ${screen ? `<div class="nv-g"><span class="nv-l">메모</span><button type="button" class="nv-b" data-memo-label="${esc(screen.name)} 화면" data-memo-screen="${esc(screen.name)}">이 화면에 메모</button></div>` : ''}
     <div class="nv-g"><span class="nv-l">앱</span><a class="nv-b nv-a" href="${esc(address)}" target="_blank" rel="noopener" title="${esc(address)}">새 탭으로 열기 ↗</a></div>
     <p class="nv-hint${pv.stretch ? ' warn' : ''}">${pv.stretch ? '창 높이에 맞춘 부분이 있어 실제보다 길게 보일 수 있습니다.' : '눌러 볼 수 있는 실제 앱입니다.'}</p>`);
   layoutFrame();
@@ -1060,7 +1062,7 @@ document.addEventListener('click', (event) => {
     ui.window = d.win === 'all' ? 'all' : Number(d.win);
     render();
   } else if (d.memoPiece || d.memoLabel) {
-    ui.target = d.memoPiece ? { piece: d.memoPiece } : { label: d.memoLabel };
+    ui.target = d.memoPiece ? { piece: d.memoPiece } : { label: d.memoLabel, ...(d.memoScreen ? { screen: d.memoScreen } : {}) };
     render();
     $('whole').focus();
   } else if (el.id === 'untarget') {

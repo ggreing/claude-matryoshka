@@ -89,7 +89,7 @@ describe('one project, end to end', () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
-        'add_pieces', 'finish_piece', 'get_decisions', 'get_state', 'join', 'next_task', 'open_decisions', 'read_decisions',
+        'add_pieces', 'finish_piece', 'get_decisions', 'get_state', 'join', 'next_task', 'open_decisions', 'pass_task', 'read_decisions',
         'report', 'resolve_task', 'save_plan', 'set_stage', 'start_project', 'submit_choices', 'wait_for_work',
       ].sort(),
     );
@@ -152,9 +152,13 @@ describe('one project, end to end', () => {
     const context = await call('get_decisions', { ids: opened.for_proxy });
     expect(context.user_preferences).toMatchObject({ what_matters_more: 'finish quickly', mood: 'warm and friendly' });
     expect(JSON.stringify(context)).not.toContain('recommendation');
-    await expect(call('read_decisions', { ids: ['dp_001'] })).rejects.toThrow(/proxy has not answered/);
+    await expect(call('read_decisions', { ids: ['dp_001'] })).rejects.toThrow(/proxy has not answered.*call read_decisions again/);
+    // A proxy running in the background answers while the Worker is already reading: the read waits for it.
+    const reading = call('read_decisions', { ids: ['dp_001'] });
+    await new Promise((r) => setTimeout(r, 150));
     await call('submit_choices', { choices: [{ id: 'dp_001', choice: 'B', confidence: 0.92, reason: '간단하게라고 했다' }] });
     // The proxy disagreed on a high impact decision: applied anyway, shown as unsure.
+    expect(await reading).toMatchObject({ status: 'settled', decisions: [{ chosen: 'B', decided_by: 'proxy' }] });
     expect(await call('read_decisions', { ids: ['dp_001'] })).toMatchObject({ status: 'settled', decisions: [{ chosen: 'B', decided_by: 'proxy' }] });
 
     await call('save_plan', { summary: '빵을 미리 예약하는 사이트', screens: ['홈'], features: [{ label: '예약', status: 'must' }], checks: [] });
@@ -217,9 +221,13 @@ describe('one project, end to end', () => {
 
     // About nothing in particular: the first agent to finish takes it, ahead of the waiting pieces.
     await api('/api/memos', { text: '전체적으로 글자를 키워 주세요' });
-    await call('finish_piece', { agent: 9, id: mine.get(9)!.id, summary: '오시는 길' });
-    expect(await call('next_task', { agent: 9 })).toMatchObject({ kind: 'memo', task: { id: 'task_004' } });
-    await call('resolve_task', { agent: 9, id: 'task_004', summary: '글자를 한 단계 키움' });
+    // An agent that guesses the name of the id argument is understood, and one that leaves it out is told.
+    await expect(call('finish_piece', { agent: 9, summary: '오시는 길' })).rejects.toThrow(/as "id"/);
+    await call('finish_piece', { agent: 9, piece_id: mine.get(9)!.id, summary: '오시는 길' });
+    const memo = await call('next_task', { agent: 9 });
+    expect(memo).toMatchObject({ kind: 'memo', task: { id: 'task_004' } });
+    expect(memo.instructions).toMatch(/resolve_task with your number as agent, id "task_004"/);
+    await call('resolve_task', { agent: 9, task_id: 'task_004', summary: '글자를 한 단계 키움' });
     expect(await call('next_task', { agent: 9 })).toMatchObject({ kind: 'piece', piece: { name: '조각 11' } });
     mine.set(9, { id: 'pc_011', file: 'src/components/Piece11.tsx' });
 

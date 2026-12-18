@@ -36708,15 +36708,22 @@ var PROFILE_LABELS = {
   scope: { minimal: "only what is essential", moderate: "a moderate set", rich: "feature-rich", auto: "no preference" }
 };
 var FEED_LIMIT = 300;
+var PLACES_LIMIT = 60;
+var COUNT_MERGE_MS = 5e3;
 var SPAN_LIMIT = 3e3;
 var SPAN_EDIT_LIMIT = 400;
 var RETIRED_LIMIT = 200;
 var SPAWN_GRACE_MS = 12e4;
+var ABOUT_TO_ASK_MS = 2e4;
 var MAX_CONTINUATIONS = 3;
 var Project = class extends EventEmitter {
   dir;
   metaDir;
   state = null;
+  /** The Worker was sent back to waiting by the Stop hook and has not called wait_for_work since. */
+  stopAsked = false;
+  /** The Worker of this session has asked for work at least once: this session is running the project. */
+  attended = false;
   clock;
   staleMs;
   constructor(dir, opts = {}) {
@@ -36811,6 +36818,8 @@ var Project = class extends EventEmitter {
       }
       if (patch.agents !== s.settings.agents) {
         s.settings.agents = patch.agents;
+        const last = s.feed.at(-1);
+        if (last && last.kind === "count" && last.who === "user" && this.clock() - Date.parse(last.at) < COUNT_MERGE_MS) s.feed.pop();
         this.say("user", "count", { agents: patch.agents });
       }
     }
@@ -36992,6 +37001,8 @@ var Project = class extends EventEmitter {
   workerWork() {
     const s = this.require();
     this.reap();
+    this.stopAsked = false;
+    this.attended = true;
     if (s.finished) return { status: "finished" };
     if (s.resting) {
       s.resting = false;
@@ -37131,10 +37142,13 @@ var Project = class extends EventEmitter {
     if (piece.agent !== n || piece.status !== "building" && piece.status !== "polishing") {
       throw new ProjectError(`Piece ${id} is not yours to finish. Call next_task.`);
     }
+    const arrived = this.deliverToOwner(n);
     const waiting = s.tasks.filter((t) => t.status === "working" && t.agent === n);
     if (waiting.length > 0) {
+      if (arrived.length > 0) this.commit({ type: "tasks_delivered", agent: n, ids: arrived.map((t) => t.id) });
       throw new ProjectError(
-        `Handle ${waiting.map((t) => t.id).join(", ")} first (they are about this file), call resolve_task for each, then finish_piece.`
+        `Handle ${waiting.map((t) => t.id).join(", ")} first (they are about this file), call resolve_task for each, then finish_piece.` + arrived.map((t) => `
+- ${t.id}: ${t.text}${t.note ? ` (from the agent that looked into it: ${t.note})` : ""}`).join("")
       );
     }
     if (piece.status === "polishing") piece.polish += 1;
@@ -37161,6 +37175,35 @@ var Project = class extends EventEmitter {
     if (n > 0) this.agent(n).lastSeenAt = task.doneAt;
     this.say(n === 0 ? "worker" : "agent", "task_done", { task: id }, n || void 0);
     this.commit({ type: "task_done", agent: n, id });
+  }
+  /**
+   * An agent found that the change a memo asks for belongs in a file another agent is editing.
+   * It must not close the memo with nothing changed: the memo is tied to that file and put back.
+   * It reaches the agent editing the file at its next edit or report, and that agent cannot
+   * finish its piece before handling it.
+   */
+  passTask(n, id, file2, note = "") {
+    const s = this.require();
+    const task = s.tasks.find((t) => t.id === id);
+    if (!task) throw new ProjectError(`Unknown task id: ${id}`);
+    if (task.status !== "working" || task.agent !== n) throw new ProjectError(`Task ${id} is not yours. Call next_task.`);
+    const rel = this.rel(path.resolve(this.dir, file2));
+    if (!rel) throw new ProjectError(`${file2} is not a file of this project.`);
+    const owner = this.fileOwner(rel);
+    if (owner === null || owner === n) {
+      throw new ProjectError(`Nobody else is editing ${rel} right now. Make the change yourself, then call resolve_task.`);
+    }
+    task.file = rel;
+    task.piece = this.latestPieceFor(rel)?.id ?? task.piece;
+    task.status = "waiting";
+    task.agent = null;
+    task.takenAt = null;
+    task.stepsDone = 0;
+    task.note = note.trim().slice(0, 300) || null;
+    this.agent(n).lastSeenAt = this.iso();
+    this.say("agent", "task_passed", { task: id, to: owner, file: rel }, n);
+    this.commit({ type: "task_passed", agent: n, id, to: owner, file: rel });
+    return { to: owner };
   }
   // ---------------------------------------------------------------- decisions
   /**
@@ -37215,6 +37258,7 @@ var Project = class extends EventEmitter {
     const label = (d, key) => d.options.find((o) => o.key === key)?.label ?? key;
     return {
       user_request: s.request,
+      write_each_reason_in: "the language of user_request: the user reads it",
       user_preferences: s.profile ? {
         what_matters_more: PROFILE_LABELS.pace[s.profile.pace],
         mood: PROFILE_LABELS.mood[s.profile.mood],
@@ -37298,7 +37342,10 @@ var Project = class extends EventEmitter {
     }
     const owner = this.fileOwner(rel);
     if (owner !== null && owner !== a.n) {
-      return { deny: `Agent ${owner} is editing ${rel} right now. Leave this file alone and work on your own piece. A memo about this file goes to agent ${owner}.` };
+      const memo2 = s.tasks.find((t) => t.status === "working" && t.agent === a.n && t.file !== rel);
+      return {
+        deny: `Agent ${owner} is editing ${rel} right now. Leave this file alone. ` + (memo2 ? `If ${memo2.id} needs a change in this file, do not resolve it: call pass_task with id "${memo2.id}" and file "${rel}", and agent ${owner} gets it.` : `Work on your own piece. A memo about this file goes to agent ${owner}.`)
+      };
     }
     a.file = rel;
     a.editing = true;
@@ -37336,7 +37383,7 @@ var Project = class extends EventEmitter {
     if (delivered.length === 0) return {};
     return {
       context: `The user left ${delivered.length === 1 ? "a memo" : "memos"} about the file you are working on. Apply it as part of your current work, then call resolve_task for it.
-` + delivered.map((t) => `- ${t.id}: ${t.text}`).join("\n")
+` + delivered.map((t) => `- ${t.id}: ${t.text}${t.note ? ` (from the agent that looked into it: ${t.note})` : ""}`).join("\n")
     };
   }
   /** An agent is about to end. Keeps it going when it holds unfinished work or more is waiting. */
@@ -37368,13 +37415,27 @@ var Project = class extends EventEmitter {
     this.commit({ type: "agent_ended", agent: a.n, reason: "stopped" });
     return {};
   }
-  /** The Worker's turn is about to end. Asks it once to keep waiting while the project is running. */
-  hookStop(stopHookActive) {
+  /**
+   * The Worker's turn is about to end. Until the user presses finish or the workspace rests,
+   * it is sent back to waiting: a memo left a minute from now needs someone to hear it, also
+   * when everything is built. It is asked once: a Worker that stops again without having gone
+   * back to waiting means it (the user told it to), and the workspace shows that it rests.
+   *
+   * A session that has only opened a folder with an earlier, fully built project in it is left
+   * alone: it is not running the project until it asks for work.
+   */
+  hookStop() {
     const s = this.state;
-    if (!s || s.finished || s.resting || stopHookActive) return {};
-    if (!this.busy()) return {};
+    if (!s || s.finished || s.resting) return {};
+    if (!this.attended && !this.busy()) return {};
+    if (this.stopAsked) {
+      this.stopAsked = false;
+      this.rest();
+      return {};
+    }
+    this.stopAsked = true;
     return {
-      block: "Matryoshka is still running: agents are working or work is waiting. Call the wait_for_work tool and act on its result. Only if the user told you in this conversation to stop, stop."
+      block: (this.busy() ? "Matryoshka is still running: agents are working or work is waiting. " : "The workspace is still open and the user can leave a memo at any moment. ") + 'Do not end your turn and do not write a closing summary: call the wait_for_work tool, act on its result, and keep calling it until it returns "finished" or "rest". Only if the user told you in this conversation to stop, stop.'
     };
   }
   // ---------------------------------------------------------------- waiting
@@ -37500,8 +37561,17 @@ var Project = class extends EventEmitter {
       task: structuredClone(task),
       piece: structuredClone(s.pieces.find((p) => p.id === task.piece) ?? null),
       decision: structuredClone(s.decisions.find((d) => d.id === task.decision) ?? null),
-      again
+      again,
+      places: task.file === null ? this.places(task.anchor?.screen) : []
     };
+  }
+  /** The parts of one screen (or, when the screen is not known, of the whole app) and their files. */
+  places(screen) {
+    const byFile = /* @__PURE__ */ new Map();
+    for (const p of this.require().pieces) byFile.set(p.file, { screen: p.screen, name: p.name, file: p.file });
+    const all = [...byFile.values()];
+    const ofScreen = screen ? all.filter((p) => p.screen === screen) : [];
+    return (ofScreen.length > 0 ? ofScreen : all).slice(0, PLACES_LIMIT);
   }
   /** Hand waiting tasks about a file to the agent that is editing that file. */
   deliverToOwner(n) {
@@ -37519,7 +37589,13 @@ var Project = class extends EventEmitter {
     if (free <= 0) return [];
     const stage = this.buildStage();
     const work = s.tasks.filter((t) => this.takeable(t, null)).length + (stage ? s.pieces.filter((p) => this.pieceTakeable(p, stage, null) || this.polishable(p, stage)).length : 0);
-    const want = Math.min(free, work);
+    const now = this.clock();
+    const coming = active.filter((a) => {
+      if (s.pieces.some((p) => p.agent === a.n && (p.status === "building" || p.status === "polishing"))) return false;
+      if (s.tasks.some((t) => t.agent === a.n && t.status === "working")) return false;
+      return !a.live || a.lastSeenAt !== null && now - Date.parse(a.lastSeenAt) < ABOUT_TO_ASK_MS;
+    }).length;
+    const want = Math.min(free, work - coming);
     const numbers = [];
     for (let n = 1; n <= s.settings.agents && numbers.length < want; n++) {
       if (!active.some((a) => a.n === n)) numbers.push(n);
@@ -37871,7 +37947,7 @@ function hook(project2, body) {
     case "subagent_stop":
       return project2.hookSubagentStop(agentId);
     case "stop":
-      return project2.hookStop(body.stop_hook_active === true);
+      return project2.hookStop();
     default:
       return {};
   }
@@ -37883,6 +37959,7 @@ function parseAnchor(value) {
   if (typeof v.piece === "string" && v.piece) anchor2.piece = v.piece.slice(0, 40);
   if (typeof v.source === "string" && v.source) anchor2.source = v.source.slice(0, 400);
   if (typeof v.label === "string" && v.label) anchor2.label = v.label.slice(0, 120);
+  if (typeof v.screen === "string" && v.screen) anchor2.screen = v.screen.slice(0, 80);
   const point = (p, a, b) => {
     if (p === null || typeof p !== "object") return null;
     const o = p;
@@ -38318,7 +38395,19 @@ function pieceView(p) {
   return { id: p.id, stage: p.stage, screen: p.screen, name: p.name, file: p.file, brief: p.brief, status: p.status, agent: p.agent };
 }
 function taskView(t) {
-  return { id: t.id, kind: t.kind, text: t.text, file: t.file, piece: t.piece, where: t.anchor?.label ?? null };
+  return {
+    id: t.id,
+    kind: t.kind,
+    text: t.text,
+    file: t.file,
+    piece: t.piece,
+    where: t.anchor?.label ?? null,
+    ...t.note ? { note_from_the_agent_that_passed_it_on: t.note } : {}
+  };
+}
+function named(id, what) {
+  if (!id) throw new ProjectError(`Pass the id of the ${what} as "id".`);
+  return id;
 }
 function workView(work) {
   switch (work.kind) {
@@ -38327,22 +38416,23 @@ function workView(work) {
         kind: "piece",
         piece: pieceView(work.piece),
         shared_instructions: work.brief,
-        instructions: (work.again ? "You have not finished this piece yet. " : "") + `Build this piece in ${work.piece.file} and nowhere else. When it is done call finish_piece, then next_task.`
+        instructions: (work.again ? "You have not finished this piece yet. " : "") + `Build this piece in ${work.piece.file} and nowhere else. When it is done call finish_piece with your agent number, id "${work.piece.id}" and a one-sentence summary, then next_task.`
       };
     case "polish":
       return {
         kind: "polish",
         piece: pieceView(work.piece),
         shared_instructions: work.brief,
-        instructions: `This piece is built. Read ${work.piece.file} and improve it once: wording, spacing, accessibility, consistency with the shared instructions. Keep what works. Then call finish_piece and next_task.`
+        instructions: `This piece is built. Read ${work.piece.file} and improve it once: wording, spacing, accessibility, consistency with the shared instructions. Keep what works. Then call finish_piece with your agent number, id "${work.piece.id}" and a one-sentence summary, then next_task.`
       };
     case "task":
       return {
         kind: work.task.kind,
         task: taskView(work.task),
         piece: work.piece ? pieceView(work.piece) : null,
+        ...work.places.length > 0 ? { where_things_are: work.places } : {},
         decision: work.decision ? forAsker(work.decision) : null,
-        instructions: (work.again ? "You have not finished this task yet. " : "") + (work.task.kind === "redo" ? "The user changed this decision. Redo only the part that depended on it, to match the new choice. " : "The user left this memo while watching the work. Apply it. ") + (work.task.file ? `It is about ${work.task.file}: change that file. ` : "It names no place. Prefer one change in a shared file (tokens, global styles) over many small ones. An edit to a file another agent holds is refused: leave that file, and say in the summary what is left to do. ") + "Then call resolve_task with one sentence saying what changed, and next_task."
+        instructions: (work.again ? "You have not finished this task yet. " : "") + (work.task.kind === "redo" ? "The user changed this decision. Redo only the part that depended on it, to match the new choice. " : "The user left this memo while watching the work. Apply it. ") + (work.task.file ? `It is about ${work.task.file}: change that file. ` : `It names no file: where_things_are lists the parts ${work.task.anchor?.screen ? "of the screen the user was looking at" : "of the app"} and their files, so find the part it is about there and read that file yourself. Prefer one change in a shared file (tokens, global styles) over many small ones. If the change belongs in a file another agent is editing, your edit is refused: do not work around it and do not resolve the memo with nothing changed. Call pass_task with id "${work.task.id}" and that file, and the memo goes to that agent. `) + `Then call resolve_task with your number as agent, id "${work.task.id}" and a one-sentence summary of what changed, then next_task.`
       };
     case "none":
       return {
@@ -38352,6 +38442,7 @@ function workView(work) {
       };
   }
 }
+var PROXY_WAIT_MS = 45e3;
 function registerTools(server2, ctx) {
   const { project: project2 } = ctx;
   const now = ctx.now ?? Date.now;
@@ -38418,6 +38509,12 @@ function registerTools(server2, ctx) {
     },
     ({ stage, note }) => run(() => {
       project2.setStage(stage, note);
+      if (stage === "done") {
+        return {
+          ok: true,
+          next: 'Everything is built, and the user is still watching and can leave memos. Do not end your turn and do not write a closing summary: call wait_for_work, and keep calling it until it returns "finished" or "rest".'
+        };
+      }
       if (stage !== "design" && stage !== "develop" || !ctx.beginPreview) return { ok: true };
       const added = ctx.beginPreview();
       return {
@@ -38502,7 +38599,10 @@ function registerTools(server2, ctx) {
           };
         }
       }
-      return { status: "waiting", instructions: "Nothing yet. Call wait_for_work again." };
+      return {
+        status: "waiting",
+        instructions: "Nothing yet. Call wait_for_work again now, without a timeout. Do not end your turn: the workspace is open and a memo can arrive at any moment."
+      };
     })
   );
   server2.registerTool(
@@ -38540,9 +38640,14 @@ function registerTools(server2, ctx) {
     "finish_piece",
     {
       description: "AGENT. Mark your piece as built (or polished).",
-      inputSchema: { agent: agentNo, id: external_exports.string(), summary: external_exports.string().max(300).describe("One sentence on what is there now, in the user's language.") }
+      inputSchema: {
+        agent: agentNo,
+        id: external_exports.string().optional().describe('The id of the piece, as next_task gave it ("pc_001").'),
+        piece_id: external_exports.string().optional().describe("Another name for id."),
+        summary: external_exports.string().max(300).default("").describe("One sentence on what is there now, in the user's language.")
+      }
     },
-    ({ agent, id, summary }) => run(() => (project2.finishPiece(agent, id, summary), { ok: true, next: "Call next_task." }))
+    ({ agent, id, piece_id, summary }) => run(() => (project2.finishPiece(agent, named(id ?? piece_id, "piece"), summary), { ok: true, next: "Call next_task." }))
   );
   server2.registerTool(
     "resolve_task",
@@ -38550,11 +38655,28 @@ function registerTools(server2, ctx) {
       description: "Mark a memo or redo task as applied. Agents pass their number, the Worker passes 0.",
       inputSchema: {
         agent: external_exports.number().int().min(0).max(MAX_AGENTS),
-        id: external_exports.string(),
-        summary: external_exports.string().max(300).describe("One sentence on what changed, in the user's language. The user sees it next to their memo.")
+        id: external_exports.string().optional().describe('The id of the task, as it was given to you ("task_001").'),
+        task_id: external_exports.string().optional().describe("Another name for id."),
+        summary: external_exports.string().max(300).default("").describe("One sentence on what changed, in the user's language. The user sees it next to their memo.")
       }
     },
-    ({ agent, id, summary }) => run(() => (project2.resolveTask(agent, id, summary), { ok: true }))
+    ({ agent, id, task_id, summary }) => run(() => (project2.resolveTask(agent, named(id ?? task_id, "task"), summary), { ok: true }))
+  );
+  server2.registerTool(
+    "pass_task",
+    {
+      description: "AGENT. Hand a memo over when the change it asks for belongs in a file another agent is editing (your edit to that file was refused). The memo goes to that agent. Never resolve a memo with nothing changed.",
+      inputSchema: {
+        agent: agentNo,
+        id: external_exports.string().describe('The id of the task ("task_001").'),
+        file: external_exports.string().describe("The file the change belongs in, relative to the project folder."),
+        note: external_exports.string().max(300).default("").describe("What you found out, for the agent that takes it: which element, what to change. One or two sentences.")
+      }
+    },
+    ({ agent, id, file: file2, note }) => run(() => {
+      const { to } = project2.passTask(agent, id, file2, note);
+      return { ok: true, passed_to: to, next: "Call next_task." };
+    })
   );
   server2.registerTool(
     "open_decisions",
@@ -38591,9 +38713,13 @@ function registerTools(server2, ctx) {
     },
     ({ ids, timeout_sec }, extra) => run(async () => {
       project2.stillAsking(ids);
-      const unanswered = project2.decisionsById(ids).filter((d) => d.status === "open");
+      const open2 = () => project2.decisionsById(ids).filter((d) => d.status === "open");
+      if (open2().length > 0) await project2.waitFor(() => open2().length === 0, Math.min(waitMs(timeout_sec), PROXY_WAIT_MS), extra.signal);
+      const unanswered = open2();
       if (unanswered.length > 0) {
-        throw new ProjectError(`The proxy has not answered ${unanswered.map((d) => d.id).join(", ")}. Run the proxy subagent with these ids first.`);
+        throw new ProjectError(
+          `The proxy has not answered ${unanswered.map((d) => d.id).join(", ")} yet. If you have not run the proxy subagent with these ids, run it. If it is running, call read_decisions again.`
+        );
       }
       const settled = await project2.waitFor(
         () => project2.decisionsById(ids).every((d) => d.status === "decided"),

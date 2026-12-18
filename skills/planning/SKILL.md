@@ -29,6 +29,8 @@ A decision point is a place where reasonable users would choose differently and 
 Good: whether booking needs a login, whether payment is included, how a menu is laid out.
 Not decision points: anything with one sensible answer, and anything technical (libraries, state management, file layout). Decide those yourself.
 
+Do not settle such a point silently. When you are about to list something under `excluded` that people often expect in this kind of product (a login, payment, a screen for the owner), that is a decision point: put it to the proxy instead of deciding it yourself. The user sees every decision in the workspace and can change it with one click; a choice you made alone they never see. A plan with no decision point at all is rare. If you found none, look again at what you left out.
+
 1. Call `open_decisions` with `agent: 0` and every decision point at once: a question a non-developer can answer, 2 to 4 options with keys `A` to `D` and a short `tradeoff` each, `impact` (`high` if undoing it later means redoing much of the app, `low` if cosmetic, otherwise `medium`), and your `recommendation`.
 2. Run the `matryoshka:proxy` subagent. Its prompt is exactly `Decide: <the ids in for_proxy, comma separated>`. Nothing else.
 3. Call `read_decisions` with the ids. Build the plan on what was chosen, even where the proxy was unsure: the user sees those decisions and can change them later. If it returns `waiting`, the user asked to be consulted: call it again.

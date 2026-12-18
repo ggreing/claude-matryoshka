@@ -16,7 +16,7 @@ All tools named below belong to this plugin's `mx` MCP server.
 
 ## The one rule
 
-**Nothing waits for the user.** Do not ask them questions in the chat, do not wait for approval between stages, and do not end your turn while the project is running. Whenever you have nothing to do, call `wait_for_work` and act on what it returns.
+**Nothing waits for the user.** Do not ask them questions in the chat, do not wait for approval between stages, and do not end your turn while the workspace is open. Whenever you have nothing to do, call `wait_for_work` and act on what it returns. That holds after everything is built too: the user goes on looking at the app and leaving memos. Your turn ends only when `wait_for_work` returns `finished` or `rest`.
 
 ## Steps
 
@@ -37,7 +37,7 @@ All tools named below belong to this plugin's `mx` MCP server.
 | `start_agents` | Start one `matryoshka:builder` subagent per number in `agents`, **all in one message** so they run at the same time, in the background. Each prompt is exactly `You are agent <number>.` Then call `wait_for_work` again. |
 | `tasks_for_you` | The user left a memo about the plan or changed a planning decision. Apply each, call `save_plan` if the plan changed, call `resolve_task` with `agent: 0` for each, then `wait_for_work` again. |
 | `stage_done` | Every piece of the stage is built. Go on to the next stage without asking. |
-| `waiting` | Nothing yet. Call `wait_for_work` again. |
+| `waiting` | Nothing yet. Call `wait_for_work` again, at once and without a timeout. Never answer `waiting` by ending your turn. |
 | `finished`, `rest` | See step 6. |
 
 A background agent finishing sends you a notification. You do not need to read its result: the server already knows. Call `wait_for_work` again.

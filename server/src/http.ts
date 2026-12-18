@@ -260,7 +260,7 @@ function hook(project: Project, body: Record<string, unknown>): Record<string, u
     case 'subagent_stop':
       return project.hookSubagentStop(agentId);
     case 'stop':
-      return project.hookStop(body.stop_hook_active === true);
+      return project.hookStop();
     default:
       return {};
   }
@@ -273,6 +273,7 @@ function parseAnchor(value: unknown): Anchor | null {
   if (typeof v.piece === 'string' && v.piece) anchor.piece = v.piece.slice(0, 40);
   if (typeof v.source === 'string' && v.source) anchor.source = v.source.slice(0, 400);
   if (typeof v.label === 'string' && v.label) anchor.label = v.label.slice(0, 120);
+  if (typeof v.screen === 'string' && v.screen) anchor.screen = v.screen.slice(0, 80);
   const point = (p: unknown, a: string, b: string): Record<string, number> | null => {
     if (p === null || typeof p !== 'object') return null;
     const o = p as Record<string, unknown>;

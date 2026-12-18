@@ -292,6 +292,39 @@ describe.skipIf(!playwright)('the app in the workspace', () => {
     expect(problems).toEqual([]);
   }, 120_000);
 
+  it('styles a piece that was filled in after its screen, for a moment, could not load', async (ctx) => {
+    if (!warm) ctx.skip('the template is not installed');
+    s = await scene({ app: 'real', modules: warm });
+    const dir = s.dir;
+    const write = (file: string, text: string) => {
+      fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+      fs.writeFileSync(path.join(dir, file), text);
+    };
+    // As it is right after the template is put down: no screens in the list.
+    fs.copyFileSync(path.join(templateDir, 'src/screens.tsx'), path.join(dir, 'src/screens.tsx'));
+    const page = await open();
+    await page.click('.tab[data-tab="app"]');
+    await page.waitForFunction(() => document.querySelector('#pstate h1')?.textContent === '앱이 떴습니다. 아직 화면이 없습니다', null, { timeout: 60_000 });
+
+    // What happened in a real session: the screen is written first and imports a piece that is not there yet.
+    write('src/live/Shop.tsx', "import { Sign } from './Sign';\nexport function Shop() {\n  return <main className=\"p-8\"><Sign /></main>;\n}\n");
+    write('src/screens.tsx', "import type { Screen } from './router';\nimport { Shop } from './live/Shop';\n\nexport const screens: Screen[] = [{ name: '가게', path: '/', element: <Shop /> }];\n");
+    await new Promise((r) => setTimeout(r, 1500));
+    write('src/live/Sign.tsx', 'export function Sign() {\n  return null;\n}\n');
+    await page.waitForSelector('.tab.scr[data-path="/"]', { timeout: 20_000 });
+
+    // Then an agent fills the piece in, with class names nothing has used before. They must take effect.
+    write('src/live/Sign.tsx', 'export function Sign() {\n  return <h1 id="sign" className="bg-[#c8802d] text-[44px]">온기 베이커리</h1>;\n}\n');
+    const look = () =>
+      app(page)
+        .locator('#sign')
+        .evaluate((el: HTMLElement) => `${getComputedStyle(el).fontSize} ${getComputedStyle(el).backgroundColor}`)
+        .catch(() => 'not there');
+    await expect.poll(look, { timeout: 20_000 }).toBe('44px rgb(200, 128, 45)');
+    // The only complaints are from the moment the import could not be found.
+    expect(problems.filter((line) => !/500 \(Internal Server Error\)|Failed to resolve import|Failed to fetch dynamically imported module|Failed to reload/.test(line))).toEqual([]);
+  }, 120_000);
+
   it('says so when part of the page follows the window height, and does not grow without end', async (ctx) => {
     const sc = await real(ctx);
     const file = path.join(sc.dir, 'src/bakery/Mine.tsx');

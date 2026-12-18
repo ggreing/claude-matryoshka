@@ -68,6 +68,19 @@ describe('starting', () => {
     expect(p.snapshot().settings.agents).toBe(20);
   });
 
+  it('shows a run of presses on the agent count as one line of conversation', () => {
+    p.init('x');
+    const counts = () => p.snapshot().feed.filter((f) => f.kind === 'count').map((f) => f.data.agents);
+    for (const agents of [9, 8, 7]) {
+      p.setSettings({ agents });
+      now += 400;
+    }
+    expect(counts()).toEqual([7]);
+    now += 6000;
+    p.setSettings({ agents: 5 });
+    expect(counts()).toEqual([7, 5]);
+  });
+
   it('sets aside state written by an older version', () => {
     fs.mkdirSync(path.join(dir, '.matryoshka'));
     fs.writeFileSync(path.join(dir, '.matryoshka', 'state.json'), JSON.stringify({ version: 1, request: 'old' }));
@@ -189,6 +202,7 @@ describe('ten agents at once', () => {
     const two = pieceOf(p.nextTask(2));
     p.setSettings({ agents: 4 });
     expect(p.workerWork()).toEqual({ status: 'spawn', agents: [3, 4] });
+    now += 10_000;
     p.setSettings({ agents: 1 });
     // Agent 2 finishes what it has, then rests. Agent 1 carries on.
     p.finishPiece(2, two.id, '');
@@ -255,6 +269,42 @@ describe('memo = task', () => {
     p.finishPiece(1, one.id, '');
   });
 
+  it('is handed to the agent editing the file it turns out to be about, instead of being closed unchanged', () => {
+    building(2, 3);
+    p.setProfile({ pace: 'fast', mood: 'auto', scope: 'auto' });
+    for (const n of [1, 2, 3]) start(n);
+    const one = pieceOf(p.nextTask(1));
+    const two = pieceOf(p.nextTask(2));
+    // A memo about a screen names no file: agent 3, with nothing else to do, takes it.
+    const memo = p.addMemo('예약 버튼이 더 눈에 띄면 좋겠어요', { label: '홈 화면', screen: '홈' });
+    // It comes with the parts of that screen and their files, so the agent does not have to search.
+    expect(p.nextTask(3)).toMatchObject({
+      kind: 'task',
+      task: { id: memo.id, file: null },
+      places: [
+        { screen: '홈', name: 'P1', file: 'src/P1.tsx' },
+        { screen: '홈', name: 'P2', file: 'src/P2.tsx' },
+      ],
+    });
+    // The button is in agent 2's file. The edit is refused, and the refusal says what to do instead.
+    expect(p.hookPreEdit('id-3', abs(two.file)).deny).toMatch(/pass_task with id "task_001" and file "src\/P2.tsx"/);
+    expect(() => p.passTask(3, memo.id, 'src/helpers.ts')).toThrow(/Nobody else is editing/);
+    expect(() => p.passTask(1, memo.id, two.file)).toThrow(/not yours/);
+    expect(() => p.passTask(3, memo.id, '../outside.ts')).toThrow(/not a file of this project/);
+    expect(p.passTask(3, memo.id, two.file, '확정 버튼을 더 크고 진하게')).toEqual({ to: 2 });
+    expect(p.snapshot().tasks[0]).toMatchObject({ status: 'waiting', agent: null, file: two.file, piece: two.id, note: '확정 버튼을 더 크고 진하게' });
+    expect(p.snapshot().feed.at(-1)).toMatchObject({ kind: 'task_passed', agent: 3, data: { task: memo.id, to: 2, file: two.file } });
+    // Nobody else may take it, and nobody is started for it.
+    expect(p.nextTask(3)).toEqual({ kind: 'none', reason: 'no_work' });
+    p.finishPiece(1, one.id, '');
+    expect(p.nextTask(1)).toEqual({ kind: 'none', reason: 'no_work' });
+    // Agent 2 gets it when it is about to finish, with the note, and cannot finish before handling it.
+    expect(() => p.finishPiece(2, two.id, '')).toThrow(/Handle task_001 first[^]*task_001: 예약 버튼이 더 눈에 띄면 좋겠어요 \(from the agent that looked into it: 확정 버튼을 더 크고 진하게\)/);
+    expect(p.snapshot().tasks[0]).toMatchObject({ status: 'working', agent: 2 });
+    p.resolveTask(2, memo.id, '확정 버튼을 키웠습니다');
+    p.finishPiece(2, two.id, '');
+  });
+
   it('slips into the context of the agent editing that file, after its next edit', () => {
     building(1, 1);
     start(1);
@@ -280,8 +330,15 @@ describe('memo = task', () => {
 
     p.addMemo('전체적으로 글자를 키워 주세요');
     expect(p.workerWork()).toEqual({ status: 'spawn', agents: [1] });
+    // One memo calls for one agent: nobody else is started while agent 1 is on its way to it.
+    expect(p.workerWork()).toBeNull();
     start(1);
+    expect(p.workerWork()).toBeNull();
+    // Unless it never asks for the work: then someone else is started.
+    now += 30_000;
+    expect(p.workerWork()).toEqual({ status: 'spawn', agents: [2] });
     expect(p.nextTask(1)).toMatchObject({ kind: 'task', task: { file: null } });
+    expect(p.workerWork()).toBeNull();
   });
 
   it('during planning goes to the Worker', () => {
@@ -485,21 +542,32 @@ describe('decisions that do not stop the work', () => {
 });
 
 describe('the Worker waiting', () => {
-  it('is asked to keep waiting while the project is running, once per stop', () => {
-    expect(p.hookStop(false)).toEqual({});
+  it('is sent back to waiting when it tries to stop, each time it has waited again', () => {
+    expect(p.hookStop()).toEqual({});
     building(1, 1);
-    expect(p.hookStop(false).block).toMatch(/wait_for_work/);
-    expect(p.hookStop(true)).toEqual({});
-    p.rest();
-    expect(p.hookStop(false)).toEqual({});
+    expect(p.hookStop().block).toMatch(/still running.*wait_for_work/);
+    // It went back to waiting, so the next stop is asked about again.
     p.workerWork();
-    expect(p.snapshot().resting).toBe(false);
+    expect(p.hookStop().block).toMatch(/wait_for_work/);
+    p.workerWork();
     p.finish();
-    expect(p.hookStop(false)).toEqual({});
+    expect(p.hookStop()).toEqual({});
     expect(p.workerWork()).toEqual({ status: 'finished' });
   });
 
-  it('is free to stop once everything is built and nothing waits', () => {
+  it('is let go when it stops a second time without having waited, and the workspace rests', () => {
+    building(1, 1);
+    expect(p.hookStop().block).toMatch(/wait_for_work/);
+    expect(p.hookStop()).toEqual({});
+    expect(p.snapshot().resting).toBe(true);
+    // Resting: nobody is asked anything, until the Worker waits again.
+    expect(p.hookStop()).toEqual({});
+    p.workerWork();
+    expect(p.snapshot().resting).toBe(false);
+    expect(p.hookStop().block).toMatch(/wait_for_work/);
+  });
+
+  it('keeps waiting after everything is built: a memo may still come', () => {
     building(1, 1);
     p.setProfile({ pace: 'fast', mood: 'auto', scope: 'auto' });
     start(1);
@@ -508,7 +576,17 @@ describe('the Worker waiting', () => {
     p.workerWork();
     p.setStage('done');
     expect(p.busy()).toBe(false);
-    expect(p.hookStop(false)).toEqual({});
+    expect(p.hookStop().block).toMatch(/still open.*wait_for_work.*"finished" or "rest"/);
+    p.workerWork();
+    p.rest();
+    expect(p.hookStop()).toEqual({});
+
+    // A later session that only opens the folder is not running the project: it may end its turns.
+    p = open();
+    expect(p.snapshot()).toMatchObject({ stage: 'done', resting: false });
+    expect(p.hookStop()).toEqual({});
+    p.workerWork();
+    expect(p.hookStop().block).toMatch(/still open/);
   });
 
   it('wakes a waiter when work arrives', async () => {

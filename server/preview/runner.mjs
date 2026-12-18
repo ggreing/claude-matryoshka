@@ -158,6 +158,44 @@ function bridge(workspaceOrigin) {
   };
 }
 
+/**
+ * Keeps the app's stylesheets in step with files that appear while the server runs.
+ *
+ * The CSS is generated from the class names found in the app's files. Several agents write
+ * those files at the same time, and for a moment one of them can import a file that is not
+ * there yet. After such a moment the dev server no longer regenerates the CSS for the files
+ * involved: they stay unstyled, also after a reload, until the stylesheet itself is touched.
+ * So after every source file that is added, changed or removed, the app's own stylesheets are
+ * rebuilt and sent to the page. Nothing is written to the project for this.
+ */
+function styles() {
+  const SOURCE = /\.(?:[cm]?[jt]sx?|html|mdx?|vue|svelte|astro)$/;
+  const OUTSIDE = /[\\/](?:node_modules|\.git|\.matryoshka|dist)[\\/]/;
+  return {
+    name: 'matryoshka-styles',
+    apply: 'serve',
+    configureServer(dev) {
+      let timer = null;
+      const refresh = () => {
+        timer = null;
+        const client = dev.environments?.client;
+        const graph = client?.moduleGraph ?? dev.moduleGraph;
+        for (const mod of [...graph.idToModuleMap.values()]) {
+          if (!mod.file || !/\.css$/.test(mod.file) || OUTSIDE.test(mod.file)) continue;
+          const reloading = client?.reloadModule ? client.reloadModule(mod) : dev.reloadModule(mod);
+          void Promise.resolve(reloading).catch(() => {});
+        }
+      };
+      const changed = (file) => {
+        if (!SOURCE.test(file) || OUTSIDE.test(file)) return;
+        clearTimeout(timer);
+        timer = setTimeout(refresh, 80);
+      };
+      for (const event of ['add', 'change', 'unlink']) dev.watcher.on(event, changed);
+    },
+  };
+}
+
 try {
   if (!Number.isInteger(port) || port <= 0) throw new Error('No port given.');
   process.chdir(root);
@@ -167,7 +205,7 @@ try {
     root,
     clearScreen: false,
     server: { host: '127.0.0.1', port, strictPort: true, open: false },
-    plugins: [bridge(workspace)],
+    plugins: [bridge(workspace), styles()],
   });
   await server.listen();
   say({ ready: true, port, vite: vite.version ?? null });

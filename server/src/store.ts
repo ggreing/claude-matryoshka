@@ -49,9 +49,16 @@ export interface PieceInput {
   brief: string;
 }
 
+/** Where one part of the app lives: handed out with a memo that names no file, so nobody has to search. */
+export interface Place {
+  screen: string;
+  name: string;
+  file: string;
+}
+
 /** What `next_task` hands to an agent. */
 export type NextWork =
-  | { kind: 'task'; task: Task; piece: Piece | null; decision: Decision | null; again: boolean }
+  | { kind: 'task'; task: Task; piece: Piece | null; decision: Decision | null; again: boolean; places: Place[] }
   | { kind: 'piece'; piece: Piece; brief: string; again: boolean }
   | { kind: 'polish'; piece: Piece; brief: string }
   | { kind: 'none'; reason: 'no_work' | 'paused' | 'reduced' | 'finished' };
@@ -71,11 +78,17 @@ const PROFILE_LABELS = {
 } as const;
 
 const FEED_LIMIT = 300;
+/** How many parts are listed with a memo that names no file. */
+const PLACES_LIMIT = 60;
+/** Changes to the number of agents this close together show as one line. */
+const COUNT_MERGE_MS = 5000;
 const SPAN_LIMIT = 3000;
 const SPAN_EDIT_LIMIT = 400;
 const RETIRED_LIMIT = 200;
 /** A started agent that has not joined after this long is assumed not to be coming. */
 const SPAWN_GRACE_MS = 120_000;
+/** An agent seen this recently with nothing in hand is about to ask for work. */
+const ABOUT_TO_ASK_MS = 20_000;
 /** Times in a row an agent is told to keep going before it is let go. */
 const MAX_CONTINUATIONS = 3;
 
@@ -95,6 +108,10 @@ export class Project extends EventEmitter {
   readonly dir: string;
   readonly metaDir: string;
   private state: ProjectState | null = null;
+  /** The Worker was sent back to waiting by the Stop hook and has not called wait_for_work since. */
+  private stopAsked = false;
+  /** The Worker of this session has asked for work at least once: this session is running the project. */
+  private attended = false;
   private readonly clock: () => number;
   private readonly staleMs: number;
 
@@ -202,6 +219,9 @@ export class Project extends EventEmitter {
       }
       if (patch.agents !== s.settings.agents) {
         s.settings.agents = patch.agents;
+        // Ten presses on the minus button are one change, not ten lines of conversation.
+        const last = s.feed.at(-1);
+        if (last && last.kind === 'count' && last.who === 'user' && this.clock() - Date.parse(last.at) < COUNT_MERGE_MS) s.feed.pop();
         this.say('user', 'count', { agents: patch.agents });
       }
     }
@@ -403,6 +423,8 @@ export class Project extends EventEmitter {
   workerWork(): WorkerWork {
     const s = this.require();
     this.reap();
+    this.stopAsked = false;
+    this.attended = true;
     if (s.finished) return { status: 'finished' };
     if (s.resting) {
       s.resting = false;
@@ -568,10 +590,14 @@ export class Project extends EventEmitter {
     if (piece.agent !== n || (piece.status !== 'building' && piece.status !== 'polishing')) {
       throw new ProjectError(`Piece ${id} is not yours to finish. Call next_task.`);
     }
+    // A memo about this file that arrived (or was handed over) since its last edit is its to handle too.
+    const arrived = this.deliverToOwner(n);
     const waiting = s.tasks.filter((t) => t.status === 'working' && t.agent === n);
     if (waiting.length > 0) {
+      if (arrived.length > 0) this.commit({ type: 'tasks_delivered', agent: n, ids: arrived.map((t) => t.id) });
       throw new ProjectError(
-        `Handle ${waiting.map((t) => t.id).join(', ')} first (they are about this file), call resolve_task for each, then finish_piece.`,
+        `Handle ${waiting.map((t) => t.id).join(', ')} first (they are about this file), call resolve_task for each, then finish_piece.` +
+          arrived.map((t) => `\n- ${t.id}: ${t.text}${t.note ? ` (from the agent that looked into it: ${t.note})` : ''}`).join(''),
       );
     }
     if (piece.status === 'polishing') piece.polish += 1;
@@ -599,6 +625,36 @@ export class Project extends EventEmitter {
     if (n > 0) this.agent(n).lastSeenAt = task.doneAt;
     this.say(n === 0 ? 'worker' : 'agent', 'task_done', { task: id }, n || undefined);
     this.commit({ type: 'task_done', agent: n, id });
+  }
+
+  /**
+   * An agent found that the change a memo asks for belongs in a file another agent is editing.
+   * It must not close the memo with nothing changed: the memo is tied to that file and put back.
+   * It reaches the agent editing the file at its next edit or report, and that agent cannot
+   * finish its piece before handling it.
+   */
+  passTask(n: number, id: string, file: string, note = ''): { to: number } {
+    const s = this.require();
+    const task = s.tasks.find((t) => t.id === id);
+    if (!task) throw new ProjectError(`Unknown task id: ${id}`);
+    if (task.status !== 'working' || task.agent !== n) throw new ProjectError(`Task ${id} is not yours. Call next_task.`);
+    const rel = this.rel(path.resolve(this.dir, file));
+    if (!rel) throw new ProjectError(`${file} is not a file of this project.`);
+    const owner = this.fileOwner(rel);
+    if (owner === null || owner === n) {
+      throw new ProjectError(`Nobody else is editing ${rel} right now. Make the change yourself, then call resolve_task.`);
+    }
+    task.file = rel;
+    task.piece = this.latestPieceFor(rel)?.id ?? task.piece;
+    task.status = 'waiting';
+    task.agent = null;
+    task.takenAt = null;
+    task.stepsDone = 0;
+    task.note = note.trim().slice(0, 300) || null;
+    this.agent(n).lastSeenAt = this.iso();
+    this.say('agent', 'task_passed', { task: id, to: owner, file: rel }, n);
+    this.commit({ type: 'task_passed', agent: n, id, to: owner, file: rel });
+    return { to: owner };
   }
 
   // ---------------------------------------------------------------- decisions
@@ -656,6 +712,7 @@ export class Project extends EventEmitter {
     const label = (d: Decision, key: string | null) => d.options.find((o) => o.key === key)?.label ?? key;
     return {
       user_request: s.request,
+      write_each_reason_in: 'the language of user_request: the user reads it',
       user_preferences: s.profile
         ? {
             what_matters_more: PROFILE_LABELS.pace[s.profile.pace],
@@ -751,7 +808,14 @@ export class Project extends EventEmitter {
     }
     const owner = this.fileOwner(rel);
     if (owner !== null && owner !== a.n) {
-      return { deny: `Agent ${owner} is editing ${rel} right now. Leave this file alone and work on your own piece. A memo about this file goes to agent ${owner}.` };
+      const memo = s.tasks.find((t) => t.status === 'working' && t.agent === a.n && t.file !== rel);
+      return {
+        deny:
+          `Agent ${owner} is editing ${rel} right now. Leave this file alone. ` +
+          (memo
+            ? `If ${memo.id} needs a change in this file, do not resolve it: call pass_task with id "${memo.id}" and file "${rel}", and agent ${owner} gets it.`
+            : `Work on your own piece. A memo about this file goes to agent ${owner}.`),
+      };
     }
     a.file = rel;
     a.editing = true;
@@ -792,7 +856,7 @@ export class Project extends EventEmitter {
       context:
         `The user left ${delivered.length === 1 ? 'a memo' : 'memos'} about the file you are working on. ` +
         'Apply it as part of your current work, then call resolve_task for it.\n' +
-        delivered.map((t) => `- ${t.id}: ${t.text}`).join('\n'),
+        delivered.map((t) => `- ${t.id}: ${t.text}${t.note ? ` (from the agent that looked into it: ${t.note})` : ''}`).join('\n'),
     };
   }
 
@@ -827,15 +891,32 @@ export class Project extends EventEmitter {
     return {};
   }
 
-  /** The Worker's turn is about to end. Asks it once to keep waiting while the project is running. */
-  hookStop(stopHookActive: boolean): { block?: string } {
+  /**
+   * The Worker's turn is about to end. Until the user presses finish or the workspace rests,
+   * it is sent back to waiting: a memo left a minute from now needs someone to hear it, also
+   * when everything is built. It is asked once: a Worker that stops again without having gone
+   * back to waiting means it (the user told it to), and the workspace shows that it rests.
+   *
+   * A session that has only opened a folder with an earlier, fully built project in it is left
+   * alone: it is not running the project until it asks for work.
+   */
+  hookStop(): { block?: string } {
     const s = this.state;
-    if (!s || s.finished || s.resting || stopHookActive) return {};
-    if (!this.busy()) return {};
+    if (!s || s.finished || s.resting) return {};
+    if (!this.attended && !this.busy()) return {};
+    if (this.stopAsked) {
+      this.stopAsked = false;
+      this.rest();
+      return {};
+    }
+    this.stopAsked = true;
     return {
       block:
-        'Matryoshka is still running: agents are working or work is waiting. Call the wait_for_work tool and act on its result. ' +
-        'Only if the user told you in this conversation to stop, stop.',
+        (this.busy()
+          ? 'Matryoshka is still running: agents are working or work is waiting. '
+          : 'The workspace is still open and the user can leave a memo at any moment. ') +
+        'Do not end your turn and do not write a closing summary: call the wait_for_work tool, act on its result, and keep calling it ' +
+        'until it returns "finished" or "rest". Only if the user told you in this conversation to stop, stop.',
     };
   }
 
@@ -984,7 +1065,17 @@ export class Project extends EventEmitter {
       piece: structuredClone(s.pieces.find((p) => p.id === task.piece) ?? null),
       decision: structuredClone(s.decisions.find((d) => d.id === task.decision) ?? null),
       again,
+      places: task.file === null ? this.places(task.anchor?.screen) : [],
     };
+  }
+
+  /** The parts of one screen (or, when the screen is not known, of the whole app) and their files. */
+  private places(screen?: string): Place[] {
+    const byFile = new Map<string, Place>();
+    for (const p of this.require().pieces) byFile.set(p.file, { screen: p.screen, name: p.name, file: p.file });
+    const all = [...byFile.values()];
+    const ofScreen = screen ? all.filter((p) => p.screen === screen) : [];
+    return (ofScreen.length > 0 ? ofScreen : all).slice(0, PLACES_LIMIT);
   }
 
   /** Hand waiting tasks about a file to the agent that is editing that file. */
@@ -1006,7 +1097,15 @@ export class Project extends EventEmitter {
     const work =
       s.tasks.filter((t) => this.takeable(t, null)).length +
       (stage ? s.pieces.filter((p) => this.pieceTakeable(p, stage, null) || this.polishable(p, stage)).length : 0);
-    const want = Math.min(free, work);
+    // Agents already on their way to this work are counted first: started but not joined yet,
+    // or seen a moment ago with nothing in hand. One memo calls for one agent, not three.
+    const now = this.clock();
+    const coming = active.filter((a) => {
+      if (s.pieces.some((p) => p.agent === a.n && (p.status === 'building' || p.status === 'polishing'))) return false;
+      if (s.tasks.some((t) => t.agent === a.n && t.status === 'working')) return false;
+      return !a.live || (a.lastSeenAt !== null && now - Date.parse(a.lastSeenAt) < ABOUT_TO_ASK_MS);
+    }).length;
+    const want = Math.min(free, work - coming);
     const numbers: number[] = [];
     for (let n = 1; n <= s.settings.agents && numbers.length < want; n++) {
       if (!active.some((a) => a.n === n)) numbers.push(n);

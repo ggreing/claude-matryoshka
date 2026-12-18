@@ -59,7 +59,21 @@ function pieceView(p: Piece) {
 }
 
 function taskView(t: Task) {
-  return { id: t.id, kind: t.kind, text: t.text, file: t.file, piece: t.piece, where: t.anchor?.label ?? null };
+  return {
+    id: t.id,
+    kind: t.kind,
+    text: t.text,
+    file: t.file,
+    piece: t.piece,
+    where: t.anchor?.label ?? null,
+    ...(t.note ? { note_from_the_agent_that_passed_it_on: t.note } : {}),
+  };
+}
+
+/** Agents sometimes guess the name of the id argument. Whichever name it came under, it must be there. */
+function named(id: string | undefined, what: 'piece' | 'task'): string {
+  if (!id) throw new ProjectError(`Pass the id of the ${what} as "id".`);
+  return id;
 }
 
 function workView(work: NextWork) {
@@ -71,20 +85,21 @@ function workView(work: NextWork) {
         shared_instructions: work.brief,
         instructions:
           (work.again ? 'You have not finished this piece yet. ' : '') +
-          `Build this piece in ${work.piece.file} and nowhere else. When it is done call finish_piece, then next_task.`,
+          `Build this piece in ${work.piece.file} and nowhere else. When it is done call finish_piece with your agent number, id "${work.piece.id}" and a one-sentence summary, then next_task.`,
       };
     case 'polish':
       return {
         kind: 'polish',
         piece: pieceView(work.piece),
         shared_instructions: work.brief,
-        instructions: `This piece is built. Read ${work.piece.file} and improve it once: wording, spacing, accessibility, consistency with the shared instructions. Keep what works. Then call finish_piece and next_task.`,
+        instructions: `This piece is built. Read ${work.piece.file} and improve it once: wording, spacing, accessibility, consistency with the shared instructions. Keep what works. Then call finish_piece with your agent number, id "${work.piece.id}" and a one-sentence summary, then next_task.`,
       };
     case 'task':
       return {
         kind: work.task.kind,
         task: taskView(work.task),
         piece: work.piece ? pieceView(work.piece) : null,
+        ...(work.places.length > 0 ? { where_things_are: work.places } : {}),
         decision: work.decision ? forAsker(work.decision) : null,
         instructions:
           (work.again ? 'You have not finished this task yet. ' : '') +
@@ -93,8 +108,8 @@ function workView(work: NextWork) {
             : 'The user left this memo while watching the work. Apply it. ') +
           (work.task.file
             ? `It is about ${work.task.file}: change that file. `
-            : 'It names no place. Prefer one change in a shared file (tokens, global styles) over many small ones. An edit to a file another agent holds is refused: leave that file, and say in the summary what is left to do. ') +
-          'Then call resolve_task with one sentence saying what changed, and next_task.',
+            : `It names no file: where_things_are lists the parts ${work.task.anchor?.screen ? 'of the screen the user was looking at' : 'of the app'} and their files, so find the part it is about there and read that file yourself. Prefer one change in a shared file (tokens, global styles) over many small ones. If the change belongs in a file another agent is editing, your edit is refused: do not work around it and do not resolve the memo with nothing changed. Call pass_task with id "${work.task.id}" and that file, and the memo goes to that agent. `) +
+          `Then call resolve_task with your number as agent, id "${work.task.id}" and a one-sentence summary of what changed, then next_task.`,
       };
     case 'none':
       return {
@@ -104,6 +119,9 @@ function workView(work: NextWork) {
       };
   }
 }
+
+/** How long read_decisions waits for a proxy that was started in the background and has not answered yet. */
+const PROXY_WAIT_MS = 45_000;
 
 export function registerTools(server: McpServer, ctx: ToolContext): void {
   const { project } = ctx;
@@ -185,6 +203,12 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
     ({ stage, note }) =>
       run(() => {
         project.setStage(stage, note);
+        if (stage === 'done') {
+          return {
+            ok: true,
+            next: 'Everything is built, and the user is still watching and can leave memos. Do not end your turn and do not write a closing summary: call wait_for_work, and keep calling it until it returns "finished" or "rest".',
+          };
+        }
         if ((stage !== 'design' && stage !== 'develop') || !ctx.beginPreview) return { ok: true };
         const added = ctx.beginPreview();
         return {
@@ -293,7 +317,10 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
             };
           }
         }
-        return { status: 'waiting', instructions: 'Nothing yet. Call wait_for_work again.' };
+        return {
+          status: 'waiting',
+          instructions: 'Nothing yet. Call wait_for_work again now, without a timeout. Do not end your turn: the workspace is open and a memo can arrive at any moment.',
+        };
       }),
   );
 
@@ -341,9 +368,15 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
     'finish_piece',
     {
       description: 'AGENT. Mark your piece as built (or polished).',
-      inputSchema: { agent: agentNo, id: z.string(), summary: z.string().max(300).describe("One sentence on what is there now, in the user's language.") },
+      inputSchema: {
+        agent: agentNo,
+        id: z.string().optional().describe('The id of the piece, as next_task gave it ("pc_001").'),
+        piece_id: z.string().optional().describe('Another name for id.'),
+        summary: z.string().max(300).default('').describe("One sentence on what is there now, in the user's language."),
+      },
     },
-    ({ agent, id, summary }) => run(() => (project.finishPiece(agent, id, summary), { ok: true, next: 'Call next_task.' })),
+    ({ agent, id, piece_id, summary }) =>
+      run(() => (project.finishPiece(agent, named(id ?? piece_id, 'piece'), summary), { ok: true, next: 'Call next_task.' })),
   );
 
   server.registerTool(
@@ -352,11 +385,31 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
       description: 'Mark a memo or redo task as applied. Agents pass their number, the Worker passes 0.',
       inputSchema: {
         agent: z.number().int().min(0).max(MAX_AGENTS),
-        id: z.string(),
-        summary: z.string().max(300).describe("One sentence on what changed, in the user's language. The user sees it next to their memo."),
+        id: z.string().optional().describe('The id of the task, as it was given to you ("task_001").'),
+        task_id: z.string().optional().describe('Another name for id.'),
+        summary: z.string().max(300).default('').describe("One sentence on what changed, in the user's language. The user sees it next to their memo."),
       },
     },
-    ({ agent, id, summary }) => run(() => (project.resolveTask(agent, id, summary), { ok: true })),
+    ({ agent, id, task_id, summary }) => run(() => (project.resolveTask(agent, named(id ?? task_id, 'task'), summary), { ok: true })),
+  );
+
+  server.registerTool(
+    'pass_task',
+    {
+      description:
+        'AGENT. Hand a memo over when the change it asks for belongs in a file another agent is editing (your edit to that file was refused). The memo goes to that agent. Never resolve a memo with nothing changed.',
+      inputSchema: {
+        agent: agentNo,
+        id: z.string().describe('The id of the task ("task_001").'),
+        file: z.string().describe('The file the change belongs in, relative to the project folder.'),
+        note: z.string().max(300).default('').describe('What you found out, for the agent that takes it: which element, what to change. One or two sentences.'),
+      },
+    },
+    ({ agent, id, file, note }) =>
+      run(() => {
+        const { to } = project.passTask(agent, id, file, note);
+        return { ok: true, passed_to: to, next: 'Call next_task.' };
+      }),
   );
 
   // ------------------------------------------------------------ decisions
@@ -409,9 +462,14 @@ export function registerTools(server: McpServer, ctx: ToolContext): void {
     ({ ids, timeout_sec }, extra) =>
       run(async () => {
         project.stillAsking(ids);
-        const unanswered = project.decisionsById(ids).filter((d) => d.status === 'open');
+        // The proxy may have been started in the background and still be answering: give it a moment.
+        const open = () => project.decisionsById(ids).filter((d) => d.status === 'open');
+        if (open().length > 0) await project.waitFor(() => open().length === 0, Math.min(waitMs(timeout_sec), PROXY_WAIT_MS), extra.signal);
+        const unanswered = open();
         if (unanswered.length > 0) {
-          throw new ProjectError(`The proxy has not answered ${unanswered.map((d) => d.id).join(', ')}. Run the proxy subagent with these ids first.`);
+          throw new ProjectError(
+            `The proxy has not answered ${unanswered.map((d) => d.id).join(', ')} yet. If you have not run the proxy subagent with these ids, run it. If it is running, call read_decisions again.`,
+          );
         }
         const settled = await project.waitFor(
           () => project.decisionsById(ids).every((d) => d.status === 'decided'),

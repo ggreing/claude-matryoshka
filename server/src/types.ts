@@ -117,6 +117,8 @@ export interface Anchor {
   piece?: string;
   /** `file:line:col` of the element, written by the build plugin (M2). */
   source?: string;
+  /** The screen the user was looking at when the memo is about a whole screen. */
+  screen?: string;
   label?: string;
   relative?: { x: number; y: number };
   viewport?: { w: number; h: number };
@@ -142,6 +144,8 @@ export interface Task {
   agent: number | null;
   /** 0..3: taken, read, changed, confirmed. */
   stepsDone: number;
+  /** Left by an agent that handed the task over: what it found out. For the agent that takes it next. */
+  note?: string | null;
   summary: string | null;
   createdAt: string;
   takenAt: string | null;
@@ -175,6 +179,7 @@ export type FeedKind =
   | 'ask'
   | 'memo'
   | 'task_taken'
+  | 'task_passed'
   | 'task_done'
   | 'changed'
   | 'confirmed'
