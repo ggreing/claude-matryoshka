@@ -228,6 +228,9 @@ function render() {
   renderMine(numbers);
   renderTimeline(numbers);
   renderFeed(numbers);
+  syncHands();
+  drawBroke();
+  lookSoon();
 }
 
 function renderTop() {
@@ -674,6 +677,7 @@ function place(root) {
 }
 function markHot() {
   for (const el of document.querySelectorAll('#roster [data-a], #tl-tracks [data-a], #body .pr[data-a]')) el.classList.toggle('hot', el.dataset.a === ui.hot);
+  markHands();
 }
 
 // ---- what was said
@@ -771,6 +775,8 @@ const pv = {
   hello: false,
   /** It had answered, then loaded another page and went silent. */
   left: false,
+  /** The app threw and has nothing drawn: what it said. Null once it is drawn again. */
+  broken: null,
   awaiting: false,
   silence: 0,
   /** The app keeps a list of its screens (the template does). */
@@ -835,6 +841,14 @@ addEventListener('message', (event) => {
     pv.hello = true;
     pv.left = false;
     pv.stale = true;
+    pv.broken = null;
+    drawBroke();
+  } else if (m.type === 'broken') {
+    pv.broken = { message: typeof m.message === 'string' ? m.message.slice(0, 160) : '' };
+    drawBroke();
+  } else if (m.type === 'mended') {
+    pv.broken = null;
+    drawBroke();
   } else if (m.type === 'screens') {
     if (Array.isArray(m.screens)) {
       pv.screens = m.screens.filter((s) => s && typeof s.name === 'string' && typeof s.path === 'string').slice(0, 40);
@@ -871,7 +885,13 @@ addEventListener('message', (event) => {
     // A file changed. Growing shows by itself; whether the page got shorter is checked once the edits pause.
     clearTimeout(pv.quiet);
     pv.quiet = setTimeout(measure, 1200);
+    // What the agents drew may have moved, or only now be there.
+    lookSoon();
+    setTimeout(lookSoon, 700);
+  } else if (m.type === 'look') {
+    onLook(m);
   }
+  if (m.type === 'height' || m.type === 'screens') lookSoon();
 });
 
 /**
@@ -916,6 +936,7 @@ function layoutFrame() {
   // The line above the sheet stays within what is visible, however wide the sheet is.
   $('sheet-cap').style.width = `${Math.min(Math.round(w * pv.z), Math.max(120, room))}px`;
   $('sheet-w').textContent = `${w}px · ${Math.round(pv.z * 100)}%`;
+  drawMap();
 }
 
 function goScreen(path) {
@@ -978,16 +999,404 @@ function renderApp() {
   const seg = (group, key, options) =>
     `<div class="seg" role="group" aria-label="${group}">${options.map(([value, text]) => `<button type="button" data-${key}="${value}" aria-pressed="${String(pv[key]) === String(value)}">${text}</button>`).join('')}</div>`;
   const address = `${pv.origin}/${pv.path !== '/' ? `#${pv.path}` : ''}`;
-  setHtml($('nv'), `
+  setHtml($('nv-c'), `
     <div class="nv-g"><span class="nv-l">배율</span>${seg('배율', 'scale', [['fit', '맞춤'], ['50', '50'], ['100', '100']])}</div>
     <div class="nv-g"><span class="nv-l">너비</span>${seg('너비', 'width', [['desktop', '데스크톱'], ['phone', '휴대폰']])}</div>
     ${screen ? `<div class="nv-g"><span class="nv-l">메모</span><button type="button" class="nv-b" data-memo-label="${esc(screen.name)} 화면" data-memo-screen="${esc(screen.name)}">이 화면에 메모</button></div>` : ''}
-    <div class="nv-g"><span class="nv-l">앱</span><a class="nv-b nv-a" href="${esc(address)}" target="_blank" rel="noopener" title="${esc(address)}">새 탭으로 열기 ↗</a></div>
-    <p class="nv-hint${pv.stretch ? ' warn' : ''}">${pv.stretch ? '창 높이에 맞춘 부분이 있어 실제보다 길게 보일 수 있습니다.' : '눌러 볼 수 있는 실제 앱입니다.'}</p>`);
+    <div class="nv-g"><span class="nv-l">앱</span><a class="nv-b nv-a" href="${esc(address)}" target="_blank" rel="noopener" title="${esc(address)}">새 탭으로 열기 ↗</a></div>`);
+  $('nv-hint').classList.toggle('warn', pv.stretch);
+  $('nv-hint').textContent = pv.stretch ? '창 높이에 맞춘 부분이 있어 실제보다 길게 보일 수 있습니다.' : '눌러 볼 수 있는 실제 앱입니다.';
   layoutFrame();
   if (pv.stale) measure();
 }
 new ResizeObserver(() => layoutFrame()).observe($('well'));
+
+// ---------------------------------------------------------------- agents on the page
+//
+// What is real and what is drawn. An agent has no mouse: it edits files. Claude Code's hooks
+// tell the server which file each edit is in and where it begins, and the page says where the
+// element from that line is. So where a pointer rests, the box around what it changes and the
+// moment the box appears and flashes are real. The glide between two places and the way the
+// box is dragged open are drawn here, so the eye can follow.
+
+const ARROW = '<svg viewBox="0 0 17 20" aria-hidden="true"><path d="M1.5 1.5l13.5 8.2-6.3 1.3-3 5.900z"/></svg>';
+const calm = matchMedia('(prefers-reduced-motion: reduce)');
+/** How long the Worker's pointer stays after its last edit. */
+const WORKER_LINGER_MS = 20000;
+const DRAG_MS = 460;
+const FLASH_MS = 1100;
+
+/** What the page last said about where things are: { files, at, w, h }, in the page's own pixels. */
+let seen = { files: {}, at: {}, w: 0, h: 0 };
+let lookId = 0;
+let lookTimer = 0;
+/** The drawn pointers, by agent number (0 is the Worker). */
+const hands = new Map();
+/** Agents that are at work but not on this screen: [{ n, group, path }]. */
+let away = [];
+/** What was last seen of each agent's edits, on this screen or not: n -> { edits, editing }. */
+const editsSeen = new Map();
+/** An edit happened while the agent's piece was not on the page yet: when. Shown once it appears. */
+const owed = new Map();
+const OWED_MS = 8000;
+
+/** Who is working where, from the state alone. */
+function whereabouts() {
+  const out = [];
+  if (!state || state.finished || !buildStage()) return out;
+  for (const a of state.agents) {
+    if (!a.live) continue;
+    const task = state.tasks.find((t) => t.status === 'working' && t.agent === a.n);
+    const piece = state.pieces.find((p) => p.agent === a.n && (p.status === 'building' || p.status === 'polishing'));
+    if (!task && !piece) continue;
+    const file = a.file ?? task?.file ?? piece?.file ?? null;
+    out.push({ n: a.n, file, line: a.file ? (a.line ?? null) : null, editing: a.editing, edits: a.edits, task, piece, name: task ? taskLabel(task) : (piece?.name ?? '') });
+  }
+  const w = state.workerEdit;
+  if (w && (w.editing || serverNow() - Date.parse(w.at) < WORKER_LINGER_MS)) {
+    out.push({ n: 0, file: w.file, line: w.line ?? null, editing: w.editing, edits: w.edits, task: null, piece: null, name: w.file.split('/').at(-1) });
+  }
+  return out;
+}
+const taskLabel = (task) => (task.kind === 'memo' ? `메모 ${memoNumbers().get(task.id) ?? ''}`.trim() : task.kind === 'redo' ? '결정 변경' : '점검');
+/** The screen a file belongs to, as the Worker registered it with the piece. */
+const screenOfFile = (file) => state.pieces.findLast((p) => p.file === file)?.screen ?? null;
+
+/** Ask the page where things are. Asked again whenever something may have moved, not on every frame. */
+function lookSoon(delay = 120) {
+  if (lookTimer) return;
+  lookTimer = setTimeout(() => {
+    lookTimer = 0;
+    if (ui.tab !== 'app' || !appLive()) return;
+    const targets = whereabouts()
+      .filter((w) => w.file && w.line !== null)
+      .map((w) => ({ key: String(w.n), file: w.file, line: w.line }));
+    tellFrame({ type: 'look', id: ++lookId, targets });
+  }, delay);
+}
+
+function onLook(m) {
+  if (m.id !== lookId) return;
+  const box = (b) => Array.isArray(b) && b.length === 4 && b.every(Number.isFinite);
+  const pick = (o) => Object.fromEntries(Object.entries(o && typeof o === 'object' ? o : {}).filter(([, b]) => box(b)).slice(0, 400));
+  seen = { files: pick(m.files), at: pick(m.at), w: Number(m.w) || 0, h: Number(m.h) || 0 };
+  syncHands();
+}
+
+function hand(n) {
+  let h = hands.get(n);
+  if (h) return h;
+  const make = (cls) => {
+    const el = document.createElement('div');
+    el.className = `${cls} a${n}${n > 10 ? ' twin' : ''}`;
+    return el;
+  };
+  h = { n, cur: make('cur'), sel: make('sel'), reg: make('reg'), x: 0, y: 0, placed: false, phase: 'rest', t0: 0, spot: '', box: null, area: null, done: true, on: false, drawn: '' };
+  h.cur.innerHTML = `${ARROW}<span class="lb"></span>`;
+  h.lb = h.cur.querySelector('.lb');
+  $('ov').append(h.reg, h.sel, h.cur);
+  hands.set(n, h);
+  return h;
+}
+
+/** Match the pointers to who is working where now. Called when the state or the page's answer changes. */
+function syncHands() {
+  const live = ui.tab === 'app' && appLive();
+  const here = new Set();
+  away = [];
+  const now = performance.now();
+  for (const w of live ? whereabouts() : []) {
+    const at = seen.at[String(w.n)] ?? null;
+    const area = w.file ? (seen.files[w.file] ?? null) : null;
+    const box = (w.line !== null && at) || area;
+    const was = editsSeen.get(w.n);
+    const edited = Boolean(was) && ((w.editing && !was.editing) || w.edits !== was.edits);
+    editsSeen.set(w.n, { edits: w.edits, editing: w.editing });
+    if (!box) {
+      if (edited) owed.set(w.n, now);
+      const screen = w.file ? screenOfFile(w.file) : null;
+      const shown = screenNow()?.name ?? null;
+      const path = screen && screen !== shown ? (pv.screens.find((s) => s.name === screen)?.path ?? null) : null;
+      away.push({ n: w.n, group: !screen ? '화면 밖' : screen === shown ? '아직 화면에 없음' : `${screen} 화면`, path, name: w.name });
+      continue;
+    }
+    here.add(w.n);
+    const h = hand(w.n);
+    const spot = `${w.file}:${w.line ?? ''}`;
+    const fresh = !h.on;
+    h.on = true;
+    h.box = box;
+    // The dashed line is the whole piece, shown when the pointer is on something smaller inside it.
+    h.area = area && (area[2] !== box[2] || area[3] !== box[3]) ? area : null;
+    // What it wrote while its piece was not on the page yet is shown as the piece appears.
+    const late = fresh && now - (owed.get(w.n) ?? -OWED_MS) < OWED_MS;
+    owed.delete(w.n);
+    if (edited || late || (spot !== h.spot && !fresh)) {
+      // A new edit: go there and drag the box open. If it already ended, the flash follows the drag.
+      if (h.phase === 'rest' || h.phase === 'flash' || spot !== h.spot) {
+        h.phase = 'go';
+        h.t0 = now;
+      }
+    }
+    h.done = !w.editing;
+    h.spot = spot;
+    h.sel.classList.toggle('mine', w.task?.kind === 'memo');
+    setHtml(h.lb, `${w.n ? nn(w.n) : '작업자'}${w.task ? `<em>${esc(w.name)}</em>` : ''}${!w.task && w.name && w.n ? `<span>${esc(w.name)}</span>` : ''}`);
+  }
+  for (const [n, h] of hands) {
+    if (here.has(n)) continue;
+    h.on = false;
+    h.placed = false;
+    h.phase = 'rest';
+    h.spot = '';
+    for (const el of [h.cur, h.sel, h.reg]) el.classList.remove('on');
+  }
+  renderAway();
+  drawMap();
+  markHands();
+  if (here.size > 0) startFrames();
+  else drawEdges();
+}
+
+let framing = 0;
+function startFrames() {
+  if (!framing) framing = requestAnimationFrame(frame);
+}
+let lastFrame = 0;
+function frame(now) {
+  framing = 0;
+  const dt = Math.min(0.05, (now - lastFrame) / 1000) || 0.016;
+  lastFrame = now;
+  if (ui.tab !== 'app' || !appLive()) return;
+  const z = pv.z;
+  const still = calm.matches;
+  const sheetW = $('page').clientWidth;
+  let any = false;
+  for (const h of hands.values()) {
+    if (!h.on || !h.box) continue;
+    any = true;
+    const r = { x: h.box[0] * z, y: h.box[1] * z, w: Math.max(h.box[2] * z, 2), h: Math.max(h.box[3] * z, 2) };
+    let prog = h.phase === 'rest' || h.phase === 'flash' ? 1 : 0;
+    if (h.phase === 'drag') prog = Math.min(1, (now - h.t0) / DRAG_MS);
+    // Where the pointer wants to be: along the lower part of the box, further right as the box is dragged open.
+    // In a box as large as a whole screen it stays near the top left, where it can be seen.
+    let tx = r.x + Math.min(Math.max(r.w - 4, 4), Math.max(8, Math.min(r.w, 460) * (0.22 + 0.66 * prog)));
+    const ty = r.y + (r.h > 150 ? 30 : Math.min(Math.max(r.h - 2, 2), Math.max(r.h * 0.62, r.h - 14)));
+    // Pieces that are still empty sit on one line: pointers bound for the same spot stand side by side.
+    for (const other of hands.values()) {
+      if (other === h) break;
+      if (other.on && Math.abs(other.ty - ty) < 18 && Math.abs(other.tx - tx) < 46) tx = other.tx + 46;
+    }
+    h.tx = tx;
+    h.ty = ty;
+    if (!h.placed || still) {
+      h.x = tx;
+      h.y = ty;
+      h.placed = true;
+    } else {
+      const f = 1 - Math.exp(-dt * 12.5);
+      h.x += (tx - h.x) * f;
+      h.y += (ty - h.y) * f;
+    }
+    if (h.phase === 'go' && (still || Math.hypot(tx - h.x, ty - h.y) < 7 || now - h.t0 > 900)) {
+      h.phase = 'drag';
+      h.t0 = now;
+    } else if (h.phase === 'drag' && (still || prog >= 1) && h.done) {
+      h.phase = 'flash';
+      h.t0 = now;
+    } else if (h.phase === 'flash' && now - h.t0 > FLASH_MS) {
+      h.phase = 'rest';
+    }
+    const drawn = `translate(${h.x.toFixed(1)}px,${h.y.toFixed(1)}px)`;
+    if (drawn !== h.drawn) h.cur.style.transform = h.drawn = drawn;
+    h.cur.classList.add('on');
+    h.cur.classList.toggle('flip', h.x > sheetW - 70);
+    const open = h.phase === 'drag' || h.phase === 'flash';
+    h.sel.classList.toggle('on', open);
+    h.sel.classList.toggle('fl', h.phase === 'flash');
+    if (open) {
+      const grow = h.phase === 'flash' || still ? 1 : Math.min(1, (now - h.t0) / (DRAG_MS * 0.7));
+      const s = h.sel.style;
+      s.transform = `translate(${r.x.toFixed(1)}px,${r.y.toFixed(1)}px)`;
+      s.width = `${(r.w * grow).toFixed(1)}px`;
+      s.height = `${(r.h * Math.min(1, 0.35 + grow)).toFixed(1)}px`;
+    }
+    h.reg.classList.toggle('on', Boolean(h.area));
+    if (h.area) {
+      const s = h.reg.style;
+      s.transform = `translate(${(h.area[0] * z).toFixed(1)}px,${(h.area[1] * z).toFixed(1)}px)`;
+      s.width = `${(h.area[2] * z).toFixed(1)}px`;
+      s.height = `${(h.area[3] * z).toFixed(1)}px`;
+    }
+  }
+  drawDots();
+  if (now - edgesAt > 200) {
+    edgesAt = now;
+    drawEdges();
+  }
+  if (any) startFrames();
+}
+
+let edgesAt = 0;
+/** Pointers that are on this screen but above or below what the cell shows. */
+function drawEdges() {
+  const well = $('well');
+  const top = well.scrollTop - $('sheet').offsetTop;
+  const bottom = top + well.clientHeight;
+  const up = [];
+  const down = [];
+  if (ui.tab === 'app' && appLive()) {
+    for (const h of hands.values()) {
+      if (!h.on || !h.placed) continue;
+      if (h.y < top - 2) up.push(h.n);
+      else if (h.y > bottom - 12) down.push(h.n);
+    }
+  }
+  const chips = (list, arrow) =>
+    list
+      .sort((a, b) => a - b)
+      .map((n) => `<button type="button" class="eg a${n}${n > 10 ? ' twin' : ''}" data-hand="${n}" title="${n ? `에이전트 ${nn(n)}` : '작업자'}이 일하는 곳으로">${n ? nn(n) : '작업자'} ${arrow}</button>`)
+      .join('');
+  setHtml($('edge-up'), chips(up, '↑'));
+  setHtml($('edge-down'), chips(down, '↓'));
+}
+
+/**
+ * In place of a blank page: the app threw while drawing. While agents are at work that is
+ * most often a file between two of its edits, and the next save brings the app back.
+ */
+function drawBroke() {
+  const on = Boolean(pv.broken) && ui.tab === 'app' && appLive();
+  const words = !on
+    ? ''
+    : whereabouts().length
+      ? '에이전트가 파일을 고치는 중이라 앱이 잠깐 멈췄습니다 · 다음 저장에서 돌아옵니다'
+      : '앱이 그려지지 않습니다 · 메모로 알려 주면 에이전트가 고칩니다';
+  setHtml($('broke'), on ? `<span class="eg why" title="${esc(pv.broken.message)}">${words}</span>` : '');
+}
+
+/** Agents at work somewhere this screen does not show: listed beside the app, by where they are. */
+function renderAway() {
+  const groups = new Map();
+  for (const a of away) {
+    if (!groups.has(a.group)) groups.set(a.group, { path: a.path, list: [] });
+    groups.get(a.group).list.push(a);
+  }
+  const marks = (list) => list.map((a) => (a.n ? `<i class="an a${a.n}${a.n > 10 ? ' twin' : ''}" title="${esc(a.name)}">${nn(a.n)}</i>` : '<i class="an a0">작업자</i>')).join('');
+  setHtml(
+    $('away'),
+    [...groups]
+      .map(([group, g]) =>
+        g.path
+          ? `<button type="button" class="aw" data-tab="app" data-path="${esc(g.path)}" title="${esc(group)}으로 가기"><span>${esc(group)}</span>${marks(g.list)}</button>`
+          : `<div class="aw"><span>${esc(group)}</span>${marks(g.list)}</div>`,
+      )
+      .join(''),
+  );
+  $('away').hidden = groups.size === 0;
+}
+
+// ---- the whole page, small
+
+let mapScale = 0;
+/** Pieces as boxes: finished ones light, the ones in hand in their agent's colour. Redrawn when the page answers. */
+function drawMap() {
+  const mini = $('mini');
+  const live = ui.tab === 'app' && appLive();
+  const z = pv.z;
+  const W = $('page').clientWidth;
+  const H = $('page').clientHeight;
+  const files = live ? Object.entries(seen.files).filter(([file]) => state.pieces.some((p) => p.file === file)) : [];
+  $('mini-g').hidden = !live || !W || !H || files.length === 0;
+  if ($('mini-g').hidden) return;
+  const s = (mapScale = Math.min(110 / W, 132 / H));
+  mini.style.width = `${Math.round(W * s)}px`;
+  mini.style.height = `${Math.round(H * s)}px`;
+  // Large boxes first, so a piece inside another (a screen inside its frame) is drawn on top of it.
+  files.sort((a, b) => b[1][2] * b[1][3] - a[1][2] * a[1][3]);
+  const want = new Set(files.map(([file]) => file));
+  for (const el of [...mini.querySelectorAll('.mp')]) if (!want.has(el.dataset.file)) el.remove();
+  for (const [file, b] of files) {
+    let el = mini.querySelector(`.mp[data-file="${CSS.escape(file)}"]`);
+    if (!el) {
+      el = document.createElement('div');
+      el.dataset.file = file;
+    }
+    mini.insertBefore(el, $('mini-vp'));
+    const piece = state.pieces.findLast((p) => p.file === file);
+    const busy = piece && (piece.status === 'building' || piece.status === 'polishing') ? piece.agent : (state.tasks.find((t) => t.status === 'working' && t.file === file && (t.agent ?? 0) > 0)?.agent ?? 0);
+    el.className = `mp${busy ? ` on a${busy}` : piece?.status === 'done' ? ' fin' : ''}`;
+    el.style.transform = `translate(${(b[0] * z * s).toFixed(1)}px,${(b[1] * z * s).toFixed(1)}px)`;
+    el.style.width = `${Math.max(2, b[2] * z * s).toFixed(1)}px`;
+    el.style.height = `${Math.max(2, b[3] * z * s - 1).toFixed(1)}px`;
+  }
+  drawView();
+  drawDots();
+}
+/** The part of the page that is in view now. */
+function drawView() {
+  if (!mapScale || $('mini-g').hidden) return;
+  const well = $('well');
+  const top = Math.max(0, well.scrollTop - $('sheet').offsetTop);
+  const H = $('page').clientHeight;
+  const vp = $('mini-vp').style;
+  vp.transform = `translateY(${(top * mapScale).toFixed(1)}px)`;
+  vp.height = `${(Math.max(8, Math.min(H - top, well.clientHeight - Math.max(0, $('sheet').offsetTop - well.scrollTop))) * mapScale).toFixed(1)}px`;
+}
+function drawDots() {
+  if (!mapScale || $('mini-g').hidden) return;
+  const mini = $('mini');
+  for (const h of hands.values()) {
+    h.dot ??= mini.appendChild(Object.assign(document.createElement('div'), { className: 'md' }));
+    const hidden = !h.on || !h.placed;
+    if (h.dot.hidden !== hidden) h.dot.hidden = hidden;
+    const at = hidden ? '' : `translate(${(h.x * mapScale).toFixed(1)}px,${(h.y * mapScale).toFixed(1)}px)`;
+    if (at && at !== h.dotAt) h.dot.style.transform = h.dotAt = at;
+  }
+}
+function mapGo(event) {
+  const box = $('mini').getBoundingClientRect();
+  if (!mapScale || !box.height) return;
+  const y = (event.clientY - box.top) / mapScale;
+  $('well').scrollTop = Math.max(0, y + $('sheet').offsetTop - $('well').clientHeight / 2);
+}
+$('mini').addEventListener('pointerdown', (event) => {
+  $('mini').setPointerCapture(event.pointerId);
+  mapGo(event);
+});
+$('mini').addEventListener('pointermove', (event) => {
+  if ($('mini').hasPointerCapture(event.pointerId)) mapGo(event);
+});
+$('well').addEventListener(
+  'scroll',
+  () => {
+    drawView();
+    drawEdges();
+  },
+  { passive: true },
+);
+
+/** The pointer of the agent whose row is under the mouse stands out, with what it is working on. */
+function markHands() {
+  const hot = ui.hot === null || ui.hot === undefined ? null : Number(ui.hot);
+  const any = hot !== null && hands.get(hot)?.on;
+  $('ov').classList.toggle('dim', Boolean(any));
+  for (const h of hands.values()) for (const el of [h.cur, h.sel, h.reg]) el.classList.toggle('hi', any && h.n === hot);
+}
+
+/** Bring an agent's pointer into view. False when it has none on this screen. */
+function showHandOf(n) {
+  const gone = away.find((a) => a.n === n);
+  if (gone?.path) {
+    goScreen(gone.path);
+    return true;
+  }
+  const h = hands.get(n);
+  if (!h?.on || !h.box) return false;
+  const well = $('well');
+  well.scrollTop = Math.max(0, h.box[1] * pv.z + $('sheet').offsetTop - well.clientHeight / 3);
+  return true;
+}
 
 // ---------------------------------------------------------------- actions
 
@@ -1085,6 +1494,8 @@ document.addEventListener('click', (event) => {
     act(post('/api/profile', ui.answers));
   } else if (el.id === 'skip') {
     act(post('/api/profile', { pace: 'auto', mood: 'auto', scope: 'auto' }));
+  } else if (d.hand) {
+    showHandOf(Number(d.hand));
   } else if (el.classList.contains('ag')) {
     showWorkOf(Number(d.a));
   } else if (el.id === 'copy') {
@@ -1106,8 +1517,12 @@ $('tabs').addEventListener('keydown', (event) => {
   next.click();
 });
 
-/** Pressing an agent's row shows what it holds: its piece on the board, or the plan for the Worker. */
+/**
+ * Pressing an agent's row shows what it holds. While the app is on screen: where its pointer
+ * is, on this screen or another. Otherwise its piece on the board, or the plan for the Worker.
+ */
 function showWorkOf(n) {
+  if (ui.tab === 'app' && appLive() && showHandOf(n)) return;
   const task = state.tasks.find((t) => t.status === 'working' && t.agent === n);
   const piece = (task?.piece && pieceById(task.piece)) || state.pieces.find((p) => p.agent === n && (p.status === 'building' || p.status === 'polishing'));
   if (n > 0 && !piece) return;
@@ -1136,6 +1551,10 @@ setInterval(() => {
   renderTimeline(numbers);
   if (state.tasks.some((t) => t.status === 'working' && t.kind === 'memo')) renderMine(numbers);
   if (ui.tab === 'app' && busyPreview()) renderApp();
+  // Pictures and fonts arrive late and move things: ask again now and then while someone is at work.
+  if (ui.tab === 'app' && appLive() && whereabouts().length > 0) lookSoon();
+  // The Worker's pointer leaves a while after its last edit.
+  else if (hands.get(0)?.on) syncHands();
 }, 1000);
 
 connect();

@@ -36710,6 +36710,7 @@ var PROFILE_LABELS = {
 var FEED_LIMIT = 300;
 var PLACES_LIMIT = 60;
 var COUNT_MERGE_MS = 5e3;
+var LINE_SEARCH_LIMIT = 1e6;
 var SPAN_LIMIT = 3e3;
 var SPAN_EDIT_LIMIT = 400;
 var RETIRED_LIMIT = 200;
@@ -37097,6 +37098,8 @@ var Project = class extends EventEmitter {
       this.commit({ type: "agent_ended", agent: n, reason: stop });
       return { kind: "none", reason: stop };
     }
+    a.file = null;
+    a.line = null;
     const task = s.tasks.find((t) => this.takeable(t, n));
     if (task) {
       this.assign(task, n);
@@ -37327,11 +37330,15 @@ var Project = class extends EventEmitter {
    * An edit is about to happen. Refuses it when the file is being edited by another agent,
    * which is what keeps two agents out of one file.
    */
-  hookPreEdit(agentId, file2) {
+  hookPreEdit(agentId, file2, at) {
     if (!this.state) return {};
     const s = this.state;
     const rel = this.rel(file2);
     if (!rel) return {};
+    if (!agentId) {
+      this.workerEdits(rel, this.lineOf(file2, at), true);
+      return {};
+    }
     if (agentId && s.retired.includes(agentId)) {
       return { deny: "Another agent has taken over your number and your work. Do not edit anything more. End now." };
     }
@@ -37348,6 +37355,7 @@ var Project = class extends EventEmitter {
       };
     }
     a.file = rel;
+    a.line = this.lineOf(file2, at);
     a.editing = true;
     a.lastSeenAt = this.iso();
     for (const t of s.tasks) {
@@ -37357,13 +37365,19 @@ var Project = class extends EventEmitter {
     return {};
   }
   /** An edit finished. Returns memos to slip into the agent's context, if any arrived for its file. */
-  hookPostEdit(agentId, file2) {
+  hookPostEdit(agentId, file2, at) {
     if (!this.state) return {};
     const s = this.state;
     const rel = this.rel(file2);
+    if (rel && !agentId) {
+      this.workerEdits(rel, this.lineOf(file2, at), false);
+      return {};
+    }
     const a = agentId ? s.agents.find((x) => x.agentId === agentId) : void 0;
     if (!a || !rel) return {};
     const now = this.iso();
+    const line = this.lineOf(file2, at);
+    if (line !== null || a.file !== rel) a.line = line;
     a.file = rel;
     a.editing = false;
     a.edits += 1;
@@ -37385,6 +37399,44 @@ var Project = class extends EventEmitter {
       context: `The user left ${delivered.length === 1 ? "a memo" : "memos"} about the file you are working on. Apply it as part of your current work, then call resolve_task for it.
 ` + delivered.map((t) => `- ${t.id}: ${t.text}${t.note ? ` (from the agent that looked into it: ${t.note})` : ""}`).join("\n")
     };
+  }
+  /**
+   * The Worker edits too while agents build: the shared files and the skeleton of each screen.
+   * Only where it is is kept, for its pointer. Nothing is refused and nothing is counted.
+   */
+  workerEdits(rel, line, editing) {
+    const s = this.require();
+    if (s.finished || !this.buildStage()) return;
+    const was = s.workerEdit?.file === rel ? s.workerEdit : null;
+    s.workerEdit = {
+      file: rel,
+      line: line ?? (editing ? null : was?.line ?? null),
+      editing,
+      edits: (s.workerEdit?.edits ?? 0) + (editing ? 0 : 1),
+      at: this.iso()
+    };
+    this.commit({ type: editing ? "edit_start" : "edit_done", agent: 0, file: rel });
+  }
+  /**
+   * The line of a file where an edit begins. The hook sends the start of the text the edit
+   * looks for (before the edit) or put in (after it), and how far into that text the change
+   * starts. The text is used here and nowhere else: it is not kept and not written to disk.
+   */
+  lineOf(file2, at) {
+    if (!at || !at.find) return null;
+    try {
+      if (fs.statSync(file2).size > LINE_SEARCH_LIMIT) return null;
+      const text = fs.readFileSync(file2, "utf8").replace(/\r\n/g, "\n");
+      const find = at.find.replace(/\r\n/g, "\n");
+      const start = text.indexOf(find);
+      if (start < 0) return null;
+      const end = Math.min(text.length, start + Math.max(0, at.offset));
+      let line = 1;
+      for (let i = text.indexOf("\n"); i >= 0 && i < end; i = text.indexOf("\n", i + 1)) line++;
+      return line;
+    } catch {
+      return null;
+    }
   }
   /** An agent is about to end. Keeps it going when it holds unfinished work or more is waiting. */
   hookSubagentStop(agentId) {
@@ -37491,7 +37543,7 @@ var Project = class extends EventEmitter {
     if (!Number.isInteger(n) || n < 1 || n > MAX_AGENTS) throw new ProjectError(`Agent numbers run from 1 to ${MAX_AGENTS}.`);
     let a = s.agents.find((x) => x.n === n);
     if (!a) {
-      a = { n, agentId: null, live: false, spawnedAt: null, piece: null, file: null, editing: false, say: "", edits: 0, continuations: 0, lastSeenAt: null };
+      a = { n, agentId: null, live: false, spawnedAt: null, piece: null, file: null, line: null, editing: false, say: "", edits: 0, continuations: 0, lastSeenAt: null };
       s.agents.push(a);
       s.agents.sort((x, y) => x.n - y.n);
     }
@@ -37941,9 +37993,9 @@ function hook(project2, body) {
       if (agentId && typeof body.agent === "number") project2.bindAgent(agentId, body.agent);
       return {};
     case "pre_edit":
-      return file2 ? project2.hookPreEdit(agentId, file2) : {};
+      return file2 ? project2.hookPreEdit(agentId, file2, parseEditAt(body.at)) : {};
     case "post_edit":
-      return file2 ? project2.hookPostEdit(agentId, file2) : {};
+      return file2 ? project2.hookPostEdit(agentId, file2, parseEditAt(body.at)) : {};
     case "subagent_stop":
       return project2.hookSubagentStop(agentId);
     case "stop":
@@ -37951,6 +38003,13 @@ function hook(project2, body) {
     default:
       return {};
   }
+}
+function parseEditAt(value) {
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return void 0;
+  const v = value;
+  if (typeof v.find !== "string" || !v.find || v.find.length > 400) return void 0;
+  const offset = typeof v.offset === "number" && Number.isInteger(v.offset) && v.offset >= 0 ? v.offset : 0;
+  return { find: v.find, offset };
 }
 function parseAnchor(value) {
   if (value === null || typeof value !== "object" || Array.isArray(value)) return null;

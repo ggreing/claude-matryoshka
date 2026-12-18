@@ -384,6 +384,57 @@ code { padding: 1px 5px 2px; background: var(--b3); color: var(--t1); font: 500 
 .nv-b:hover { color: var(--t1); }
 .nv-a { display: grid; place-items: center; text-decoration: none; white-space: nowrap; }
 .nv-hint { margin: auto 0 0; color: var(--t3); font-size: 11px; line-height: 1.55; }
+.nv-c { display: contents; }
+
+/* agents on the page: a pointer and its number. What it is working on shows when its row is under the mouse */
+.ov { position: absolute; left: 0; top: 0; right: 0; bottom: 0; pointer-events: none; }
+.cur { position: absolute; left: 0; top: 0; z-index: 2; opacity: 0; transition: opacity .2s; will-change: transform; }
+.cur.on { opacity: 1; }
+.cur svg { display: block; width: 12px; height: 15px; fill: var(--c); stroke: #fff; stroke-width: 1.4; stroke-linejoin: round; }
+.cur.twin svg { fill: #fff; stroke: var(--c); }
+.cur.a0 { --c: #18181a; }
+.lb { position: absolute; left: 11px; top: 13px; display: flex; align-items: center; height: 15px; padding: 0 4px; background: var(--c); color: #fff; font-size: 10.5px; font-weight: 600; line-height: 1; white-space: nowrap; }
+.cur.twin .lb { background: #fff; color: var(--c); box-shadow: inset 0 0 0 1.5px var(--c); }
+.cur.flip .lb { left: auto; right: 2px; }
+.lb span { display: none; margin-left: 5px; font-weight: 500; }
+.lb em { margin-left: 5px; padding-left: 5px; border-left: 1px solid rgba(255, 255, 255, .45); font-style: normal; font-weight: 500; }
+.cur.twin .lb em { border-left-color: var(--c); }
+.cur.hi { z-index: 3; }
+.cur.hi .lb span { display: inline; }
+.sel { position: absolute; left: 0; top: 0; z-index: 1; border: 1.5px solid var(--c); opacity: 0; }
+.sel.on { opacity: 1; }
+.sel.fl { background: color-mix(in oklch, var(--c) 14%, transparent); animation: sel-fl 1.1s ease-out forwards; }
+.sel.mine { border-color: var(--me); }
+.sel.mine.fl { background: color-mix(in oklch, var(--me) 14%, transparent); }
+@keyframes sel-fl { 0%, 55% { opacity: 1; } 100% { opacity: 0; } }
+.reg { position: absolute; left: 0; top: 0; border: 1px dashed var(--c); opacity: 0; }
+.reg.on { opacity: .7; }
+.ov.dim .cur.on:not(.hi) { opacity: .22; }
+.ov.dim .sel.on:not(.hi), .ov.dim .reg.on:not(.hi) { opacity: .15; }
+.app.paused .cur.on { opacity: .5; }
+@media (prefers-reduced-motion: reduce) { .sel.fl { animation: none; } }
+
+/* pointers above or below what is in view: their numbers wait at that edge, and take you there */
+.edge { position: sticky; left: 0; z-index: 4; display: flex; gap: 4px; height: 0; pointer-events: none; }
+.edge.up { top: 6px; margin: -22px 0 22px; }
+.edge.down { bottom: 8px; align-items: flex-end; }
+.edge.note { top: 40px; margin: 0; justify-content: center; }
+.eg.why { background: var(--b2); color: var(--warn); box-shadow: 0 0 0 1px var(--ln2); font-weight: 500; pointer-events: none; }
+.eg { flex: none; height: 18px; padding: 0 6px; background: var(--c); color: #fff; font-size: 10.5px; font-weight: 600; line-height: 18px; white-space: nowrap; pointer-events: auto; }
+.eg.twin { background: #fff; color: var(--c); box-shadow: inset 0 0 0 1.5px var(--c); }
+.eg.a0 { --c: #18181a; box-shadow: 0 0 0 1px var(--ln2); }
+
+/* the whole page, small: finished pieces light, pieces in hand in their agent's colour, white dots for the pointers */
+.mini { position: relative; background: #20201e; cursor: pointer; touch-action: none; }
+.mp { position: absolute; left: 0; top: 0; background: #3b3b38; }
+.mp.on { background: var(--cb); }
+.mp.fin { background: #96958f; }
+.vp { position: absolute; left: -3px; right: -3px; top: 0; border: 1px solid var(--t1); pointer-events: none; }
+.md { position: absolute; left: 0; top: 0; width: 3px; height: 3px; margin: -1.5px; background: #fff; box-shadow: 0 0 0 1px var(--b0); pointer-events: none; }
+.away { display: grid; gap: 8px; min-width: 0; }
+.aw { display: flex; flex-wrap: wrap; align-items: center; gap: 3px 7px; padding: 0; color: var(--t2); font-size: 11px; text-align: left; }
+.aw span { flex-basis: 100%; color: var(--t3); }
+button.aw:hover span { color: var(--t1); }
 .nv-hint.warn { color: var(--warn); }
 
 /* while there is no app to show: what is happening, in the same hand as the written sheets */

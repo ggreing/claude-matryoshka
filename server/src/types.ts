@@ -161,14 +161,35 @@ export interface AgentState {
   /** Set when the Worker was told to start this agent, until it joins. */
   spawnedAt: string | null;
   piece: string | null;
-  /** The file it is editing or last edited, and whether the edit is still in progress. */
+  /** The file it is editing or last edited in its current work, and whether the edit is still in progress. */
   file: string | null;
   editing: boolean;
+  /**
+   * The line in `file` where that edit begins, when the hook could tell (1 is the first line).
+   * Null when a whole file is written, or the place could not be found. The pointer in the
+   * preview goes to the element that came from this line.
+   */
+  line?: number | null;
   say: string;
   edits: number;
   /** Times in a row it was told to keep going instead of stopping. */
   continuations: number;
   lastSeenAt: string | null;
+}
+
+/** Where in a file an edit begins, as the hook saw it: the start of the text to find, and how far into it the change starts. */
+export interface EditAt {
+  find: string;
+  offset: number;
+}
+
+export interface WorkerEdit {
+  file: string;
+  line: number | null;
+  editing: boolean;
+  /** Counts the Worker's finished edits, so the workspace can tell a new one from the last. */
+  edits: number;
+  at: string;
 }
 
 export type FeedKind =
@@ -242,6 +263,8 @@ export interface ProjectState {
   pieces: Piece[];
   tasks: Task[];
   agents: AgentState[];
+  /** The Worker's last edit while agents build (shared files, screen skeletons): where its pointer is. */
+  workerEdit?: WorkerEdit | null;
   /** Claude Code ids of subagents whose number was taken over by a newer one. Their edits are refused. */
   retired: string[];
   decisions: Decision[];

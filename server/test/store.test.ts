@@ -360,6 +360,72 @@ describe('memo = task', () => {
   });
 });
 
+describe('where an agent is working', () => {
+  const text = ['export function P1() {', '  return (', '    <section>', '      <h1>빵집</h1>', '      <p>소개</p>', '    </section>', '  );', '}', ''].join('\n');
+  const write = (file: string, body: string) => {
+    fs.mkdirSync(path.dirname(abs(file)), { recursive: true });
+    fs.writeFileSync(abs(file), body);
+  };
+
+  it('turns the text an edit looks for into the line where the change begins', () => {
+    building(2, 2);
+    start(1);
+    const one = pieceOf(p.nextTask(1));
+    write(one.file, text);
+    // The edit replaces "소개" inside a longer piece of context: the change begins on line 5, not where the context does.
+    p.hookPreEdit('id-1', abs(one.file), { find: '      <h1>빵집</h1>\n      <p>소개</p>', offset: 25 });
+    expect(p.snapshot().agents[0]).toMatchObject({ file: one.file, line: 5, editing: true });
+    // After the edit the new text is in the file: the line is found again from that.
+    write(one.file, text.replace('소개', '매일 아침 굽습니다'));
+    p.hookPostEdit('id-1', abs(one.file), { find: '      <h1>빵집</h1>\n      <p>매일 아침', offset: 25 });
+    expect(p.snapshot().agents[0]).toMatchObject({ line: 5, editing: false, edits: 1 });
+    // Files saved with Windows line ends are searched all the same.
+    write(one.file, text.replace(/\n/g, '\r\n'));
+    p.hookPreEdit('id-1', abs(one.file), { find: '      <h1>빵집</h1>\n      <p>소개</p>', offset: 0 });
+    expect(p.snapshot().agents[0]!.line).toBe(4);
+    // Text that is not there (the file changed in between), and a file written whole: no line.
+    p.hookPreEdit('id-1', abs(one.file), { find: 'nowhere', offset: 0 });
+    expect(p.snapshot().agents[0]!.line).toBeNull();
+    // If the new text cannot be found afterwards, the place the edit began stands.
+    p.hookPreEdit('id-1', abs(one.file), { find: '<h1>', offset: 0 });
+    p.hookPostEdit('id-1', abs(one.file), { find: 'gone again', offset: 0 });
+    expect(p.snapshot().agents[0]!.line).toBe(4);
+    p.hookPreEdit('id-1', abs(one.file));
+    expect(p.snapshot().agents[0]).toMatchObject({ file: one.file, line: null });
+    // Nothing of the text itself is kept.
+    expect(JSON.stringify(p.snapshot())).not.toContain('nowhere');
+    expect(fs.readFileSync(path.join(dir, '.matryoshka/activity.jsonl'), 'utf8')).not.toContain('<h1>');
+  });
+
+  it('forgets where an agent was when it takes its next work', () => {
+    building(2, 1);
+    start(1);
+    const one = pieceOf(p.nextTask(1));
+    write(one.file, text);
+    p.hookPreEdit('id-1', abs(one.file), { find: '<h1>', offset: 0 });
+    p.hookPostEdit('id-1', abs(one.file), { find: '<h1>', offset: 0 });
+    p.finishPiece(1, one.id, 'done');
+    const two = pieceOf(p.nextTask(1));
+    expect(two.id).not.toBe(one.id);
+    expect(p.snapshot().agents[0]).toMatchObject({ file: null, line: null });
+  });
+
+  it('keeps where the Worker last edited while agents build, and nothing else of it', () => {
+    building(1, 1);
+    write('src/screens/Home.tsx', text);
+    p.hookPreEdit(null, abs('src/screens/Home.tsx'), { find: '<p>', offset: 0 });
+    expect(p.snapshot().workerEdit).toMatchObject({ file: 'src/screens/Home.tsx', line: 5, editing: true, edits: 0 });
+    p.hookPostEdit(null, abs('src/screens/Home.tsx'));
+    expect(p.snapshot().workerEdit).toMatchObject({ line: 5, editing: false, edits: 1 });
+    // Outside the project, or once everything is finished: not followed.
+    p.hookPreEdit(null, '/etc/hosts');
+    expect(p.snapshot().workerEdit!.file).toBe('src/screens/Home.tsx');
+    p.finish();
+    p.hookPreEdit(null, abs('src/tokens.css'));
+    expect(p.snapshot().workerEdit!.file).toBe('src/screens/Home.tsx');
+  });
+});
+
 describe('keeping agents out of each other’s files', () => {
   it('refuses an edit to a file another agent is editing', () => {
     building(2, 2);

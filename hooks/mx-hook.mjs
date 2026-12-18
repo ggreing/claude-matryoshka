@@ -20,6 +20,26 @@ import { check } from './guard-write.mjs';
 
 const WRITE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);
 const TIMEOUT_MS = 1000;
+/** How much of the text being replaced is sent along, so the server can find the line. */
+const FIND_CHARS = 200;
+
+/**
+ * Where in the file this edit begins: the start of the text it looks for (`before` the edit)
+ * or of the text it put there (after), and how far into that text the change itself starts.
+ * A file written whole has no such place. This goes to the server on this computer only, to
+ * be turned into a line number for the pointer in the workspace.
+ */
+export function editAt(toolInput, before) {
+  const first = Array.isArray(toolInput?.edits) ? toolInput.edits[0] : toolInput;
+  const from = first?.old_string;
+  const to = first?.new_string;
+  if (typeof from !== 'string' || typeof to !== 'string') return undefined;
+  let same = 0;
+  const most = Math.min(from.length, to.length);
+  while (same < most && from.charCodeAt(same) === to.charCodeAt(same)) same++;
+  const find = (before ? from : to).slice(0, FIND_CHARS);
+  return find ? { find, offset: same } : undefined;
+}
 
 /** Ask the server. Returns {} when it cannot be reached. */
 export async function ask(projectDir, body, fetchImpl = fetch) {
@@ -70,12 +90,12 @@ export async function handle(input, env = process.env, fetchImpl = fetch) {
       const outside = check(input, env);
       if (outside) return deny(outside);
       if (!file) return null;
-      const reply = await send({ event: 'pre_edit', file });
+      const reply = await send({ event: 'pre_edit', file, at: editAt(input.tool_input, true) });
       return typeof reply.deny === 'string' ? deny(reply.deny) : null;
     }
     case 'PostToolUse': {
       if (!WRITE_TOOLS.has(tool) || !file) return null;
-      const reply = await send({ event: 'post_edit', file });
+      const reply = await send({ event: 'post_edit', file, at: editAt(input.tool_input, false) });
       return typeof reply.context === 'string'
         ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: reply.context.slice(0, 9000) } }
         : null;

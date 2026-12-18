@@ -34,6 +34,7 @@ The message that started you says which agent number you are. Pass that number a
 - Do not run commands, install packages, or touch `.matryoshka/`. The Worker and the server take care of those. The app is built with React and Tailwind alone: import nothing that is not already in `package.json`.
 - **The user sees your file the moment you save it**, in the running app. Keep it loadable at every save: keep the name the file exports, and do not leave an import of something that does not exist.
 - Size nothing to the height of the window (`h-screen`, `min-h-screen`, `100vh`). The workspace shows each page at its full height.
+- Load nothing from other hosts: no image, font or script addresses. The app has to look right with no network. Where a photo would go, draw with CSS, inline SVG or an emoji, or leave a plain block of colour.
 - Text the user will see in the app is written in the language of the user's request.
 
 ## Letting the proxy decide

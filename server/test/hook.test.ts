@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error plain JS module without types
-import { handle } from '../../hooks/mx-hook.mjs';
+import { editAt, handle } from '../../hooks/mx-hook.mjs';
 import { startHttp, type HttpHandle } from '../src/http.js';
 import { Project } from '../src/store.js';
 
@@ -65,6 +65,31 @@ describe('mx-hook', () => {
     expect(denied!.hookSpecificOutput.permissionDecisionReason).toMatch(/Agent 2 is editing/);
     expect(await edit('PostToolUse', 'a1', 'src/Header.tsx')).toBeNull();
     expect(project.snapshot().pieces[0]).toMatchObject({ edits: 1 });
+  });
+
+  it('says where in the file an edit begins, so the pointer can go there', async () => {
+    // How far into the text the change itself starts, and the start of the text to look for.
+    expect(editAt({ old_string: 'a\nb\nc', new_string: 'a\nB\nc' }, true)).toEqual({ find: 'a\nb\nc', offset: 2 });
+    expect(editAt({ old_string: 'a\nb\nc', new_string: 'a\nB\nc' }, false)).toEqual({ find: 'a\nB\nc', offset: 2 });
+    expect(editAt({ edits: [{ old_string: 'x', new_string: 'xy' }, { old_string: 'q', new_string: 'r' }] }, true)).toEqual({ find: 'x', offset: 1 });
+    expect(editAt({ old_string: 'x'.repeat(500), new_string: '' }, true).find).toHaveLength(200);
+    // A deletion leaves nothing to find afterwards, and a file written whole has no place.
+    expect(editAt({ old_string: 'x', new_string: '' }, false)).toBeUndefined();
+    expect(editAt({ file_path: 'a.tsx', content: 'whole file' }, true)).toBeUndefined();
+
+    await join('a1', 1);
+    project.nextTask(1);
+    fs.mkdirSync(path.join(dir, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(dir, 'src/Header.tsx'), 'export function Header() {\n  return (\n    <header>\n      <b>빵집</b>\n    </header>\n  );\n}\n');
+    const input = { file_path: 'src/Header.tsx', old_string: '    <header>\n      <b>빵집</b>', new_string: '    <header>\n      <b>온기 빵집</b>' };
+    await hook({ hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: input, agent_id: 'a1' });
+    expect(project.snapshot().agents[0]).toMatchObject({ file: 'src/Header.tsx', line: 4, editing: true });
+    fs.writeFileSync(path.join(dir, 'src/Header.tsx'), 'export function Header() {\n  return (\n    <header>\n      <b>온기 빵집</b>\n    </header>\n  );\n}\n');
+    await hook({ hook_event_name: 'PostToolUse', tool_name: 'Edit', tool_input: input, agent_id: 'a1' });
+    expect(project.snapshot().agents[0]).toMatchObject({ line: 4, editing: false });
+    // The Worker's own edits are followed too, for its pointer.
+    await hook({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: 'src/tokens.css', content: ':root{}' } });
+    expect(project.snapshot().workerEdit).toMatchObject({ file: 'src/tokens.css', line: null, editing: true });
   });
 
   it('keeps writes inside the project even when the server is gone', async () => {

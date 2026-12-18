@@ -20,7 +20,7 @@ Write these yourself, **with the Write and Edit tools, not with shell commands**
 
 - design stage, once, **in this order**. The user is already looking at the running app, and a file that imports one that does not exist yet breaks the whole page until it does:
   1. the design tokens (colours, type, spacing) in `src/index.css`, inside `@theme { }`. Choose them from the plan and the user's mood preference. If a choice here would matter to the user, let the proxy decide it as in the planning skill.
-  2. for every piece, its component file in `src/components/` as a placeholder that renders nothing (`export function TopMenu() { return null; }`). The agents fill the placeholders in, and the user watches each piece appear.
+  2. for every piece, its component file in `src/components/` as a placeholder that renders one empty element (`export function TopMenu() { return <div />; }`). It takes no room, but it gives the piece its place on the page: the workspace shows the pointer of the agent building it there. The agents fill the placeholders in, and the user watches each piece appear.
   3. for every screen in the plan, a skeleton `src/screens/<Screen>.tsx` that imports and lays out its pieces.
   4. last, `src/screens.tsx`: one entry per screen, `{ name, path, element }`. `name` is the screen's name exactly as in the plan: it is the tab the user sees in the workspace. The first entry is the screen the app opens on.
 - develop stage, once: shared state or storage helpers, shared types. A shared file is written before anything imports it. Screens are reached with `Link` and `navigate` from `src/router.tsx` (`<Link to="/book">`); do not add a routing library.

@@ -31,13 +31,25 @@
       <div class="body" id="body" role="tabpanel" tabindex="0" aria-label="만들어지는 것"></div>
       <div class="appv" id="appv" role="tabpanel" aria-label="만들어지는 앱" hidden>
         <div class="well" id="well" tabindex="0" aria-label="앱 화면">
+          <div class="edge up" id="edge-up" aria-label="위쪽에서 일하는 에이전트"></div>
+          <div class="edge up note" id="broke" role="status"></div>
           <div class="pstate" id="pstate"></div>
           <div class="sheet" id="sheet" hidden>
             <div class="sheet-cap" id="sheet-cap"><span id="sheet-name"></span><span id="sheet-w"></span></div>
             <div class="page" id="page"></div>
+            <div class="ov" id="ov" aria-hidden="true"></div>
           </div>
+          <div class="edge down" id="edge-down" aria-label="아래쪽에서 일하는 에이전트"></div>
         </div>
-        <aside class="nv" id="nv" aria-label="보기"></aside>
+        <aside class="nv" id="nv" aria-label="보기">
+          <div class="nv-c" id="nv-c"></div>
+          <div class="nv-g" id="mini-g" hidden>
+            <span class="nv-l">지도</span>
+            <div class="mini" id="mini" title="누르면 그 자리로 갑니다"><div class="vp" id="mini-vp"></div></div>
+          </div>
+          <div class="away" id="away" aria-label="이 화면 밖에서 일하는 에이전트" hidden></div>
+          <p class="nv-hint" id="nv-hint"></p>
+        </aside>
       </div>
     </main>
 

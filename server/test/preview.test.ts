@@ -8,6 +8,9 @@ import { appBrowserCandidates, findAppBrowser, openMode, tabCommand } from '../s
 import { nodeRunsVite, Preview, type PreviewOptions, type PreviewSnapshot } from '../src/preview.js';
 import { Project } from '../src/store.js';
 import { FakePreview, templateDir } from './scenario.js';
+import { parseAst } from 'vite';
+// @ts-expect-error plain JS module without types
+import { mark } from '../preview/runner.mjs';
 
 /**
  * The part of the server that keeps the app on screen, with npm and the dev server played by
@@ -95,6 +98,56 @@ const until = async (preview: Preview, status: PreviewSnapshot['status']): Promi
   return preview.snapshot();
 };
 const lines = (dir: string, file: string): string[] => (fs.existsSync(path.join(dir, file)) ? fs.readFileSync(path.join(dir, file), 'utf8').trim().split('\n') : []);
+
+describe('marking what each file draws', () => {
+  const parse = (code: string) => parseAst(code, { lang: 'tsx' });
+
+  it('writes the file and the lines on every plain element, and on nothing else', () => {
+    const code = [
+      "import { Hero } from './Hero';",
+      'export function Home({ items }: { items: string[] }) {',
+      '  const rows = items.map((n) => <li key={n}>{n} 개</li>);',
+      '  return (',
+      '    <main className="p-4">',
+      '      <Hero title="빵 🍞" />',
+      '      <ul>{rows}</ul>',
+      '      <br/>',
+      '      <>',
+      '        <span>끝</span>',
+      '      </>',
+      '    </main>',
+      '  );',
+      '}',
+      '',
+    ].join('\n');
+    const out = mark(parse, code, 'src/screens/Home.tsx')!.code as string;
+    expect(out.split('\n')).toEqual([
+      "import { Hero } from './Hero';",
+      'export function Home({ items }: { items: string[] }) {',
+      '  const rows = items.map((n) => <li data-mx="src/screens/Home.tsx:3:3" key={n}>{n} 개</li>);',
+      '  return (',
+      '    <main data-mx="src/screens/Home.tsx:5:12" className="p-4">',
+      '      <Hero title="빵 🍞" />',
+      '      <ul data-mx="src/screens/Home.tsx:7:7">{rows}</ul>',
+      '      <br data-mx="src/screens/Home.tsx:8:8"/>',
+      '      <>',
+      '        <span data-mx="src/screens/Home.tsx:10:10">끝</span>',
+      '      </>',
+      '    </main>',
+      '  );',
+      '}',
+      '',
+    ]);
+    // Marked once: what already says where it came from is left alone.
+    expect(mark(parse, out, 'src/screens/Home.tsx')).toBeNull();
+  });
+
+  it('leaves alone a file with nothing to mark, and one that cannot be read yet', () => {
+    expect(mark(parse, 'export const price = 3200;\n', 'src/data.tsx')).toBeNull();
+    expect(mark(parse, 'export function A() {\n  return <div className="half', 'src/A.tsx')).toBeNull();
+    expect(mark(() => { throw new Error('no parser'); }, '<div />', 'src/A.tsx')).toBeNull();
+  });
+});
 
 describe('the app preview', () => {
   it('starts from an empty folder: puts the template down, installs, and brings the app up', async () => {

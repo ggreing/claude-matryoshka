@@ -292,6 +292,29 @@ describe.skipIf(!playwright)('the app in the workspace', () => {
     expect(problems).toEqual([]);
   }, 120_000);
 
+  it('says so when a half-done edit leaves the page blank, and takes it back when the app is drawn again', async (ctx) => {
+    const sc = await real(ctx);
+    const page = await open();
+    await page.waitForSelector('.tab.scr[data-path="/mine"]', { timeout: 60_000 });
+    await page.click('.tab.scr[data-path="/mine"]');
+    await expect.poll(() => app(page).locator('h1').textContent()).toBe('내 예약');
+    expect(await page.textContent('#broke')).toBe('');
+
+    const file = path.join(sc.dir, 'src/bakery/Mine.tsx');
+    const original = fs.readFileSync(file, 'utf8');
+    // The first of an agent's two edits uses a name that its second edit will add.
+    fs.writeFileSync(file, original.replace('아직 예약이 없습니다.', '{draft.name}'));
+    await expect.poll(() => page.textContent('#broke'), { timeout: 15_000 }).toMatch(/앱이 잠깐 멈췄습니다|앱이 그려지지 않습니다/);
+    expect(await page.getAttribute('#broke .why', 'title')).toContain('draft is not defined');
+    await shot(page, 'app-broken');
+
+    fs.writeFileSync(file, original);
+    await expect.poll(() => page.textContent('#broke'), { timeout: 15_000 }).toBe('');
+    await expect.poll(() => app(page).locator('h1').textContent()).toBe('내 예약');
+    // The only complaints are the app's own, from the moment it could not draw.
+    expect(problems.filter((line) => !/draft is not defined|error occurred in|error boundary/i.test(line))).toEqual([]);
+  }, 120_000);
+
   it('styles a piece that was filled in after its screen, for a moment, could not load', async (ctx) => {
     if (!warm) ctx.skip('the template is not installed');
     s = await scene({ app: 'real', modules: warm });
@@ -323,6 +346,143 @@ describe.skipIf(!playwright)('the app in the workspace', () => {
     await expect.poll(look, { timeout: 20_000 }).toBe('44px rgb(200, 128, 45)');
     // The only complaints are from the moment the import could not be found.
     expect(problems.filter((line) => !/500 \(Internal Server Error\)|Failed to resolve import|Failed to fetch dynamically imported module|Failed to reload/.test(line))).toEqual([]);
+  }, 120_000);
+
+  it('puts each agent\'s pointer on what it is editing, and says who is working off this screen', async (ctx) => {
+    const sc = await real(ctx, { agents: 3, until: 'plan' });
+    const p = sc.project;
+    const abs = (file: string) => path.join(sc.dir, file);
+    p.setStage('design');
+    p.addPieces('design', '홈', [{ name: '홈 화면', file: 'src/bakery/Home.tsx', brief: 'x' }], { shared: 'x' });
+    p.addPieces('design', '예약', [{ name: '예약 화면', file: 'src/bakery/Book.tsx', brief: 'x' }]);
+    p.addPieces('design', '홈', [{ name: '틀과 메뉴', file: 'src/bakery/Shell.tsx', brief: 'x' }]);
+    for (const n of [1, 2, 3]) {
+      p.bindAgent(`id-${n}`, n);
+      p.join(n);
+      expect(p.nextTask(n)).toMatchObject({ kind: 'piece' });
+    }
+    const page = await open();
+    await page.waitForSelector('.tab.scr[data-path="/"][aria-selected="true"]', { timeout: 60_000 });
+    await expect.poll(() => app(page).locator('h1').textContent()).toBe('내일 아침 빵을 오늘 맡아 둡니다');
+    // Every element the app's own files draw says where it came from. Only in the workspace's frame: the files are untouched.
+    expect(await app(page).locator('h1').getAttribute('data-mx')).toBe('src/bakery/Home.tsx:9:9');
+    expect(fs.readFileSync(abs('src/bakery/Home.tsx'), 'utf8')).not.toContain('data-mx');
+
+    /** A box drawn over the app, in the app's own pixels. */
+    const drawn = (selector: string): Promise<{ x: number; y: number; w: number; h: number } | null> =>
+      page.evaluate((sel: string) => {
+        const el = document.querySelector(sel) as HTMLElement | null;
+        if (!el || !el.classList.contains('on')) return null;
+        const z = Number(/scale\(([\d.]+)\)/.exec((document.querySelector('#page iframe') as HTMLElement).style.transform)?.[1] ?? 1);
+        const sheet = document.getElementById('page')!.getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        return { x: (r.left - sheet.left) / z, y: (r.top - sheet.top) / z, w: r.width / z, h: r.height / z };
+      }, selector);
+    const inApp = (selector: string) =>
+      app(page)
+        .locator(selector)
+        .first()
+        .evaluate((el: HTMLElement) => {
+          const r = el.getBoundingClientRect();
+          return { x: r.left + scrollX, y: r.top + scrollY, w: r.width, h: r.height };
+        });
+
+    // Agents 1 and 3 hold pieces of this screen: their pointers are on the page before they edit anything.
+    await page.waitForSelector('#ov .cur.a1.on');
+    await page.waitForSelector('#ov .cur.a3.on');
+    expect(await page.textContent('#ov .cur.a1 .lb')).toBe('01홈 화면');
+    // Agent 2 builds a piece of another screen: it is listed beside the app, under that screen.
+    expect(await page.locator('#ov .cur.a2.on').count()).toBe(0);
+    expect(await page.textContent('#away .aw')).toBe('예약 화면02');
+
+    // An edit begins at a line of the file: the box opens on the element from that line, and the pointer goes there.
+    p.hookPreEdit('id-1', abs('src/bakery/Home.tsx'), { find: '<p className="text-sm font-medium', offset: 80 });
+    expect(p.snapshot().agents[0]).toMatchObject({ file: 'src/bakery/Home.tsx', line: 9, editing: true });
+    const h1 = await inApp('h1');
+    await expect
+      .poll(async () => {
+        const box = await drawn('#ov .sel.a1');
+        return box ? [Math.round(box.x - h1.x), Math.round(box.y - h1.y), Math.round(box.w - h1.w), Math.round(box.h - h1.h)].map((v) => Math.abs(v) <= 2) : null;
+      })
+      .toEqual([true, true, true, true]);
+    await expect
+      .poll(async () => {
+        const at = await drawn('#ov .cur.a1');
+        return Boolean(at && at.x > h1.x && at.x < h1.x + h1.w && at.y > h1.y && at.y < h1.y + h1.h + 4);
+      })
+      .toBe(true);
+    // The dashed line is the whole piece it holds, around the smaller thing it is changing.
+    const piece = await drawn('#ov .reg.a1');
+    expect(piece!.h).toBeGreaterThan(h1.h * 3);
+    await shot(page, 'pointer-editing');
+
+    // The edit ends: the box flashes once and goes. The pointer stays where the change was made.
+    p.hookPostEdit('id-1', abs('src/bakery/Home.tsx'), { find: '<p className="text-sm font-medium', offset: 80 });
+    await page.waitForSelector('#ov .sel.a1.fl');
+    await page.waitForSelector('#ov .sel.a1:not(.on)');
+    expect(await page.locator('#ov .cur.a1.on').count()).toBe(1);
+
+    // A file written whole has no line: the box is everything that file draws.
+    p.hookPreEdit('id-3', abs('src/bakery/Shell.tsx'));
+    const shell = await page.evaluate(() => null).then(() => inApp('[data-mx^="src/bakery/Shell.tsx:"]'));
+    await expect.poll(async () => Math.round((await drawn('#ov .sel.a3'))?.w ?? 0)).toBe(Math.round(shell.w));
+    p.hookPostEdit('id-3', abs('src/bakery/Shell.tsx'));
+
+    // The map: the pieces of this screen, the ones in hand in their agent's colour, a dot for each pointer.
+    expect(await page.isVisible('#mini')).toBe(true);
+    expect(await page.locator('#mini .mp.on.a1').count()).toBe(1);
+    expect(await page.locator('#mini .md:not([hidden])').count()).toBe(2);
+    // Pressing the map moves the view there.
+    const mini = (await page.locator('#mini').boundingBox())!;
+    await page.mouse.click(mini.x + mini.width / 2, mini.y + mini.height - 3);
+    await expect.poll(() => page.evaluate(() => document.getElementById('well')!.scrollTop)).toBeGreaterThan(200);
+    // Both pointers are above what is in view now: their numbers wait at the top edge, and take the view back.
+    await expect.poll(() => page.locator('#edge-up .eg').allTextContents()).toEqual(['01 ↑', '03 ↑']);
+    expect(await page.locator('#edge-down .eg').count()).toBe(0);
+    await shot(page, 'pointer-edge');
+    await page.click('#edge-up .eg.a1');
+    await expect.poll(() => page.locator('#edge-up .eg').count()).toBe(0);
+    await page.mouse.click(mini.x + mini.width / 2, mini.y + mini.height - 3);
+    await expect.poll(() => page.evaluate(() => document.getElementById('well')!.scrollTop)).toBeGreaterThan(200);
+
+    // A row of the timeline under the mouse: that agent's pointer stands out and says what it is working on.
+    await page.hover('#roster .ag[data-a="3"]');
+    await page.waitForSelector('#ov.dim .cur.a3.hi');
+    expect(await page.isVisible('#ov .cur.a3 .lb span')).toBe(true);
+    // Pressed: the view goes to where that agent is.
+    await page.click('#roster .ag[data-a="3"]');
+    await expect.poll(() => page.evaluate(() => document.getElementById('well')!.scrollTop)).toBe(0);
+    await page.mouse.move(700, 300);
+
+    // The Worker edits too (the frame of a screen, the shared files): it has a pointer of its own for a while.
+    p.hookPreEdit(null, abs('src/bakery/Home.tsx'), { find: '<h2 className="text-2xl font-bold tracking-tight">오시는 길', offset: 0 });
+    await page.waitForSelector('#ov .cur.a0.on');
+    expect(await page.textContent('#ov .cur.a0 .lb')).toBe('작업자');
+    p.hookPostEdit(null, abs('src/bakery/Home.tsx'));
+    await shot(page, 'pointer-worker');
+
+    // Going to the other screen from the list: now agent 2 is on the page. Agent 3's piece is the frame
+    // around every screen, so it is here too. Those who work on the home screen are listed.
+    await page.click('#away button.aw');
+    await page.waitForSelector('.tab.scr[data-path="/book"][aria-selected="true"]');
+    await page.waitForSelector('#ov .cur.a2.on');
+    await page.waitForSelector('#ov .cur.a3.on');
+    await expect.poll(() => page.locator('#away .aw').allTextContents()).toEqual(['홈 화면01작업자']);
+    // A memo on agent 2's piece: it takes it at its next edit, and the box it draws is in my colour.
+    const memo = p.addMemo('제목을 더 크게', { piece: p.snapshot().pieces[1]!.id });
+    p.hookPreEdit('id-2', abs('src/bakery/Book.tsx'), { find: '<h1 className="text-3xl', offset: 0 });
+    p.hookPostEdit('id-2', abs('src/bakery/Book.tsx'), { find: '<h1 className="text-3xl', offset: 0 });
+    expect(p.snapshot().tasks.find((t) => t.id === memo.id)).toMatchObject({ status: 'working', agent: 2 });
+    p.hookPreEdit('id-2', abs('src/bakery/Book.tsx'), { find: '<h1 className="text-3xl', offset: 0 });
+    await page.waitForSelector('#ov .sel.a2.mine.on');
+    expect(await page.textContent('#ov .cur.a2 .lb em')).toBe('메모 2');
+    await shot(page, 'pointer-memo');
+
+    // Nothing is drawn over the app once the work is finished.
+    p.finish();
+    await expect.poll(() => page.locator('#ov .cur.on').count()).toBe(0);
+    expect(await wide(page)).toBe(false);
+    expect(problems).toEqual([]);
   }, 120_000);
 
   it('says so when part of the page follows the window height, and does not grow without end', async (ctx) => {

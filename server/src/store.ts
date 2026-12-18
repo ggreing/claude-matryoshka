@@ -9,6 +9,7 @@ import {
   type Anchor,
   type BuildStage,
   type Decision,
+  type EditAt,
   type DecisionOption,
   type FeedItem,
   type FeedKind,
@@ -82,6 +83,8 @@ const FEED_LIMIT = 300;
 const PLACES_LIMIT = 60;
 /** Changes to the number of agents this close together show as one line. */
 const COUNT_MERGE_MS = 5000;
+/** Files larger than this are not searched for the line of an edit. */
+const LINE_SEARCH_LIMIT = 1_000_000;
 const SPAN_LIMIT = 3000;
 const SPAN_EDIT_LIMIT = 400;
 const RETIRED_LIMIT = 200;
@@ -541,6 +544,9 @@ export class Project extends EventEmitter {
       return { kind: 'none', reason: stop };
     }
 
+    // New work: where it last edited says nothing about where it is now.
+    a.file = null;
+    a.line = null;
     const task = s.tasks.find((t) => this.takeable(t, n));
     if (task) {
       this.assign(task, n);
@@ -791,11 +797,15 @@ export class Project extends EventEmitter {
    * An edit is about to happen. Refuses it when the file is being edited by another agent,
    * which is what keeps two agents out of one file.
    */
-  hookPreEdit(agentId: string | null, file: string): { deny?: string } {
+  hookPreEdit(agentId: string | null, file: string, at?: EditAt): { deny?: string } {
     if (!this.state) return {};
     const s = this.state;
     const rel = this.rel(file);
     if (!rel) return {};
+    if (!agentId) {
+      this.workerEdits(rel, this.lineOf(file, at), true);
+      return {};
+    }
     if (agentId && s.retired.includes(agentId)) {
       return { deny: 'Another agent has taken over your number and your work. Do not edit anything more. End now.' };
     }
@@ -818,6 +828,7 @@ export class Project extends EventEmitter {
       };
     }
     a.file = rel;
+    a.line = this.lineOf(file, at);
     a.editing = true;
     a.lastSeenAt = this.iso();
     for (const t of s.tasks) {
@@ -828,13 +839,20 @@ export class Project extends EventEmitter {
   }
 
   /** An edit finished. Returns memos to slip into the agent's context, if any arrived for its file. */
-  hookPostEdit(agentId: string | null, file: string): { context?: string } {
+  hookPostEdit(agentId: string | null, file: string, at?: EditAt): { context?: string } {
     if (!this.state) return {};
     const s = this.state;
     const rel = this.rel(file);
+    if (rel && !agentId) {
+      this.workerEdits(rel, this.lineOf(file, at), false);
+      return {};
+    }
     const a = agentId ? s.agents.find((x) => x.agentId === agentId) : undefined;
     if (!a || !rel) return {};
     const now = this.iso();
+    // The changed text is in the file now: say where it is. If it cannot be found, the place the edit began stands.
+    const line = this.lineOf(file, at);
+    if (line !== null || a.file !== rel) a.line = line;
     a.file = rel;
     a.editing = false;
     a.edits += 1;
@@ -858,6 +876,46 @@ export class Project extends EventEmitter {
         'Apply it as part of your current work, then call resolve_task for it.\n' +
         delivered.map((t) => `- ${t.id}: ${t.text}${t.note ? ` (from the agent that looked into it: ${t.note})` : ''}`).join('\n'),
     };
+  }
+
+  /**
+   * The Worker edits too while agents build: the shared files and the skeleton of each screen.
+   * Only where it is is kept, for its pointer. Nothing is refused and nothing is counted.
+   */
+  private workerEdits(rel: string, line: number | null, editing: boolean): void {
+    const s = this.require();
+    if (s.finished || !this.buildStage()) return;
+    const was = s.workerEdit?.file === rel ? s.workerEdit : null;
+    s.workerEdit = {
+      file: rel,
+      line: line ?? (editing ? null : (was?.line ?? null)),
+      editing,
+      edits: (s.workerEdit?.edits ?? 0) + (editing ? 0 : 1),
+      at: this.iso(),
+    };
+    this.commit({ type: editing ? 'edit_start' : 'edit_done', agent: 0, file: rel });
+  }
+
+  /**
+   * The line of a file where an edit begins. The hook sends the start of the text the edit
+   * looks for (before the edit) or put in (after it), and how far into that text the change
+   * starts. The text is used here and nowhere else: it is not kept and not written to disk.
+   */
+  private lineOf(file: string, at?: EditAt): number | null {
+    if (!at || !at.find) return null;
+    try {
+      if (fs.statSync(file).size > LINE_SEARCH_LIMIT) return null;
+      const text = fs.readFileSync(file, 'utf8').replace(/\r\n/g, '\n');
+      const find = at.find.replace(/\r\n/g, '\n');
+      const start = text.indexOf(find);
+      if (start < 0) return null;
+      const end = Math.min(text.length, start + Math.max(0, at.offset));
+      let line = 1;
+      for (let i = text.indexOf('\n'); i >= 0 && i < end; i = text.indexOf('\n', i + 1)) line++;
+      return line;
+    } catch {
+      return null;
+    }
   }
 
   /** An agent is about to end. Keeps it going when it holds unfinished work or more is waiting. */
@@ -979,7 +1037,7 @@ export class Project extends EventEmitter {
     if (!Number.isInteger(n) || n < 1 || n > MAX_AGENTS) throw new ProjectError(`Agent numbers run from 1 to ${MAX_AGENTS}.`);
     let a = s.agents.find((x) => x.n === n);
     if (!a) {
-      a = { n, agentId: null, live: false, spawnedAt: null, piece: null, file: null, editing: false, say: '', edits: 0, continuations: 0, lastSeenAt: null };
+      a = { n, agentId: null, live: false, spawnedAt: null, piece: null, file: null, line: null, editing: false, say: '', edits: 0, continuations: 0, lastSeenAt: null };
       s.agents.push(a);
       s.agents.sort((x, y) => x.n - y.n);
     }

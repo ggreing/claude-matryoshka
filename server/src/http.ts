@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import type { PreviewSnapshot } from './preview.js';
 import { Project, ProjectError } from './store.js';
-import type { Anchor, Profile } from './types.js';
+import type { Anchor, EditAt, Profile } from './types.js';
 
 export interface HttpHandle {
   /** The address to open in a browser, including the access token. */
@@ -254,9 +254,9 @@ function hook(project: Project, body: Record<string, unknown>): Record<string, u
       if (agentId && typeof body.agent === 'number') project.bindAgent(agentId, body.agent);
       return {};
     case 'pre_edit':
-      return file ? project.hookPreEdit(agentId, file) : {};
+      return file ? project.hookPreEdit(agentId, file, parseEditAt(body.at)) : {};
     case 'post_edit':
-      return file ? project.hookPostEdit(agentId, file) : {};
+      return file ? project.hookPostEdit(agentId, file, parseEditAt(body.at)) : {};
     case 'subagent_stop':
       return project.hookSubagentStop(agentId);
     case 'stop':
@@ -264,6 +264,15 @@ function hook(project: Project, body: Record<string, unknown>): Record<string, u
     default:
       return {};
   }
+}
+
+/** Where in the file the edit begins, as the hook saw it. Used once to find the line, never stored. */
+function parseEditAt(value: unknown): EditAt | undefined {
+  if (value === null || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  const v = value as Record<string, unknown>;
+  if (typeof v.find !== 'string' || !v.find || v.find.length > 400) return undefined;
+  const offset = typeof v.offset === 'number' && Number.isInteger(v.offset) && v.offset >= 0 ? v.offset : 0;
+  return { find: v.find, offset };
 }
 
 function parseAnchor(value: unknown): Anchor | null {
