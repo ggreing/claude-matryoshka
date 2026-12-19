@@ -114,9 +114,24 @@ describe('splitting work into pieces', () => {
     expect(p.workerWork()).toEqual({ status: 'spawn', agents: [1, 2, 3] });
     start(1);
     p.nextTask(1);
-    now += 121_000;
+    expect(p.spawnWaitMs()).toBe(45_000);
+    now += 44_000;
     p.report(1, '만드는 중');
-    expect(p.workerWork()).toEqual({ status: 'spawn', agents: [2, 3] });
+    // Still on their way, as far as anyone knows.
+    expect(p.workerWork()).toBeNull();
+    expect(p.workerHasWork()).toBe(false);
+    expect(p.spawnWaitMs()).toBe(1000);
+    now += 1000;
+    // Their time is up: the Worker let the request go by. It is told so, and its wait ends for it.
+    expect(p.workerHasWork()).toBe(true);
+    expect(p.workerWork()).toEqual({ status: 'spawn', agents: [2, 3], again: [2, 3] });
+    start(2);
+    p.nextTask(2);
+    expect(p.spawnWaitMs()).toBe(45_000);
+    start(3);
+    p.nextTask(3);
+    expect(p.spawnWaitMs()).toBeNull();
+    expect(p.workerWork()).toBeNull();
   });
 
   it('starts nobody during planning or while paused', () => {

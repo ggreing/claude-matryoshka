@@ -80,7 +80,7 @@ export type NextWork =
 export type WorkerWork =
   | { status: 'finished' }
   | { status: 'tasks'; tasks: Task[] }
-  | { status: 'spawn'; agents: number[] }
+  | { status: 'spawn'; agents: number[]; /** Those asked for before, that never came. */ again?: number[] }
   | { status: 'stage_done'; stage: BuildStage }
   | null;
 
@@ -101,7 +101,7 @@ const SPAN_LIMIT = 3000;
 const SPAN_EDIT_LIMIT = 400;
 const RETIRED_LIMIT = 200;
 /** A started agent that has not joined after this long is assumed not to be coming. */
-const SPAWN_GRACE_MS = 120_000;
+const SPAWN_GRACE_MS = 45_000;
 /** An agent seen this recently with nothing in hand is about to ask for work. */
 const ABOUT_TO_ASK_MS = 20_000;
 /** Times in a row an agent is told to keep going before it is let go. */
@@ -487,9 +487,11 @@ export class Project extends EventEmitter {
     const agents = this.agentsToSpawn();
     if (agents.length > 0) {
       const now = this.iso();
+      // Asked for once already and never seen: the Worker is told so, because it let the first request go by.
+      const again = agents.filter((n) => this.agent(n).spawnedAt !== null);
       for (const n of agents) this.agent(n).spawnedAt = now;
-      this.commit({ type: 'spawn', agents });
-      return { status: 'spawn', agents };
+      this.commit({ type: 'spawn', agents, ...(again.length ? { again } : {}) });
+      return { status: 'spawn', agents, ...(again.length ? { again } : {}) };
     }
 
     const stage = this.buildStage();
@@ -1166,6 +1168,21 @@ export class Project extends EventEmitter {
       this.on('change', onChange);
       signal?.addEventListener('abort', onAbort, { once: true });
     });
+  }
+
+  /**
+   * How long until an agent that was asked for, and has not come, is asked for again: the
+   * Worker's wait must end then, not when its own time is up. Null when none is awaited.
+   */
+  spawnWaitMs(): number | null {
+    const s = this.state;
+    if (!s) return null;
+    const now = this.clock();
+    const left = s.agents
+      .filter((a) => !a.live && a.spawnedAt !== null)
+      .map((a) => Date.parse(a.spawnedAt as string) + SPAWN_GRACE_MS - now)
+      .filter((ms) => ms > 0);
+    return left.length > 0 ? Math.min(...left) : null;
   }
 
   /** True when `workerWork` would return something. Does not change anything. */

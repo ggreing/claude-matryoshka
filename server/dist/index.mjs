@@ -36927,7 +36927,7 @@ var LINE_SEARCH_LIMIT = 1e6;
 var SPAN_LIMIT = 3e3;
 var SPAN_EDIT_LIMIT = 400;
 var RETIRED_LIMIT = 200;
-var SPAWN_GRACE_MS = 12e4;
+var SPAWN_GRACE_MS = 45e3;
 var ABOUT_TO_ASK_MS = 2e4;
 var MAX_CONTINUATIONS = 3;
 var Project = class extends EventEmitter {
@@ -37257,9 +37257,10 @@ var Project = class extends EventEmitter {
     const agents = this.agentsToSpawn();
     if (agents.length > 0) {
       const now = this.iso();
+      const again = agents.filter((n) => this.agent(n).spawnedAt !== null);
       for (const n of agents) this.agent(n).spawnedAt = now;
-      this.commit({ type: "spawn", agents });
-      return { status: "spawn", agents };
+      this.commit({ type: "spawn", agents, ...again.length ? { again } : {} });
+      return { status: "spawn", agents, ...again.length ? { again } : {} };
     }
     const stage = this.buildStage();
     if (stage && s.stageDoneTold !== stage && this.stageIsDone(stage)) {
@@ -37858,6 +37859,17 @@ ${this.memoLine(t)}`).join("")
       this.on("change", onChange);
       signal?.addEventListener("abort", onAbort, { once: true });
     });
+  }
+  /**
+   * How long until an agent that was asked for, and has not come, is asked for again: the
+   * Worker's wait must end then, not when its own time is up. Null when none is awaited.
+   */
+  spawnWaitMs() {
+    const s = this.state;
+    if (!s) return null;
+    const now = this.clock();
+    const left = s.agents.filter((a) => !a.live && a.spawnedAt !== null).map((a) => Date.parse(a.spawnedAt) + SPAWN_GRACE_MS - now).filter((ms) => ms > 0);
+    return left.length > 0 ? Math.min(...left) : null;
   }
   /** True when `workerWork` would return something. Does not change anything. */
   workerHasWork() {
@@ -39089,7 +39101,7 @@ function registerTools(plain, ctx) {
             return {
               status: "start_agents",
               agents: work2.agents,
-              instructions: 'Start one matryoshka:builder subagent per number, all in a single message so they run at the same time, in the background. The prompt of each is exactly "You are agent <number>." and nothing else. Then call wait_for_work again.'
+              instructions: (work2.again?.length ? `You were asked to start agent ${work2.again.join(", ")} before, and ${work2.again.length > 1 ? "they have" : "it has"} not arrived: work is waiting for ${work2.again.length > 1 ? "them" : "it"} and the user is watching. Do it now, before anything else. ` : "") + 'Start one matryoshka:builder subagent per number, all in a single message so they run at the same time, in the background. The prompt of each is exactly "You are agent <number>." and nothing else. Only after that, call wait_for_work again.'
             };
           case "tasks":
             return {
@@ -39109,7 +39121,14 @@ function registerTools(plain, ctx) {
       };
       let work = project2.workerWork();
       if (work) return shape(work);
-      await project2.waitFor(() => project2.workerHasWork(), waitMs(timeout_sec), extra.signal);
+      const until = now() + waitMs(timeout_sec);
+      while (!extra.signal.aborted) {
+        const left = until - now();
+        if (left <= 0) break;
+        const grace = project2.spawnWaitMs();
+        const found = await project2.waitFor(() => project2.workerHasWork(), grace === null ? left : Math.min(left, grace + 50), extra.signal);
+        if (found || grace === null || project2.workerHasWork()) break;
+      }
       if (extra.signal.aborted) return { status: "waiting" };
       work = project2.workerWork();
       if (work) return shape(work);

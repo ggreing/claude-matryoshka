@@ -356,8 +356,11 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
                 status: 'start_agents',
                 agents: work.agents,
                 instructions:
+                  (work.again?.length
+                    ? `You were asked to start agent ${work.again.join(', ')} before, and ${work.again.length > 1 ? 'they have' : 'it has'} not arrived: work is waiting for ${work.again.length > 1 ? 'them' : 'it'} and the user is watching. Do it now, before anything else. `
+                    : '') +
                   'Start one matryoshka:builder subagent per number, all in a single message so they run at the same time, in the background. ' +
-                  'The prompt of each is exactly "You are agent <number>." and nothing else. Then call wait_for_work again.',
+                  'The prompt of each is exactly "You are agent <number>." and nothing else. Only after that, call wait_for_work again.',
               };
             case 'tasks':
               return {
@@ -382,7 +385,16 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
 
         let work = project.workerWork();
         if (work) return shape(work);
-        await project.waitFor(() => project.workerHasWork(), waitMs(timeout_sec), extra.signal);
+        // Wait for work. An agent that was asked for and has not come is asked for again when its
+        // time is up, so the wait ends then too, not only when something changes.
+        const until = now() + waitMs(timeout_sec);
+        while (!extra.signal.aborted) {
+          const left = until - now();
+          if (left <= 0) break;
+          const grace = project.spawnWaitMs();
+          const found = await project.waitFor(() => project.workerHasWork(), grace === null ? left : Math.min(left, grace + 50), extra.signal);
+          if (found || grace === null || project.workerHasWork()) break;
+        }
         // A cancelled call has no one to deliver to: change nothing, so nothing is lost.
         if (extra.signal.aborted) return { status: 'waiting' };
         work = project.workerWork();
