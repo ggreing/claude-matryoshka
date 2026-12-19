@@ -3262,8 +3262,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path6) {
-      let input2 = path6;
+    function removeDotSegments(path7) {
+      let input2 = path7;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3337,11 +3337,11 @@ var require_utils = __commonJS({
       }
       return output2.join("");
     }
-    function removeDotSegmentsRelative(path6) {
-      if (path6 === "" || path6[0] === "/") {
-        return removeDotSegments(path6);
+    function removeDotSegmentsRelative(path7) {
+      if (path7 === "" || path7[0] === "/") {
+        return removeDotSegments(path7);
       }
-      const segments = path6.split("/");
+      const segments = path7.split("/");
       const last = segments.length - 1;
       const output2 = [];
       let trailingDirectory = false;
@@ -3704,8 +3704,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path6 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path6 && path6 !== "/" ? path6 : void 0;
+        const path7 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path7 && path7 !== "/" ? path7 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -7242,12 +7242,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs6, exportName) {
+    function addFormats(ajv, list, fs7, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs6[f]);
+        ajv.addFormat(f, fs7[f]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -7256,8 +7256,8 @@ var require_dist = __commonJS({
 });
 
 // server/src/index.ts
-import fs5 from "node:fs";
-import path5 from "node:path";
+import fs6 from "node:fs";
+import path6 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // node_modules/zod/v3/helpers/util.js
@@ -7634,8 +7634,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path6, errorMaps, issueData } = params;
-  const fullPath = [...path6, ...issueData.path || []];
+  const { data, path: path7, errorMaps, issueData } = params;
+  const fullPath = [...path7, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -7750,11 +7750,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path6, key) {
+  constructor(parent, value, path7, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path6;
+    this._path = path7;
     this._key = key;
   }
   get path() {
@@ -11709,10 +11709,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path6) {
-  if (!path6)
+function getElementAtPath(obj, path7) {
+  if (!path7)
     return obj;
-  return path6.reduce((acc, key) => acc?.[key], obj);
+  return path7.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -12052,11 +12052,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path6, issues) {
+function prefixIssues(path7, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path6);
+    iss.path.unshift(path7);
     return iss;
   });
 }
@@ -12518,16 +12518,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path6 = []) => {
+  const processError = (error63, path7 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path6, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path7, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
       } else {
-        const fullpath = [...path6, ...issue2.path];
+        const fullpath = [...path7, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -12566,17 +12566,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path6 = []) => {
+  const processError = (error63, path7 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path6, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path7, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path6, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
       } else {
-        const fullpath = [...path6, ...issue2.path];
+        const fullpath = [...path7, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -12615,8 +12615,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path6 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path6) {
+  const path7 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path7) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -28167,11 +28167,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path6) {
-  if (path6.length === 0) {
+function getDotPath(path7) {
+  if (path7.length === 0) {
     return "object root";
   }
-  return path6.reduce((acc, seg, index) => {
+  return path7.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -30398,13 +30398,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path6 = ref.slice(1).split("/").filter(Boolean);
-  if (path6.length === 0) {
+  const path7 = ref.slice(1).split("/").filter(Boolean);
+  if (path7.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path6[0] === defsKey) {
-    const key = path6[1] === void 0 ? void 0 : decodeJSONPointerSegment(path6[1]);
+  if (path7[0] === defsKey) {
+    const key = path7[1] === void 0 ? void 0 : decodeJSONPointerSegment(path7[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -36661,14 +36661,58 @@ var StdioServerTransport = class {
 
 // server/src/http.ts
 import { randomBytes, timingSafeEqual } from "node:crypto";
-import fs2 from "node:fs";
+import fs3 from "node:fs";
 import http from "node:http";
-import path2 from "node:path";
+import path3 from "node:path";
+
+// server/src/trace.ts
+import fs from "node:fs";
+import path from "node:path";
+function fileTrace(metaDir, now = Date.now) {
+  const file2 = path.join(metaDir, "trace.jsonl");
+  let failed = false;
+  return (line) => {
+    if (failed) return;
+    try {
+      fs.mkdirSync(metaDir, { recursive: true });
+      fs.appendFileSync(file2, `${JSON.stringify({ at: new Date(now()).toISOString(), ...line })}
+`);
+    } catch (err) {
+      failed = true;
+      console.error("[matryoshka] trace is off, it could not be written:", err);
+    }
+  };
+}
+var TEXT = 80;
+function gist(value, depth = 0) {
+  if (value === null || value === void 0) return null;
+  if (typeof value === "string") {
+    const text = value.replace(/([?&]t=)[0-9a-f]{16,}/g, "$1\u2026");
+    return text.length > TEXT ? `${text.slice(0, TEXT)}\u2026` : text;
+  }
+  if (typeof value === "number" || typeof value === "boolean") return value;
+  if (Array.isArray(value)) {
+    if (value.length <= 20 && value.every((v) => typeof v === "number" || typeof v === "string" && v.length <= 12)) return value;
+    return `${value.length} items`;
+  }
+  if (typeof value === "object") {
+    const o = value;
+    if (depth >= 1) return typeof o.id === "string" ? { id: o.id } : "{\u2026}";
+    const out = {};
+    for (const [key, v] of Object.entries(o)) {
+      if (key === "instructions" || key === "next" || key === "shared_instructions" || key === "brief") continue;
+      const g = gist(v, depth + 1);
+      if (g !== null) out[key] = g;
+    }
+    return out;
+  }
+  return null;
+}
 
 // server/src/store.ts
 import { EventEmitter } from "node:events";
-import fs from "node:fs";
-import path from "node:path";
+import fs2 from "node:fs";
+import path2 from "node:path";
 
 // server/src/types.ts
 var MIN_AGENTS = 1;
@@ -36903,14 +36947,14 @@ var Project = class extends EventEmitter {
   constructor(dir, opts = {}) {
     super();
     this.setMaxListeners(0);
-    this.dir = path.resolve(dir);
-    this.metaDir = path.join(this.dir, ".matryoshka");
+    this.dir = path2.resolve(dir);
+    this.metaDir = path2.join(this.dir, ".matryoshka");
     this.clock = opts.now ?? Date.now;
     this.staleMs = opts.staleMs ?? 10 * 6e4;
     this.settleMs = opts.settleMs ?? CHECK_SETTLE_MS;
-    const file2 = path.join(this.metaDir, "state.json");
-    if (fs.existsSync(file2)) {
-      const parsed = JSON.parse(fs.readFileSync(file2, "utf8"));
+    const file2 = path2.join(this.metaDir, "state.json");
+    if (fs2.existsSync(file2)) {
+      const parsed = JSON.parse(fs2.readFileSync(file2, "utf8"));
       if (parsed.version === 2) {
         this.state = parsed;
         for (const a of this.state.agents) this.letGo(a);
@@ -36928,7 +36972,7 @@ var Project = class extends EventEmitter {
         }
         this.state.stageDoneTold = null;
       } else {
-        fs.renameSync(file2, path.join(this.metaDir, `state.v${String(parsed.version ?? 0)}.json`));
+        fs2.renameSync(file2, path2.join(this.metaDir, `state.v${String(parsed.version ?? 0)}.json`));
       }
     }
   }
@@ -36940,10 +36984,10 @@ var Project = class extends EventEmitter {
   }
   /** The record of the project, put together again from the activity log (record.ts). */
   record() {
-    const file2 = path.join(this.metaDir, "activity.jsonl");
+    const file2 = path2.join(this.metaDir, "activity.jsonl");
     const lines = [];
-    if (fs.existsSync(file2)) {
-      for (const text of fs.readFileSync(file2, "utf8").split("\n")) {
+    if (fs2.existsSync(file2)) {
+      for (const text of fs2.readFileSync(file2, "utf8").split("\n")) {
         if (!text) continue;
         try {
           lines.push(JSON.parse(text));
@@ -37484,7 +37528,7 @@ ${this.memoLine(t)}`).join("")
     const task = s.tasks.find((t) => t.id === id);
     if (!task) throw new ProjectError(`Unknown task id: ${id}`);
     if (task.status !== "working" || task.agent !== n) throw new ProjectError(`Task ${id} is not yours. Call next_task.`);
-    const rel = this.rel(path.resolve(this.dir, file2));
+    const rel = this.rel(path2.resolve(this.dir, file2));
     if (!rel) throw new ProjectError(`${file2} is not a file of this project.`);
     const owner = this.fileOwner(rel);
     if (owner === null || owner === n) {
@@ -37721,8 +37765,8 @@ ${this.memoLine(t)}`).join("")
   lineOf(file2, at) {
     if (!at || !at.find) return null;
     try {
-      if (fs.statSync(file2).size > LINE_SEARCH_LIMIT) return null;
-      const text = fs.readFileSync(file2, "utf8").replace(/\r\n/g, "\n");
+      if (fs2.statSync(file2).size > LINE_SEARCH_LIMIT) return null;
+      const text = fs2.readFileSync(file2, "utf8").replace(/\r\n/g, "\n");
       const find = at.find.replace(/\r\n/g, "\n");
       const start = text.indexOf(find);
       if (start < 0) return null;
@@ -37827,9 +37871,9 @@ ${this.memoLine(t)}`).join("")
   // ---------------------------------------------------------------- internals
   /** Path relative to the project folder with forward slashes, or null when outside it. */
   rel(file2) {
-    const relative = path.relative(this.dir, path.resolve(this.dir, file2));
-    if (relative === "" || relative.startsWith("..") || path.isAbsolute(relative)) return null;
-    return relative.split(path.sep).join("/");
+    const relative = path2.relative(this.dir, path2.resolve(this.dir, file2));
+    if (relative === "" || relative.startsWith("..") || path2.isAbsolute(relative)) return null;
+    return relative.split(path2.sep).join("/");
   }
   iso() {
     return new Date(this.clock()).toISOString();
@@ -38071,16 +38115,16 @@ ${this.memoLine(t)}`).join("")
     const s = this.require();
     this.syncSpans();
     s.updatedAt = this.iso();
-    fs.mkdirSync(this.metaDir, { recursive: true });
-    const file2 = path.join(this.metaDir, "state.json");
+    fs2.mkdirSync(this.metaDir, { recursive: true });
+    const file2 = path2.join(this.metaDir, "state.json");
     const tmp = `${file2}.${process.pid}.tmp`;
-    fs.writeFileSync(tmp, JSON.stringify(s, null, 2));
-    fs.renameSync(tmp, file2);
+    fs2.writeFileSync(tmp, JSON.stringify(s, null, 2));
+    fs2.renameSync(tmp, file2);
     if (event) {
       const line = `${JSON.stringify({ at: s.updatedAt, ...event })}
 `;
-      fs.appendFileSync(path.join(this.metaDir, "activity.jsonl"), line);
-      if (decision) fs.appendFileSync(path.join(this.metaDir, "decisions.jsonl"), line);
+      fs2.appendFileSync(path2.join(this.metaDir, "activity.jsonl"), line);
+      if (decision) fs2.appendFileSync(path2.join(this.metaDir, "decisions.jsonl"), line);
     }
     this.emit("change");
   }
@@ -38121,6 +38165,7 @@ var PROFILE_VALUES = {
   scope: ["minimal", "moderate", "rich", "auto"]
 };
 async function startHttp(project2, opts) {
+  const trace2 = opts.trace ?? null;
   const token = randomBytes(16).toString("hex");
   const sseClients = /* @__PURE__ */ new Set();
   const preview2 = opts.preview ?? null;
@@ -38136,19 +38181,32 @@ data: ${JSON.stringify(payload())}
       pending = null;
       const data = frame();
       for (const res of sseClients) res.write(data);
+      if (sseClients.size > 0) trace2?.({ via: "push", to: sseClients.size, bytes: Buffer.byteLength(data) });
     }, 100);
   };
   project2.on("change", broadcast);
   preview2?.on("change", broadcast);
   const server2 = http.createServer((req, res) => {
-    handle(req, res).catch((err) => {
+    const note = {};
+    if (trace2) {
+      const began = Date.now();
+      const pathname = (req.url ?? "/").split("?")[0];
+      const told = () => {
+        if (!pathname.startsWith("/api/")) return;
+        if (note.hook) trace2({ via: "hook", ...note.hook, ms: Date.now() - began });
+        else trace2({ via: "http", method: req.method, path: pathname, status: res.statusCode, ms: Date.now() - began, ...note.body ? { given: gist(note.body) } : {}, ...note.stream ? { stream: true } : {} });
+      };
+      res.once("finish", told);
+      res.once("mx-stream", told);
+    }
+    handle(req, res, note).catch((err) => {
       if (err instanceof ProjectError) return json2(res, 409, { error: err.message });
       if (err instanceof HttpError) return json2(res, err.status, { error: err.message });
       console.error("[matryoshka] request failed:", err);
       return json2(res, 500, { error: "Internal error." });
     });
   });
-  async function handle(req, res) {
+  async function handle(req, res, note) {
     const host = (req.headers.host ?? "").replace(/:\d+$/, "");
     if (host !== "127.0.0.1" && host !== "localhost") throw new HttpError(403, "Forbidden host.");
     let url2;
@@ -38163,13 +38221,13 @@ data: ${JSON.stringify(payload())}
       if (!name) throw new HttpError(404, "Not found.");
       const framed = preview2?.snapshot().origin ?? null;
       res.writeHead(200, {
-        "content-type": CONTENT_TYPES[path2.extname(name)] ?? "application/octet-stream",
+        "content-type": CONTENT_TYPES[path3.extname(name)] ?? "application/octet-stream",
         // Fonts never change between versions of a file name; everything else must always be fresh.
         "cache-control": name.endsWith(".woff2") ? "public, max-age=604800" : "no-store",
         "x-content-type-options": "nosniff",
         "content-security-policy": `default-src 'self'; frame-src ${framed ?? "'none'"}; frame-ancestors 'none'`
       });
-      const file2 = fs2.readFileSync(path2.join(opts.uiDir, name));
+      const file2 = fs3.readFileSync(path3.join(opts.uiDir, name));
       res.end(name === "index.html" ? file2.toString("utf8").replace("__MX_PREVIEW__", framed ?? "") : file2);
       return;
     }
@@ -38183,11 +38241,29 @@ data: ${JSON.stringify(payload())}
       res.write(frame());
       sseClients.add(res);
       req.on("close", () => sseClients.delete(res));
+      note.stream = true;
+      res.emit("mx-stream");
       return;
     }
     if (method !== "POST") throw new HttpError(404, "Not found.");
     const body = await readJson(req);
-    if (route === "POST /api/hook") return json2(res, 200, project2.exists ? hook(project2, body) : {});
+    if (route === "POST /api/hook") {
+      const answer = project2.exists ? hook(project2, body) : {};
+      if (trace2) {
+        const agentId = typeof body.agent_id === "string" ? body.agent_id : null;
+        const file2 = typeof body.file === "string" ? project2.rel(body.file) : null;
+        note.hook = {
+          event: String(body.event ?? "").slice(0, 40),
+          // No agent id: the main conversation, which is the Worker.
+          agent: agentId ? project2.snapshotOrNull()?.agents.find((a) => a.agentId === agentId)?.n ?? null : 0,
+          ...file2 ? { file: file2 } : {},
+          ...typeof body.agent === "number" ? { number: body.agent } : {},
+          answer: gist(answer)
+        };
+      }
+      return json2(res, 200, answer);
+    }
+    note.body = body;
     if (route === "POST /api/profile") {
       project2.setProfile(parseProfile(body));
       return json2(res, 200, { ok: true });
@@ -38237,9 +38313,9 @@ data: ${JSON.stringify(payload())}
   });
   const address = server2.address();
   if (address === null || typeof address === "string") throw new Error("Could not determine the port.");
-  const pointer = path2.join(project2.metaDir, "server.json");
-  fs2.mkdirSync(project2.metaDir, { recursive: true });
-  fs2.writeFileSync(pointer, JSON.stringify({ port: address.port, token, pid: process.pid }), { mode: 384 });
+  const pointer = path3.join(project2.metaDir, "server.json");
+  fs3.mkdirSync(project2.metaDir, { recursive: true });
+  fs3.writeFileSync(pointer, JSON.stringify({ port: address.port, token, pid: process.pid }), { mode: 384 });
   return {
     url: `http://127.0.0.1:${address.port}/?t=${token}`,
     port: address.port,
@@ -38249,7 +38325,7 @@ data: ${JSON.stringify(payload())}
       project2.off("change", broadcast);
       preview2?.off("change", broadcast);
       if (pending) clearTimeout(pending);
-      fs2.rmSync(pointer, { force: true });
+      fs3.rmSync(pointer, { force: true });
       for (const res of sseClients) res.end();
       server2.close(() => resolve());
       server2.closeAllConnections();
@@ -38364,21 +38440,21 @@ function parseProfile(body) {
 
 // server/src/open.ts
 import { spawn } from "node:child_process";
-import fs3 from "node:fs";
-import path3 from "node:path";
+import fs4 from "node:fs";
+import path4 from "node:path";
 function appBrowserCandidates(platform, env) {
   if (platform === "darwin") {
-    const apps = ["/Applications", ...env.HOME ? [path3.posix.join(env.HOME, "Applications")] : []];
+    const apps = ["/Applications", ...env.HOME ? [path4.posix.join(env.HOME, "Applications")] : []];
     return ["Google Chrome", "Microsoft Edge", "Chromium"].flatMap((name) => apps.map((dir) => `${dir}/${name}.app/Contents/MacOS/${name}`));
   }
   if (platform === "win32") {
     const roots = [env.ProgramFiles, env["ProgramFiles(x86)"], env.LOCALAPPDATA].filter((dir) => Boolean(dir));
-    return ["Google\\Chrome\\Application\\chrome.exe", "Microsoft\\Edge\\Application\\msedge.exe"].flatMap((tail) => roots.map((dir) => path3.win32.join(dir, tail)));
+    return ["Google\\Chrome\\Application\\chrome.exe", "Microsoft\\Edge\\Application\\msedge.exe"].flatMap((tail) => roots.map((dir) => path4.win32.join(dir, tail)));
   }
   const dirs = (env.PATH ?? "").split(":").filter(Boolean);
-  return ["google-chrome", "google-chrome-stable", "microsoft-edge", "chromium", "chromium-browser"].flatMap((name) => dirs.map((dir) => path3.posix.join(dir, name)));
+  return ["google-chrome", "google-chrome-stable", "microsoft-edge", "chromium", "chromium-browser"].flatMap((name) => dirs.map((dir) => path4.posix.join(dir, name)));
 }
-function findAppBrowser(platform, env, exists = fs3.existsSync) {
+function findAppBrowser(platform, env, exists = fs4.existsSync) {
   return appBrowserCandidates(platform, env).find((file2) => exists(file2)) ?? null;
 }
 function tabCommand(platform, url2) {
@@ -38416,9 +38492,9 @@ function openWorkspace(url2, env = process.env, platform = process.platform) {
 import { spawn as spawn2 } from "node:child_process";
 import { createHash } from "node:crypto";
 import { EventEmitter as EventEmitter2 } from "node:events";
-import fs4 from "node:fs";
+import fs5 from "node:fs";
 import net from "node:net";
-import path4 from "node:path";
+import path5 from "node:path";
 var LOG_LINES = 30;
 var META = ".matryoshka";
 var Preview = class extends EventEmitter2 {
@@ -38523,20 +38599,20 @@ var Preview = class extends EventEmitter2 {
   // ------------------------------------------------------------ steps
   copyTemplate() {
     const { projectDir: projectDir2, templateDir } = this.opts;
-    if (fs4.existsSync(path4.join(projectDir2, "package.json"))) return [];
+    if (fs5.existsSync(path5.join(projectDir2, "package.json"))) return [];
     const copied = [];
     const walk = (dir) => {
-      for (const entry of fs4.readdirSync(path4.join(templateDir, dir), { withFileTypes: true })) {
-        const rel = path4.join(dir, entry.name);
+      for (const entry of fs5.readdirSync(path5.join(templateDir, dir), { withFileTypes: true })) {
+        const rel = path5.join(dir, entry.name);
         if (entry.isDirectory()) {
           walk(rel);
           continue;
         }
-        const target = path4.join(projectDir2, rel === "gitignore" ? ".gitignore" : rel);
-        if (fs4.existsSync(target)) continue;
-        fs4.mkdirSync(path4.dirname(target), { recursive: true });
-        fs4.copyFileSync(path4.join(templateDir, rel), target);
-        copied.push(path4.relative(projectDir2, target).split(path4.sep).join("/"));
+        const target = path5.join(projectDir2, rel === "gitignore" ? ".gitignore" : rel);
+        if (fs5.existsSync(target)) continue;
+        fs5.mkdirSync(path5.dirname(target), { recursive: true });
+        fs5.copyFileSync(path5.join(templateDir, rel), target);
+        copied.push(path5.relative(projectDir2, target).split(path5.sep).join("/"));
       }
     };
     this.set("copying", null);
@@ -38549,13 +38625,13 @@ var Preview = class extends EventEmitter2 {
     this.log = [];
     const node2 = this.opts.nodeVersion ?? process.versions.node;
     if (!nodeRunsVite(node2)) return this.fail("node", `Node ${node2}. The dev server needs Node 20.19 or later, or 22.12 or later.`);
-    const pkg = readJson2(path4.join(projectDir2, "package.json"));
+    const pkg = readJson2(path5.join(projectDir2, "package.json"));
     if (!pkg) return this.fail("not_vite", "There is no package.json in the project folder.");
     if (!dependsOn(pkg, "vite")) return this.fail("not_vite", "The package.json in the project folder does not use Vite.");
-    const lock = hashOf(path4.join(projectDir2, "package-lock.json"));
-    const ours = lock !== null && lock === hashOf(path4.join(templateDir, "package-lock.json")) && sameDependencies(pkg, readJson2(path4.join(templateDir, "package.json")));
-    const marker = path4.join(projectDir2, META, "preview.json");
-    const installed = fs4.existsSync(path4.join(projectDir2, "node_modules", "vite", "package.json"));
+    const lock = hashOf(path5.join(projectDir2, "package-lock.json"));
+    const ours = lock !== null && lock === hashOf(path5.join(templateDir, "package-lock.json")) && sameDependencies(pkg, readJson2(path5.join(templateDir, "package.json")));
+    const marker = path5.join(projectDir2, META, "preview.json");
+    const installed = fs5.existsSync(path5.join(projectDir2, "node_modules", "vite", "package.json"));
     if (ours ? !installed || readJson2(marker)?.lock !== lock : !installed) {
       if (!ours) {
         return this.fail("deps", 'The packages are not installed, and they differ from the template, so they were not installed automatically. Run "npm install" in the project folder.');
@@ -38564,8 +38640,8 @@ var Preview = class extends EventEmitter2 {
       const result = await this.install();
       if (stale()) return;
       if (!result.ok) return this.fail("install", result.detail);
-      fs4.mkdirSync(path4.dirname(marker), { recursive: true });
-      fs4.writeFileSync(marker, JSON.stringify({ lock }));
+      fs5.mkdirSync(path5.dirname(marker), { recursive: true });
+      fs5.writeFileSync(marker, JSON.stringify({ lock }));
     }
     for (let attempt = 0; attempt < 2; attempt++) {
       this.set("starting", null);
@@ -38730,7 +38806,7 @@ function nodeRunsVite(version2) {
 }
 function readJson2(file2) {
   try {
-    const parsed = JSON.parse(fs4.readFileSync(file2, "utf8"));
+    const parsed = JSON.parse(fs5.readFileSync(file2, "utf8"));
     return parsed !== null && typeof parsed === "object" && !Array.isArray(parsed) ? parsed : null;
   } catch {
     return null;
@@ -38738,7 +38814,7 @@ function readJson2(file2) {
 }
 function hashOf(file2) {
   try {
-    return createHash("sha256").update(fs4.readFileSync(file2)).digest("hex");
+    return createHash("sha256").update(fs5.readFileSync(file2)).digest("hex");
   } catch {
     return null;
   }
@@ -38853,9 +38929,49 @@ function workView(work) {
   }
 }
 var PROXY_WAIT_MS = 45e3;
-function registerTools(server2, ctx) {
+function traced(server2, trace2, now) {
+  return new Proxy(server2, {
+    get(target, prop, receiver) {
+      if (prop !== "registerTool") return Reflect.get(target, prop, receiver);
+      return (name, config2, handler) => target.registerTool(name, config2, async (...args) => {
+        const began = now();
+        const given = args[0] !== null && typeof args[0] === "object" ? args[0] : {};
+        const note = (result, threw) => {
+          let says = null;
+          if (result) {
+            const text = result.content[0]?.text ?? "";
+            try {
+              says = result.isError ? text.slice(0, 160) : gist(JSON.parse(text));
+            } catch {
+              says = text.slice(0, 160);
+            }
+          }
+          trace2({
+            via: "mcp",
+            tool: name,
+            agent: typeof given.agent === "number" ? given.agent : null,
+            ms: now() - began,
+            ok: result !== null && !result.isError,
+            given: gist(given),
+            says: threw === void 0 ? says : String(threw).slice(0, 160)
+          });
+        };
+        try {
+          const result = await handler(...args);
+          note(result);
+          return result;
+        } catch (err) {
+          note(null, err);
+          throw err;
+        }
+      });
+    }
+  });
+}
+function registerTools(plain, ctx) {
   const { project: project2 } = ctx;
   const now = ctx.now ?? Date.now;
+  const server2 = ctx.trace ? traced(plain, ctx.trace, now) : plain;
   const waitMs = (sec) => Math.min(sec ?? ctx.maxWaitSec, ctx.maxWaitSec) * 1e3;
   let idleSince = null;
   server2.registerTool(
@@ -39171,21 +39287,23 @@ function registerTools(server2, ctx) {
 
 // server/src/index.ts
 var projectDir = process.env.MATRYOSHKA_PROJECT_DIR ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
-var here = path5.dirname(fileURLToPath(import.meta.url));
-var uiDir = path5.resolve(here, "../ui");
+var here = path6.dirname(fileURLToPath(import.meta.url));
+var uiDir = path6.resolve(here, "../ui");
 var maxWaitSec = Math.min(110, Math.max(1, Number(process.env.MATRYOSHKA_MAX_WAIT_SEC) || 100));
 var restAfterSec = Math.max(1, Number(process.env.MATRYOSHKA_REST_AFTER_SEC) || 900);
 var checkAfterMs = Math.max(100, Number(process.env.MATRYOSHKA_CHECK_AFTER_MS) || 6e3);
 var project = new Project(projectDir, { settleMs: checkAfterMs });
+var trace = /^(1|true|on)$/i.test(process.env.MATRYOSHKA_TRACE ?? "") ? fileTrace(project.metaDir) : void 0;
 var ui = null;
-var startUi = () => ui ??= startHttp(project, { uiDir, port: Number(process.env.MATRYOSHKA_PORT) || void 0, ...preview ? { preview } : {} });
+var startUi = () => ui ??= startHttp(project, { uiDir, port: Number(process.env.MATRYOSHKA_PORT) || void 0, ...preview ? { preview } : {}, ...trace ? { trace } : {} });
 var preview = process.env.MATRYOSHKA_PREVIEW === "off" ? null : new Preview({
   projectDir,
-  templateDir: path5.resolve(here, "../../template"),
-  runner: path5.resolve(here, "../preview/runner.mjs"),
+  templateDir: path6.resolve(here, "../../template"),
+  runner: path6.resolve(here, "../preview/runner.mjs"),
   workspace: async () => new URL((await startUi()).url).origin,
   // A file that does not build is watched; it becomes a check task if it stays that way.
   onBuild: (word) => {
+    if (!word.saved) trace?.({ via: "app", built: word.file, ok: word.ok, ...word.ok ? {} : { error: word.message ?? null, line: word.line ?? null } });
     if (!project.exists) return;
     if (word.saved) project.fileSaved(word.file);
     else if (word.ok) project.clearProblems("build", word.file);
@@ -39206,6 +39324,7 @@ registerTools(server, {
   ensureUi: async () => (await startUi()).url,
   openBrowser: (url2) => openWorkspace(url2),
   ...preview ? { beginPreview: () => preview.begin() } : {},
+  ...trace ? { trace } : {},
   uiClients: async () => ui ? (await ui).clients() : 0,
   maxWaitSec,
   restAfterSec
@@ -39226,7 +39345,7 @@ await server.connect(new StdioServerTransport());
 console.error(`[matryoshka] ready (project: ${projectDir})`);
 process.on("exit", () => {
   preview?.killNow();
-  if (ui) fs5.rmSync(path5.join(projectDir, ".matryoshka", "server.json"), { force: true });
+  if (ui) fs6.rmSync(path6.join(projectDir, ".matryoshka", "server.json"), { force: true });
 });
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, () => {

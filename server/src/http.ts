@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
 import type { PreviewSnapshot } from './preview.js';
+import { gist, type Trace } from './trace.js';
 import { Project, ProjectError } from './store.js';
 import type { Anchor, EditAt, Profile } from './types.js';
 
@@ -55,7 +56,8 @@ const PROFILE_VALUES = {
  * must be a loopback name (protects against DNS rebinding). The hooks read the same token
  * from `.matryoshka/server.json`, which is written when the server starts.
  */
-export async function startHttp(project: Project, opts: { uiDir: string; port?: number; preview?: PreviewLike }): Promise<HttpHandle> {
+export async function startHttp(project: Project, opts: { uiDir: string; port?: number; preview?: PreviewLike; trace?: Trace }): Promise<HttpHandle> {
+  const trace = opts.trace ?? null;
   const token = randomBytes(16).toString('hex');
   const sseClients = new Set<http.ServerResponse>();
   const preview = opts.preview ?? null;
@@ -72,13 +74,28 @@ export async function startHttp(project: Project, opts: { uiDir: string; port?: 
       pending = null;
       const data = frame();
       for (const res of sseClients) res.write(data);
+      if (sseClients.size > 0) trace?.({ via: 'push', to: sseClients.size, bytes: Buffer.byteLength(data) });
     }, 100);
   };
   project.on('change', broadcast);
   preview?.on('change', broadcast);
 
   const server = http.createServer((req, res) => {
-    handle(req, res).catch((err: unknown) => {
+    // What this request turned out to be, for the trace.
+    const note: Note = {};
+    if (trace) {
+      const began = Date.now();
+      const pathname = (req.url ?? '/').split('?')[0]!;
+      const told = (): void => {
+        if (!pathname.startsWith('/api/')) return;
+        if (note.hook) trace({ via: 'hook', ...note.hook, ms: Date.now() - began });
+        else trace({ via: 'http', method: req.method, path: pathname, status: res.statusCode, ms: Date.now() - began, ...(note.body ? { given: gist(note.body) } : {}), ...(note.stream ? { stream: true } : {}) });
+      };
+      // A stream never finishes: it is noted when it opens.
+      res.once('finish', told);
+      res.once('mx-stream', told);
+    }
+    handle(req, res, note).catch((err: unknown) => {
       if (err instanceof ProjectError) return json(res, 409, { error: err.message });
       if (err instanceof HttpError) return json(res, err.status, { error: err.message });
       console.error('[matryoshka] request failed:', err);
@@ -86,7 +103,7 @@ export async function startHttp(project: Project, opts: { uiDir: string; port?: 
     });
   });
 
-  async function handle(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+  async function handle(req: http.IncomingMessage, res: http.ServerResponse, note: Note): Promise<void> {
     const host = (req.headers.host ?? '').replace(/:\d+$/, '');
     if (host !== '127.0.0.1' && host !== 'localhost') throw new HttpError(403, 'Forbidden host.');
     let url: URL;
@@ -126,13 +143,31 @@ export async function startHttp(project: Project, opts: { uiDir: string; port?: 
       res.write(frame());
       sseClients.add(res);
       req.on('close', () => sseClients.delete(res));
+      note.stream = true;
+      res.emit('mx-stream');
       return;
     }
 
     if (method !== 'POST') throw new HttpError(404, 'Not found.');
     const body = await readJson(req);
 
-    if (route === 'POST /api/hook') return json(res, 200, project.exists ? hook(project, body) : {});
+    if (route === 'POST /api/hook') {
+      const answer = project.exists ? hook(project, body) : {};
+      if (trace) {
+        const agentId = typeof body.agent_id === 'string' ? body.agent_id : null;
+        const file = typeof body.file === 'string' ? project.rel(body.file) : null;
+        note.hook = {
+          event: String(body.event ?? '').slice(0, 40),
+          // No agent id: the main conversation, which is the Worker.
+          agent: agentId ? (project.snapshotOrNull()?.agents.find((a) => a.agentId === agentId)?.n ?? null) : 0,
+          ...(file ? { file } : {}),
+          ...(typeof body.agent === 'number' ? { number: body.agent } : {}),
+          answer: gist(answer),
+        };
+      }
+      return json(res, 200, answer);
+    }
+    note.body = body;
 
     if (route === 'POST /api/profile') {
       project.setProfile(parseProfile(body));
@@ -208,6 +243,13 @@ export async function startHttp(project: Project, opts: { uiDir: string; port?: 
         server.closeAllConnections();
       }),
   };
+}
+
+/** What a request turned out to be: filled in while it is handled, read when it is answered. */
+interface Note {
+  body?: Record<string, unknown>;
+  hook?: Record<string, unknown>;
+  stream?: boolean;
 }
 
 class HttpError extends Error {

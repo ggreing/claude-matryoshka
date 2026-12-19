@@ -8,6 +8,7 @@ import { openWorkspace } from './open.js';
 import { Preview } from './preview.js';
 import { Project } from './store.js';
 import { registerTools } from './tools.js';
+import { fileTrace } from './trace.js';
 
 // stdout carries the MCP protocol: all logging must go to stderr.
 const projectDir = process.env.MATRYOSHKA_PROJECT_DIR ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
@@ -21,9 +22,11 @@ const restAfterSec = Math.max(1, Number(process.env.MATRYOSHKA_REST_AFTER_SEC) |
 const checkAfterMs = Math.max(100, Number(process.env.MATRYOSHKA_CHECK_AFTER_MS) || 6000);
 
 const project = new Project(projectDir, { settleMs: checkAfterMs });
+// MATRYOSHKA_TRACE=1 notes every call, hook event, request and push in .matryoshka/trace.jsonl.
+const trace = /^(1|true|on)$/i.test(process.env.MATRYOSHKA_TRACE ?? '') ? fileTrace(project.metaDir) : undefined;
 let ui: Promise<HttpHandle> | null = null;
 const startUi = (): Promise<HttpHandle> =>
-  (ui ??= startHttp(project, { uiDir, port: Number(process.env.MATRYOSHKA_PORT) || undefined, ...(preview ? { preview } : {}) }));
+  (ui ??= startHttp(project, { uiDir, port: Number(process.env.MATRYOSHKA_PORT) || undefined, ...(preview ? { preview } : {}), ...(trace ? { trace } : {}) }));
 
 // The app being built: its template, its packages and its dev server are the server's job.
 // MATRYOSHKA_PREVIEW=off leaves all of that to the user: nothing is copied, installed or run.
@@ -37,6 +40,7 @@ const preview =
         workspace: async () => new URL((await startUi()).url).origin,
         // A file that does not build is watched; it becomes a check task if it stays that way.
         onBuild: (word) => {
+          if (!word.saved) trace?.({ via: 'app', built: word.file, ok: word.ok, ...(word.ok ? {} : { error: word.message ?? null, line: word.line ?? null }) });
           if (!project.exists) return;
           if (word.saved) project.fileSaved(word.file);
           else if (word.ok) project.clearProblems('build', word.file);
@@ -60,6 +64,7 @@ registerTools(server, {
   ensureUi: async () => (await startUi()).url,
   openBrowser: (url) => openWorkspace(url),
   ...(preview ? { beginPreview: () => preview.begin() } : {}),
+  ...(trace ? { trace } : {}),
   uiClients: async () => (ui ? (await ui).clients() : 0),
   maxWaitSec,
   restAfterSec,

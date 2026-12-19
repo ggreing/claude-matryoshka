@@ -1,6 +1,7 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { Project, ProjectError, type NextWork } from './store.js';
+import { gist, type Trace } from './trace.js';
 import { MAX_AGENTS, type Decision, type Piece, type Task } from './types.js';
 
 export interface ToolContext {
@@ -20,6 +21,8 @@ export interface ToolContext {
   restAfterSec: number;
   /** Puts the app template in place and starts installing and running it. Returns the files it added. */
   beginPreview?: () => string[];
+  /** Where each call is noted, with what it was given and the gist of what it answered. */
+  trace?: Trace;
   now?: () => number;
 }
 
@@ -161,9 +164,52 @@ function workView(work: NextWork) {
 /** How long read_decisions waits for a proxy that was started in the background and has not answered yet. */
 const PROXY_WAIT_MS = 45_000;
 
-export function registerTools(server: McpServer, ctx: ToolContext): void {
+/** The same server, with every tool call noted in the trace when it returns. */
+function traced(server: McpServer, trace: Trace, now: () => number): McpServer {
+  return new Proxy(server, {
+    get(target, prop, receiver) {
+      if (prop !== 'registerTool') return Reflect.get(target, prop, receiver);
+      return (name: string, config: unknown, handler: (...args: unknown[]) => Promise<ToolResult>) =>
+        (target.registerTool as (...a: unknown[]) => unknown)(name, config, async (...args: unknown[]) => {
+          const began = now();
+          const given = args[0] !== null && typeof args[0] === 'object' ? (args[0] as Record<string, unknown>) : {};
+          const note = (result: ToolResult | null, threw?: unknown): void => {
+            let says: unknown = null;
+            if (result) {
+              const text = result.content[0]?.text ?? '';
+              try {
+                says = result.isError ? text.slice(0, 160) : gist(JSON.parse(text));
+              } catch {
+                says = text.slice(0, 160);
+              }
+            }
+            trace({
+              via: 'mcp',
+              tool: name,
+              agent: typeof given.agent === 'number' ? given.agent : null,
+              ms: now() - began,
+              ok: result !== null && !result.isError,
+              given: gist(given),
+              says: threw === undefined ? says : String(threw).slice(0, 160),
+            });
+          };
+          try {
+            const result = await handler(...args);
+            note(result);
+            return result;
+          } catch (err) {
+            note(null, err);
+            throw err;
+          }
+        });
+    },
+  });
+}
+
+export function registerTools(plain: McpServer, ctx: ToolContext): void {
   const { project } = ctx;
   const now = ctx.now ?? Date.now;
+  const server = ctx.trace ? traced(plain, ctx.trace, now) : plain;
   const waitMs = (sec: number | undefined) => Math.min(sec ?? ctx.maxWaitSec, ctx.maxWaitSec) * 1000;
   let idleSince: number | null = null;
 

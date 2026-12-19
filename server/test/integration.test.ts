@@ -73,6 +73,7 @@ beforeAll(async () => {
         MATRYOSHKA_MAX_WAIT_SEC: '1',
         MATRYOSHKA_REST_AFTER_SEC: '1',
         MATRYOSHKA_CHECK_AFTER_MS: '300',
+        MATRYOSHKA_TRACE: '1',
       },
     }),
   );
@@ -407,6 +408,45 @@ describe('one project, end to end', () => {
     expect(types).toEqual(expect.arrayContaining(['project_started', 'pieces_added', 'spawn', 'agent_joined', 'edit_start', 'edit_done', 'task_done', 'problem_seen', 'check_added', 'stage_done', 'finished']));
     expect(fs.readFileSync(path.join(meta, 'decisions.jsonl'), 'utf8').trim().split('\n').length).toBeGreaterThanOrEqual(5);
     expect(JSON.parse(fs.readFileSync(path.join(meta, 'server.json'), 'utf8'))).toMatchObject({ token });
+  });
+
+  it('notes what it was asked, when told to: tool calls, hook events, requests and pushes', async () => {
+    const raw = fs.readFileSync(path.join(dir, '.matryoshka', 'trace.jsonl'), 'utf8');
+    const lines = raw.trim().split('\n').map((line) => JSON.parse(line));
+    const of = (via: string) => lines.filter((l) => l.via === via);
+    expect(lines.every((l) => typeof l.at === 'string' && !Number.isNaN(Date.parse(l.at)))).toBe(true);
+
+    // Tool calls, with who called, how long it took and the gist of the answer.
+    // The first calls came before there was a project, and were refused.
+    expect(of('mcp')[0]).toMatchObject({ ok: false, agent: null });
+    expect(of('mcp')[0].says).toMatch(/matryoshka:start/);
+    expect(of('mcp').find((l) => l.tool === 'start_project')).toMatchObject({ ok: true, agent: null, given: { request: '동네 빵집 예약 사이트. 간단하게.' }, says: { resumed: false, stage: 'planning' } });
+    const taken = of('mcp').find((l) => l.tool === 'next_task' && l.says?.kind === 'piece');
+    expect(taken).toMatchObject({ ok: true, agent: 1, says: { kind: 'piece', piece: { id: 'pc_001' } } });
+    expect(typeof taken.ms).toBe('number');
+    // What the model is told every time is not copied.
+    expect(taken.says).not.toHaveProperty('instructions');
+    expect(of('mcp').some((l) => l.tool === 'wait_for_work' && l.says?.status === 'finished')).toBe(true);
+    expect(of('mcp').find((l) => l.tool === 'add_pieces')?.given.pieces).toMatch(/^\d+ items$/);
+
+    // Hook events, with the agent's number worked out from its id.
+    expect(of('hook').find((l) => l.event === 'join')).toMatchObject({ number: 1 });
+    expect(of('hook').find((l) => l.event === 'pre_edit' && l.agent === 3)).toMatchObject({ file: 'src/components/Piece3.tsx' });
+    expect(of('hook').some((l) => l.event === 'pre_edit' && typeof l.answer?.deny === 'string')).toBe(true);
+    expect(of('hook').some((l) => l.event === 'stop' && l.agent === 0)).toBe(true);
+
+    // Requests from the page, the refused ones too, and the stream it listens on.
+    expect(of('http').find((l) => l.path === '/api/memos' && l.status === 200)).toMatchObject({ method: 'POST' });
+    // A refused request is noted without what it carried.
+    expect(of('http').find((l) => l.path === '/api/memos' && l.status === 401)).not.toHaveProperty('given');
+    expect(of('http').some((l) => l.path === '/api/memos' && l.given?.text === '더 크게')).toBe(true);
+    expect(of('http').some((l) => l.status === 401)).toBe(true);
+    expect(of('http').some((l) => l.status === 403)).toBe(true);
+    expect(of('http').some((l) => l.path === '/api/events' && l.stream === true)).toBe(true);
+    expect(of('http').some((l) => l.path === '/api/hook')).toBe(false);
+    expect(of('http').some((l) => l.path === '/')).toBe(false);
+    // The token is in none of it.
+    expect(raw.split('\n').filter((line) => line.includes(token))).toEqual([]);
   });
 
   it('answers a malformed address with 400, not a crash', async () => {
