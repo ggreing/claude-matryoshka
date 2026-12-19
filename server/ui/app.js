@@ -56,6 +56,10 @@ let lostAt = 0;
 const ui = {
   tab: null,
   tabChosen: false,
+  /** The record tab: what the server last said, and whether it is being asked. */
+  record: { data: null, loading: false, failed: false, asked: '', at: 0, timer: 0 },
+  /** I pressed finish on this page: show me the record once it is finished. */
+  wantRecord: false,
   sawPieces: false,
   sawApp: false,
   boardStage: null,
@@ -166,6 +170,13 @@ function whereOf(task) {
   return task.anchor?.label ?? '전체';
 }
 /** What a task is called on the timeline and in the lists. */
+/** Where a check's error was seen: "빌드 오류 · src/components/Hero.tsx 12줄". */
+function checkWhere(t) {
+  const kind = t.check?.source === 'build' ? '빌드 오류' : '실행 오류';
+  const at = t.file ? ` · ${t.file}${t.check?.line ? ` ${t.check.line}줄` : ''}` : t.anchor?.screen ? ` · ${t.anchor.screen} 화면` : '';
+  return kind + at;
+}
+
 function taskName(task, numbers) {
   if (task.kind === 'memo') return `메모 ${numbers.get(task.id)}`;
   if (task.kind === 'redo') return '결정 변경';
@@ -273,6 +284,8 @@ function tabsFor() {
   if (!state.profile && !state.finished) list.push('start');
   list.push('plan', 'pieces');
   if (preview) list.push('app');
+  // What was made, by whom: once there is something to tell.
+  if (state.pieces.length > 0) list.push('record');
   return list;
 }
 
@@ -293,12 +306,17 @@ function renderPreview(numbers) {
     if (!ui.tabChosen && ui.tab !== 'start') ui.tab = 'app';
   }
   const appOpen = !planning() || preview?.status !== 'off';
+  // A fourth time: to the record, when I press finish here.
+  if (ui.wantRecord && state.finished) {
+    ui.wantRecord = false;
+    if (tabs.includes('record')) ui.tab = 'record';
+  }
   if (!tabs.includes(ui.tab) || (ui.tab === 'pieces' && !hasPieces) || (ui.tab === 'app' && !appOpen)) {
     ui.tab = ui.tab === null && tabs[0] === 'start' ? 'start' : hasPieces ? 'pieces' : 'plan';
     ui.tabChosen = false;
   }
 
-  const label = { start: '시작 질문', plan: '기획서', pieces: '조각' };
+  const label = { start: '시작 질문', plan: '기획서', pieces: '조각', record: '기록' };
   setHtml($('tabs'), tabs
     .flatMap((id) => {
       if (id === 'app') {
@@ -315,7 +333,7 @@ function renderPreview(numbers) {
       }
       const off = id === 'pieces' && !hasPieces;
       const n = id === 'pieces' && hasPieces ? `<span class="tn">${state.pieces.filter((p) => p.stage === boardStage()).length}</span>` : '';
-      return [`<button type="button" role="tab" class="tab" data-tab="${id}" aria-controls="body" aria-selected="${ui.tab === id}" tabindex="${ui.tab === id ? 0 : -1}"${off ? ' disabled title="디자인 단계에서 조각을 나누면 열립니다"' : ''}>${label[id]}${n}</button>`];
+      return [`<button type="button" role="tab" class="tab${id === 'record' ? ' rtab' : ''}" data-tab="${id}" aria-controls="body" aria-selected="${ui.tab === id}" tabindex="${ui.tab === id ? 0 : -1}"${off ? ' disabled title="디자인 단계에서 조각을 나누면 열립니다"' : ''}>${label[id]}${n}</button>`];
     })
     .join(''));
 
@@ -345,7 +363,11 @@ function renderPreview(numbers) {
   const body = $('body');
   const changedTab = body.dataset.tab !== ui.tab;
   body.dataset.tab = ui.tab;
-  setHtml(body, ui.tab === 'start' ? startSheet() : ui.tab === 'plan' ? planSheet(numbers) : boardSheet(numbers, stage));
+  if (ui.tab === 'record') {
+    if (!ui.record.data && !ui.record.loading) loadRecord();
+    else refreshRecord();
+  }
+  setHtml(body, ui.tab === 'start' ? startSheet() : ui.tab === 'plan' ? planSheet(numbers) : ui.tab === 'record' ? recordSheet() : boardSheet(numbers, stage));
   if (changedTab) body.scrollTop = 0;
 }
 
@@ -535,6 +557,29 @@ function renderMine(numbers) {
         .join('')
     : '<p class="empty">아직 남긴 메모가 없습니다. 미리보기에서 고칠 곳을 누르거나, 기획서의 항목이나 조각 옆의 “메모”를 누르거나, 아래에 적으면 작업을 멈추지 않고 반영합니다.</p>');
 
+  // Under my memos: what the app itself reported and an agent was given to fix. Not mine, so not orange.
+  const checks = state.tasks.filter((t) => t.kind === 'check');
+  const shownChecks = [...checks].reverse().sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done')).slice(0, 8);
+  setHtml($('checks'), shownChecks.length
+    ? `<p class="ckh"><b>점검</b><span>앱이 알린 오류 · ${checks.filter((t) => t.status !== 'done').length ? `고치는 중 ${checks.filter((t) => t.status !== 'done').length}` : '모두 고침'}</span></p>` +
+      shownChecks
+        .map((t) => {
+          let st;
+          if (t.status === 'done') {
+            st = t.agent
+              ? `<span class="ms">${av(t.agent)}<span>고쳤습니다 · ${dur((Date.parse(t.doneAt) - Date.parse(t.createdAt)) / 1000)}</span></span>${t.summary ? `<p class="msum">${esc(t.summary)}</p>` : ''}`
+              : '<span class="ms"><span>다음 저장에서 사라졌습니다</span></span>';
+          } else if (t.status === 'working') {
+            st = `<span class="ms">${av(t.agent)}<span>고치는 중 · ${dur((now - Date.parse(t.takenAt)) / 1000)}째</span></span>`;
+          } else {
+            const owner = waitOwner(t);
+            st = `<span class="ms ${state.resting || state.finished ? 'held' : 'wait'}">${owner ? av(owner) : ''}<span>${esc(waitReason(t))}</span></span>`;
+          }
+          return `<div class="memo ck${t.status === 'done' ? ' done' : ''}" data-check="${esc(t.id)}"><span class="no ck${t.status === 'done' ? ' done' : ''}">${t.status === 'done' ? CHECK : '!'}</span><span class="mb"><span class="mt">${esc(t.text)}</span><span class="mw">${esc(checkWhere(t))}</span></span>${st}</div>`;
+        })
+        .join('')
+    : '');
+
   // The target of the next memo: gone if the thing it pointed at is gone.
   if (ui.target?.piece && !pieceById(ui.target.piece)) ui.target = null;
   const target = $('target');
@@ -717,6 +762,8 @@ function feedWords(item, numbers) {
     case 'task_taken':
       if (task?.kind === 'memo') return { line: `${name}를 맡았습니다.` };
       return { line: task?.kind === 'check' ? '점검에서 나온 오류를 고칩니다.' : '바뀐 결정에 맞춰 그 부분을 다시 만듭니다.', sub: task?.text };
+    case 'check':
+      return { head: '점검', line: `${d.source === 'build' ? '빌드 오류' : '실행 오류'}가 남아 있어 에이전트에게 맡깁니다.`, sub: task ? `${d.file ? `${d.file} · ` : ''}${task.text}` : '' };
     case 'task_passed':
       return { line: `${name}를 에이전트 ${nn(d.to)}에게 넘겼습니다.`, sub: '고칠 파일을 그 에이전트가 만드는 중이라, 이어서 고칩니다.' };
     case 'task_done':
@@ -869,6 +916,11 @@ addEventListener('message', (event) => {
     drawHover();
   } else if (m.type === 'picked') {
     openPop(m);
+  } else if (m.type === 'problem') {
+    // The page threw. The server watches it, and hands it to an agent if it stays.
+    if (typeof m.message === 'string' && state && !state.finished) {
+      post('/api/problems', { message: m.message.slice(0, 600), file: typeof m.file === 'string' ? m.file.slice(0, 300) : null, screen: screenNow()?.name ?? null }).catch(() => {});
+    }
   } else if (m.type === 'broken') {
     pv.broken = { message: typeof m.message === 'string' ? m.message.slice(0, 160) : '' };
     drawBroke();
@@ -1331,9 +1383,12 @@ function drawBroke() {
   const on = Boolean(pv.broken) && ui.tab === 'app' && appLive();
   const words = !on
     ? ''
-    : whereabouts().length
-      ? '에이전트가 파일을 고치는 중이라 앱이 잠깐 멈췄습니다 · 다음 저장에서 돌아옵니다'
-      : '앱이 그려지지 않습니다 · 메모로 알려 주면 에이전트가 고칩니다';
+    : // An error that stayed long enough to become a check is not somebody's half-done edit.
+      state.tasks.some((t) => t.kind === 'check' && t.status !== 'done')
+      ? '앱이 그려지지 않습니다 · 점검이 이 오류를 에이전트에게 맡겼습니다'
+      : whereabouts().length
+        ? '에이전트가 파일을 고치는 중이라 앱이 잠깐 멈췄습니다 · 다음 저장에서 돌아옵니다'
+        : '앱이 그려지지 않습니다 · 오류가 남아 있으면 점검이 에이전트에게 맡깁니다';
   setHtml($('broke'), on ? `<span class="eg why" title="${esc(pv.broken.message)}">${words}</span>` : '');
 }
 
@@ -1458,6 +1513,132 @@ function showHandOf(n) {
   const well = $('well');
   well.scrollTop = Math.max(0, h.box[1] * pv.z + $('sheet').offsetTop - well.clientHeight / 3);
   return true;
+}
+
+// ---------------------------------------------------------------- the record
+//
+// Who built what, what I asked for and what came of it, what was decided. The server puts it
+// together from the activity log, so it reads the same for a project opened again later.
+
+function loadRecord() {
+  const rec = ui.record;
+  if (rec.loading) return;
+  rec.loading = true;
+  rec.asked = state?.updatedAt ?? '';
+  fetch('/api/record', { headers: { 'x-mx-token': token } })
+    .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
+    .then(
+      (body) => {
+        rec.data = body.record ?? null;
+        rec.failed = false;
+      },
+      () => {
+        rec.failed = true;
+      },
+    )
+    .finally(() => {
+      rec.loading = false;
+      rec.at = performance.now();
+      if (ui.tab === 'record') render();
+    });
+}
+
+/** Keep the record fresh while it is being looked at, without asking on every change. */
+function refreshRecord() {
+  const rec = ui.record;
+  if (ui.tab !== 'record' || rec.loading || rec.asked === state.updatedAt) return;
+  const wait = Math.max(0, 2500 - (performance.now() - rec.at));
+  if (rec.timer) return;
+  rec.timer = setTimeout(() => {
+    rec.timer = 0;
+    if (ui.tab === 'record') loadRecord();
+  }, rec.data ? wait : 0);
+}
+
+function recordSheet() {
+  const r = ui.record.data;
+  if (!r) {
+    return `<div class="doc"><section class="sec"><h3>기록</h3><div><p class="writing">${ui.record.failed ? '기록을 읽지 못했습니다. 다시 연결되면 보입니다' : '기록을 읽는 중'}</p></div></section></div>`;
+  }
+  const hm = (iso) => {
+    const d = new Date(iso);
+    return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  };
+  const sec = (ms) => dur(ms / 1000);
+  const where = state.finished ? '완료' : r.builtAt ? '다 만들었고, 메모를 받는 중' : '만드는 중 · 지금까지의 기록';
+  const n = r.totals;
+  const figures = [
+    ['일한 시간', sec(r.workMs)],
+    ['에이전트', `${n.agents}명`],
+    ['만든 조각', `${n.pieces}개`],
+    ['편집', `${n.edits}번`],
+    ['내 메모', `${n.memos}개`],
+    ['결정', n.changed ? `${n.decisions}건 · 바꾼 것 ${n.changed}` : `${n.decisions}건`],
+    ['점검', `${n.checks}건`],
+  ];
+  const head = `<header class="rec-h"><p class="rec-s">${where}</p><p class="rec-q">${esc(r.request)}</p><dl class="rec-n">${figures.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></header>`;
+
+  const who = (p) => {
+    if (!p.builtBy) return '<span class="rec-d">아직</span>';
+    const more = p.polishedBy.filter((x) => x !== p.builtBy);
+    return av(p.builtBy) + (more.length ? `<span class="rec-d">다듬음</span>${more.map(av).join('')}` : p.polishedBy.length ? '<span class="rec-d">다듬음</span>' : '');
+  };
+  const built = r.screens
+    .map(
+      (s) =>
+        `<section class="sec"><h3>${esc(s.name)}<small>조각 ${s.pieces.length}개</small></h3><ul class="rec-l">${s.pieces
+          .map(
+            (p) =>
+              `<li><span class="rec-a">${who(p)}</span><span class="rec-b"><b>${esc(p.name)}</b><span class="rec-d">${STAGE_NAMES[p.stage] ?? ''} · ${esc(p.file)}</span>${p.summary ? `<span class="rec-x">${esc(p.summary)}</span>` : ''}</span><span class="rec-c">${p.ms ? sec(p.ms) : ''}${p.edits ? ` · 편집 ${p.edits}` : ''}</span></li>`,
+          )
+          .join('')}</ul></section>`,
+    )
+    .join('');
+
+  const result = (t) =>
+    t.status === 'done'
+      ? t.agent === null
+        ? '<span class="rec-d">다음 저장에서 사라짐</span>'
+        : `${av(t.agent)}<span class="rec-d">${t.tookMs === null ? '' : `${sec(t.tookMs)} 만에`}</span>`
+      : `<span class="rec-d">${t.status === 'working' ? '고치는 중' : '기다리는 중'}</span>`;
+  const memos = r.memos.length
+    ? `<section class="sec"><h3>내 메모<small>${r.memos.length}개</small></h3><ul class="rec-l">${r.memos
+        .map(
+          (t) =>
+            `<li><span class="rec-a"><span class="no${t.status === 'done' ? ' done' : ''}">${t.n}</span></span><span class="rec-b"><b>${esc(t.text)}</b>${t.where ? `<span class="rec-d">${esc(t.where)}</span>` : ''}${t.summary ? `<span class="rec-x">${esc(t.summary)}</span>` : ''}</span><span class="rec-c">${result(t)}</span></li>`,
+        )
+        .join('')}</ul></section>`
+    : '';
+  const decided = (d) => {
+    if (d.changedFrom) return `내가 바꿈 · 대리인은 “${esc(d.changedFrom)}”`;
+    if (d.decidedBy === 'user') return '내가 정함';
+    const sure = d.confidence === null ? '' : ` · 확신 ${Math.round(d.confidence * 100)}%`;
+    return `대리인${sure}${d.unsure ? ' · 확신 낮음' : ''}`;
+  };
+  const decisions = r.decisions.length
+    ? `<section class="sec"><h3>결정<small>${r.decisions.length}건</small></h3><ul class="rec-l">${r.decisions
+        .map((d) => `<li><span class="rec-a">${d.askedBy ? av(d.askedBy) : '<span class="rec-d">작업자</span>'}</span><span class="rec-b"><b>${esc(d.question)}</b><span class="rec-x">${d.chosen === null ? '아직 정해지지 않음' : esc(d.chosen)}</span></span><span class="rec-c"><span class="rec-d">${decided(d)}</span></span></li>`)
+        .join('')}</ul></section>`
+    : '';
+  const checks = r.checks.length
+    ? `<section class="sec"><h3>점검<small>앱이 알린 오류 ${r.checks.length}건</small></h3><ul class="rec-l">${r.checks
+        .map(
+          (t) =>
+            `<li><span class="rec-a"><span class="no ck${t.status === 'done' ? ' done' : ''}">!</span></span><span class="rec-b"><b class="mono">${esc(t.text)}</b><span class="rec-d">${t.source === 'build' ? '빌드 오류' : '실행 오류'}${t.file ? ` · ${esc(t.file)}` : ''}</span>${t.summary ? `<span class="rec-x">${esc(t.summary)}</span>` : ''}</span><span class="rec-c">${result(t)}</span></li>`,
+        )
+        .join('')}</ul></section>`
+    : '';
+  const agents = r.agents.length
+    ? `<section class="sec"><h3>에이전트<small>${r.agents.length}명</small></h3><ul class="rec-l">${r.agents
+        .map(
+          (a) =>
+            `<li><span class="rec-a">${av(a.n)}</span><span class="rec-b"><span class="rec-x">만든 조각 ${a.built}${a.polished ? ` · 다듬은 조각 ${a.polished}` : ''}${a.tasks ? ` · 메모·점검 ${a.tasks}` : ''} · 편집 ${a.edits}번</span></span><span class="rec-c">${sec(a.ms)}</span></li>`,
+        )
+        .join('')}${r.worker.edits || r.worker.tasks ? `<li><span class="rec-a"><span class="rec-d">작업자</span></span><span class="rec-b"><span class="rec-x">공용 파일과 화면 뼈대 · 편집 ${r.worker.edits}번${r.worker.tasks ? ` · 메모 ${r.worker.tasks}` : ''}</span></span><span class="rec-c"></span></li>` : ''}</ul></section>`
+    : '';
+  const marks = [['시작', r.startedAt], ...r.stages.map((s) => [s.stage === 'done' ? '다 만듦' : `${STAGE_NAMES[s.stage] ?? s.stage} 시작`, s.at]), ...(r.finishedAt ? [['완료', r.finishedAt]] : [])];
+  const times = `<section class="sec"><h3>시간</h3><div><p class="rec-t">${marks.map(([k, at]) => `<span><b>${hm(at)}</b> ${k}</span>`).join('')}</p>${r.idleMs ? `<p class="rec-d">2분 넘게 아무 일도 없던 시간(${sec(r.idleMs)})은 일한 시간에서 뺐습니다.</p>` : ''}</div></section>`;
+  return `<div class="doc rec">${head}${built}${memos}${decisions}${checks}${agents}${times}</div>`;
 }
 
 // ---------------------------------------------------------------- my memos on the page
@@ -1853,7 +2034,9 @@ $('inc').addEventListener('click', () => setCount(1));
 $('pause').addEventListener('click', () => act(post('/api/pause', { on: !state.paused })));
 $('low').addEventListener('click', () => act(post('/api/settings', { stopOnLowConfidence: !state.settings.stopOnLowConfidence })));
 $('finish').addEventListener('click', () => {
-  if (confirm('완료할까요? 에이전트는 하던 조각까지만 끝내고 멈춥니다.')) act(post('/api/finish'));
+  if (!confirm('완료할까요? 에이전트는 하던 조각까지만 끝내고 멈춥니다.')) return;
+  ui.wantRecord = true;
+  act(post('/api/finish'));
 });
 $('tl-toggle').addEventListener('click', () => {
   const min = $('app').classList.toggle('tl-min');

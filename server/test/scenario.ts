@@ -81,6 +81,8 @@ export async function scene(
     app?: 'real' | 'fake';
     /** With a real app: a folder whose installed packages are used instead of installing again. */
     modules?: string;
+    /** Send agents to the app's errors, as the server does, once an error has stayed this long (ms). */
+    checks?: number;
   } = {},
 ): Promise<Scene> {
   const agents = opts.agents ?? 10;
@@ -88,7 +90,7 @@ export async function scene(
   const total = opts.seconds ?? (until === 'start' ? 12 : until === 'plan' ? 75 : 260);
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mx-scene-')));
   let behind = total * 1000;
-  const project = new Project(dir, { now: () => Date.now() - behind, staleMs: 3_600_000 });
+  const project = new Project(dir, { now: () => Date.now() - behind, staleMs: 3_600_000, ...(opts.checks ? { settleMs: opts.checks } : {}) });
   /** Move the story to `sec` seconds after its start. */
   const at = (sec: number) => (behind = Math.max(0, (total - sec) * 1000));
   const abs = (file: string) => path.join(dir, file);
@@ -243,6 +245,12 @@ export async function scene(
           templateDir,
           runner,
           workspace: async () => new URL(http!.url).origin,
+          // As the server wires it (index.ts).
+          onBuild: (word) => {
+            if (word.saved) project.fileSaved(word.file);
+            else if (word.ok) project.clearProblems('build', word.file);
+            else project.reportProblem({ source: 'build', file: word.file, message: word.message ?? 'The file does not build.', line: word.line ?? null });
+          },
           ...(opts.modules ? { install: linkModules(opts.modules) } : {}),
         })
       : opts.app === 'fake'
@@ -255,12 +263,14 @@ export async function scene(
     fs.cpSync(path.join(import.meta.dirname, 'fixtures/bakery'), path.join(dir, 'src'), { recursive: true });
   }
   const handle = http;
+  const checking = opts.checks ? setInterval(() => project.checkProblems(), Math.min(500, opts.checks)) : null;
   return {
     project,
     http: handle,
     dir,
     preview,
     async close() {
+      if (checking) clearInterval(checking);
       if (preview instanceof Preview) await preview.stop();
       await handle.close();
       fs.rmSync(dir, { recursive: true, force: true });

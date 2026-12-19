@@ -36675,6 +36675,170 @@ var MIN_AGENTS = 1;
 var MAX_AGENTS = 20;
 var DEFAULT_AGENTS = 10;
 
+// server/src/record.ts
+var IDLE_GAP_MS = 2 * 6e4;
+function lastOf(list, test) {
+  for (let i = list.length - 1; i >= 0; i--) if (test(list[i])) return list[i];
+  return void 0;
+}
+function buildRecord(state, activity) {
+  const lines = activity.filter((l) => l && typeof l.at === "string" && typeof l.type === "string" && Number.isFinite(Date.parse(l.at)));
+  const at = (l) => Date.parse(l.at);
+  const first = lines[0] ? at(lines[0]) : Date.parse(state.createdAt);
+  const last = lines.length ? at(lines[lines.length - 1]) : Date.parse(state.updatedAt);
+  let idleMs = 0;
+  for (let i = 1; i < lines.length; i++) {
+    const gap = at(lines[i]) - at(lines[i - 1]);
+    if (gap > IDLE_GAP_MS) idleMs += gap;
+  }
+  const held = /* @__PURE__ */ new Map();
+  const open2 = (id, agent, from) => {
+    const list = held.get(id) ?? [];
+    const lastOne = list[list.length - 1];
+    if (lastOne && lastOne.to === null) lastOne.to = from;
+    list.push({ agent, from, to: null });
+    held.set(id, list);
+  };
+  const close = (id, agent, to) => {
+    const list = held.get(id) ?? [];
+    const stretch = lastOf(list, (h) => h.to === null && h.agent === agent) ?? lastOf(list, (h) => h.to === null);
+    if (stretch) stretch.to = to;
+    else {
+      list.push({ agent, from: to, to });
+      held.set(id, list);
+    }
+  };
+  const stages = [];
+  let finishedAt = null;
+  const edits = [];
+  for (const l of lines) {
+    const agent = Number.isInteger(l.agent) ? l.agent : 0;
+    if ((l.type === "piece_taken" || l.type === "task_taken") && typeof l.id === "string") open2(l.id, agent, at(l));
+    else if ((l.type === "piece_done" || l.type === "task_done") && typeof l.id === "string") close(l.id, agent, at(l));
+    else if (l.type === "edit_done" && typeof l.file === "string") edits.push({ agent, file: l.file, at: at(l) });
+    else if (l.type === "stage" && typeof l.stage === "string") stages.push({ stage: l.stage, at: l.at });
+    else if (l.type === "finished") finishedAt = l.at;
+    else if (l.type === "project_started" && finishedAt) finishedAt = null;
+  }
+  const spent = (id) => (held.get(id) ?? []).reduce((sum, h) => sum + Math.max(0, (h.to ?? last) - h.from), 0);
+  const editsOf = /* @__PURE__ */ new Map();
+  const agentEdits = /* @__PURE__ */ new Map();
+  const fileOf = /* @__PURE__ */ new Map();
+  for (const p of state.pieces) fileOf.set(p.id, p.file);
+  for (const t of state.tasks) fileOf.set(t.id, t.file);
+  for (const e of edits) {
+    agentEdits.set(e.agent, (agentEdits.get(e.agent) ?? 0) + 1);
+    let owner = null;
+    let ownerFrom = -1;
+    let ownerExact = false;
+    for (const [id, list] of held) {
+      const stretch = lastOf(list, (h) => h.agent === e.agent && h.from <= e.at && e.at <= (h.to ?? last));
+      if (!stretch) continue;
+      const file2 = fileOf.get(id);
+      const exact = file2 === e.file;
+      if (!exact && file2 !== null) continue;
+      if (exact && !ownerExact || exact === ownerExact && stretch.from >= ownerFrom) {
+        owner = id;
+        ownerFrom = stretch.from;
+        ownerExact = exact;
+      }
+    }
+    if (owner) editsOf.set(owner, (editsOf.get(owner) ?? 0) + 1);
+  }
+  const pieces = state.pieces.map((p) => {
+    const stretches = held.get(p.id) ?? [];
+    const finished = stretches.filter((h) => h.to !== null);
+    return {
+      id: p.id,
+      screen: p.screen,
+      name: p.name,
+      file: p.file,
+      stage: p.stage,
+      builtBy: finished[0]?.agent ?? (p.status === "waiting" ? null : p.agent),
+      polishedBy: [...new Set(finished.slice(1).map((h) => h.agent))],
+      ms: spent(p.id),
+      edits: editsOf.get(p.id) ?? 0,
+      summary: p.summary,
+      done: p.status === "done" || p.status === "polishing"
+    };
+  });
+  const screens = [];
+  for (const { screen, ...piece } of pieces) {
+    let group = screens.find((s) => s.name === screen);
+    if (!group) screens.push(group = { name: screen, pieces: [] });
+    group.pieces.push(piece);
+  }
+  let memoNo = 0;
+  const tasks = state.tasks.map((t) => ({
+    id: t.id,
+    kind: t.kind,
+    n: t.kind === "memo" ? memoNo += 1 : null,
+    text: t.text,
+    where: t.anchor?.label ?? null,
+    file: t.file,
+    source: t.check?.source ?? null,
+    agent: t.agent,
+    status: t.status,
+    tookMs: t.doneAt ? Math.max(0, Date.parse(t.doneAt) - Date.parse(t.createdAt)) : null,
+    edits: editsOf.get(t.id) ?? 0,
+    summary: t.summary
+  }));
+  const agentNumbers = /* @__PURE__ */ new Set();
+  for (const list of held.values()) for (const h of list) if (h.agent > 0) agentNumbers.add(h.agent);
+  const agents = [...agentNumbers].sort((a, b) => a - b).map((n) => {
+    let ms = 0;
+    for (const list of held.values()) for (const h of list) if (h.agent === n) ms += Math.max(0, (h.to ?? last) - h.from);
+    return {
+      n,
+      built: pieces.filter((p) => p.builtBy === n).length,
+      polished: pieces.filter((p) => p.polishedBy.includes(n)).length,
+      tasks: tasks.filter((t) => t.agent === n && t.status === "done").length,
+      edits: agentEdits.get(n) ?? 0,
+      ms
+    };
+  });
+  const decisions = state.decisions.map((d) => {
+    const label = (key) => key === null ? null : d.options.find((o) => o.key === key)?.label ?? key;
+    const override = lastOf(state.overrides, (o) => o.decisionId === d.id);
+    return {
+      id: d.id,
+      question: d.question,
+      askedBy: d.askedBy,
+      chosen: label(d.chosen),
+      decidedBy: d.decidedBy,
+      confidence: d.proxy?.confidence ?? null,
+      unsure: d.flags.includes("unsure"),
+      changedFrom: override && override.proxyChoiceLabel !== override.userChoiceLabel ? override.proxyChoiceLabel : null
+    };
+  });
+  return {
+    request: state.request,
+    startedAt: new Date(first).toISOString(),
+    builtAt: lastOf(stages, (s) => s.stage === "done")?.at ?? null,
+    finishedAt,
+    lastAt: new Date(last).toISOString(),
+    workMs: Math.max(0, last - first - idleMs),
+    idleMs,
+    stages,
+    totals: {
+      agents: agents.length,
+      pieces: pieces.filter((p) => p.done).length,
+      edits: edits.length,
+      memos: tasks.filter((t) => t.kind === "memo").length,
+      decisions: decisions.length,
+      changed: decisions.filter((d) => d.changedFrom !== null).length,
+      checks: tasks.filter((t) => t.kind === "check").length
+    },
+    screens,
+    agents,
+    worker: { edits: agentEdits.get(0) ?? 0, tasks: tasks.filter((t) => t.agent === 0 && t.status === "done").length },
+    memos: tasks.filter((t) => t.kind === "memo"),
+    checks: tasks.filter((t) => t.kind === "check"),
+    redos: tasks.filter((t) => t.kind === "redo"),
+    decisions
+  };
+}
+
 // server/src/verdict.ts
 var BASE_THRESHOLD = { low: 0.6, medium: 0.7, high: 0.85 };
 var CALL_CAP = 4;
@@ -36700,6 +36864,11 @@ function judge(input2) {
 }
 
 // server/src/store.ts
+var CHECK_SETTLE_MS = 6e3;
+var CHECK_TRIES = 3;
+var CHECK_TRIES_FILE = 6;
+var CHECKS_OPEN = 5;
+var PROBLEMS_KEPT = 40;
 var ProjectError = class extends Error {
 };
 var PROFILE_LABELS = {
@@ -36727,6 +36896,10 @@ var Project = class extends EventEmitter {
   attended = false;
   clock;
   staleMs;
+  settleMs;
+  /** When each file was last edited, by anyone the hooks saw. Not kept across restarts. */
+  editedAt = /* @__PURE__ */ new Map();
+  anyEditAt = 0;
   constructor(dir, opts = {}) {
     super();
     this.setMaxListeners(0);
@@ -36734,6 +36907,7 @@ var Project = class extends EventEmitter {
     this.metaDir = path.join(this.dir, ".matryoshka");
     this.clock = opts.now ?? Date.now;
     this.staleMs = opts.staleMs ?? 10 * 6e4;
+    this.settleMs = opts.settleMs ?? CHECK_SETTLE_MS;
     const file2 = path.join(this.metaDir, "state.json");
     if (fs.existsSync(file2)) {
       const parsed = JSON.parse(fs.readFileSync(file2, "utf8"));
@@ -36763,6 +36937,21 @@ var Project = class extends EventEmitter {
   }
   snapshot() {
     return structuredClone(this.require());
+  }
+  /** The record of the project, put together again from the activity log (record.ts). */
+  record() {
+    const file2 = path.join(this.metaDir, "activity.jsonl");
+    const lines = [];
+    if (fs.existsSync(file2)) {
+      for (const text of fs.readFileSync(file2, "utf8").split("\n")) {
+        if (!text) continue;
+        try {
+          lines.push(JSON.parse(text));
+        } catch {
+        }
+      }
+    }
+    return buildRecord(this.require(), lines);
   }
   snapshotOrNull() {
     return this.state ? structuredClone(this.state) : null;
@@ -37176,8 +37365,113 @@ ${this.memoLine(t)}`).join("")
     task.summary = summary.trim().slice(0, 300) || null;
     task.doneAt = this.iso();
     if (n > 0) this.agent(n).lastSeenAt = task.doneAt;
+    if (task.kind === "check" && s.problems) s.problems = s.problems.filter((p) => p.task !== id);
     this.say(n === 0 ? "worker" : "agent", "task_done", { task: id }, n || void 0);
     this.commit({ type: "task_done", agent: n, id });
+  }
+  // ---- checks: errors of the app being built (M2-5)
+  /**
+   * The app reported an error: the dev server could not build a file, or the page threw while
+   * running. It is only noted here. checkProblems decides whether it becomes a task.
+   */
+  reportProblem(input2) {
+    const s = this.state;
+    if (!s || s.finished || !(s.stage === "design" || s.stage === "develop" || s.stage === "done")) return;
+    const message2 = String(input2.message ?? "").replace(/https?:\/\/(127\.0\.0\.1|localhost):\d+/g, "").replace(/\?[tv]=[\w.-]+/g, "").replace(/\s+/g, " ").trim().slice(0, 300);
+    if (!message2) return;
+    let file2 = input2.file ? this.rel(input2.file) : null;
+    if (file2 && (file2.startsWith("node_modules/") || file2.startsWith(".matryoshka/"))) file2 = null;
+    const source = input2.source === "build" ? "build" : "runtime";
+    const line = Number.isInteger(input2.line) && input2.line > 0 ? input2.line : null;
+    const key = `${source}|${file2 ?? ""}|${message2.slice(0, 120)}`;
+    const list = s.problems ??= [];
+    const now = this.iso();
+    const had = list.find((p) => p.key === key);
+    if (had) {
+      had.seenAt = now;
+      if (line !== null) had.line = line;
+      return;
+    }
+    if (list.length >= PROBLEMS_KEPT) list.splice(0, list.length - PROBLEMS_KEPT + 1);
+    list.push({ key, source, file: file2, message: message2, line, screen: input2.screen ? String(input2.screen).slice(0, 80) : null, seenAt: now, task: null });
+    this.commit({ type: "problem_seen", source, file: file2 });
+  }
+  /** A file was written, by an agent or by hand: errors seen before this moment may be gone with it. */
+  fileSaved(file2) {
+    const rel = this.rel(file2);
+    if (rel && this.state?.problems?.length) this.touched(rel);
+  }
+  /** The dev server built this file again: its build errors are over. */
+  clearProblems(source, file2) {
+    const s = this.state;
+    const rel = this.rel(file2);
+    if (!s?.problems || !rel) return;
+    const gone = s.problems.filter((p) => p.source === source && p.file === rel);
+    if (gone.length === 0) return;
+    for (const p of gone) this.dropProblem(p);
+    this.commit({ type: "problem_gone", source, file: rel });
+  }
+  /**
+   * Turn errors that have stayed into check tasks. Called every couple of seconds by the server.
+   * An error is left alone while someone is working on its file, and forgotten when the file
+   * changed after it was last seen and it did not come back.
+   */
+  checkProblems() {
+    const s = this.state;
+    if (!s?.problems?.length || s.finished || s.paused) return;
+    const now = this.clock();
+    let changed = false;
+    for (const p of [...s.problems]) {
+      const seen = Date.parse(p.seenAt);
+      const edited = p.file ? this.editedAt.get(p.file) ?? 0 : this.anyEditAt;
+      if (edited > seen) {
+        if (now - edited >= this.settleMs) {
+          this.dropProblem(p);
+          changed = true;
+        }
+        continue;
+      }
+      if (p.task || now - seen < this.settleMs) continue;
+      if (p.file ? this.fileOwner(p.file) !== null : s.agents.some((a) => a.live && a.editing)) continue;
+      const tries = s.problemTries?.[p.key] ?? 0;
+      const fileKey = `file|${p.file ?? ""}`;
+      const fileTries = s.problemTries?.[fileKey] ?? 0;
+      if (tries >= CHECK_TRIES || fileTries >= CHECK_TRIES_FILE) continue;
+      if (s.tasks.filter((t) => t.kind === "check" && t.status !== "done").length >= CHECKS_OPEN) continue;
+      const piece = p.file ? this.latestPieceFor(p.file) : void 0;
+      const task = this.newTask({
+        kind: "check",
+        text: p.message,
+        anchor: p.screen || piece ? { ...piece ? { label: piece.name } : {}, ...p.screen ? { screen: p.screen } : {} } : null,
+        file: p.file,
+        piece: piece?.id ?? null,
+        decision: null,
+        for: "agent"
+      });
+      task.check = { source: p.source, line: p.line };
+      p.task = task.id;
+      (s.problemTries ??= {})[p.key] = tries + 1;
+      s.problemTries[fileKey] = fileTries + 1;
+      this.say("worker", "check", { task: task.id, source: p.source, file: p.file });
+      this.commit({ type: "check_added", id: task.id, source: p.source, file: p.file });
+    }
+    if (changed) this.commit(null);
+  }
+  /** Forget an error. A check nobody had taken yet goes with it: there is nothing left to fix. */
+  dropProblem(p) {
+    const s = this.require();
+    s.problems = (s.problems ?? []).filter((x) => x !== p);
+    const task = p.task ? s.tasks.find((t) => t.id === p.task) : void 0;
+    if (task && task.status === "waiting") {
+      task.status = "done";
+      task.stepsDone = 3;
+      task.doneAt = this.iso();
+    }
+  }
+  touched(rel) {
+    const now = this.clock();
+    this.editedAt.set(rel, now);
+    this.anyEditAt = now;
   }
   /**
    * An agent found that the change a memo asks for belongs in a file another agent is editing.
@@ -37335,6 +37629,7 @@ ${this.memoLine(t)}`).join("")
     const s = this.state;
     const rel = this.rel(file2);
     if (!rel) return {};
+    this.touched(rel);
     if (!agentId) {
       this.workerEdits(rel, this.lineOf(file2, at), true);
       return {};
@@ -37369,6 +37664,7 @@ ${this.memoLine(t)}`).join("")
     if (!this.state) return {};
     const s = this.state;
     const rel = this.rel(file2);
+    if (rel) this.touched(rel);
     if (rel && !agentId) {
       this.workerEdits(rel, this.lineOf(file2, at), false);
       return {};
@@ -37881,6 +38177,7 @@ data: ${JSON.stringify(payload())}
     if (!sameToken(given, token)) throw new HttpError(401, "Missing or wrong token. Reopen the page from Claude Code.");
     const route = `${method} ${url2.pathname}`;
     if (route === "GET /api/state") return json2(res, 200, payload());
+    if (route === "GET /api/record") return json2(res, 200, project2.exists ? { record: project2.record() } : { record: null });
     if (route === "GET /api/events") {
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
       res.write(frame());
@@ -37905,6 +38202,15 @@ data: ${JSON.stringify(payload())}
     if (route === "POST /api/memos") {
       const task = project2.addMemo(String(body.text ?? ""), parseAnchor(body.anchor));
       return json2(res, 200, { ok: true, id: task.id });
+    }
+    if (route === "POST /api/problems") {
+      project2.reportProblem({
+        source: "runtime",
+        message: String(body.message ?? "").slice(0, 2e3),
+        file: typeof body.file === "string" && body.file.length < 400 ? body.file : null,
+        screen: typeof body.screen === "string" ? body.screen : null
+      });
+      return json2(res, 200, { ok: true });
     }
     if (route === "POST /api/pause") {
       project2.setPaused(body.on === true);
@@ -38345,6 +38651,10 @@ var Preview = class extends EventEmitter2 {
         if (!line.startsWith("{")) return false;
         try {
           const word = JSON.parse(line);
+          if (word.build && typeof word.build.file === "string") {
+            if (run2 === this.run) this.opts.onBuild?.(word.build);
+            return true;
+          }
           if (word.ready) {
             up = true;
             if (run2 === this.run) this.set("ready", null);
@@ -38490,6 +38800,7 @@ function taskView(t) {
         ...el.of > 1 ? { those_lines_drew: el.of, it_was_number: el.nth + 1 } : {}
       }
     } : {},
+    ...t.check ? { error_seen: { where: t.check.source === "build" ? "the dev server could not build the file" : "the page, while running", line: t.check.line } } : {},
     ...t.note ? { note_from_the_agent_that_passed_it_on: t.note } : {}
   };
 }
@@ -38531,7 +38842,7 @@ function workView(work) {
         piece: work.piece ? pieceView(work.piece) : null,
         ...work.places.length > 0 ? { where_things_are: work.places } : {},
         decision: work.decision ? forAsker(work.decision) : null,
-        instructions: (work.again ? "You have not finished this task yet. " : "") + (work.task.kind === "redo" ? "The user changed this decision. Redo only the part that depended on it, to match the new choice. " : "The user left this memo while watching the work. Apply it. ") + (work.task.file ? `It is about ${work.task.file}: change that file. ${pressedWords(work.task)}` : `It names no file: where_things_are lists the parts ${work.task.anchor?.screen ? "of the screen the user was looking at" : "of the app"} and their files, so find the part it is about there and read that file yourself. Prefer one change in a shared file (tokens, global styles) over many small ones. If the change belongs in a file another agent is editing, your edit is refused: do not work around it and do not resolve the memo with nothing changed. Call pass_task with id "${work.task.id}" and that file, and the memo goes to that agent. `) + `Then call resolve_task with your number as agent, id "${work.task.id}" and a one-sentence summary of what changed, then next_task.`
+        instructions: (work.again ? "You have not finished this task yet. " : "") + (work.task.kind === "redo" ? "The user changed this decision. Redo only the part that depended on it, to match the new choice. " : work.task.kind === "check" ? `The app being built reported this error and it did not go away: task.text is the error as ${work.task.check?.source === "build" ? "the dev server gave it (the file does not build)" : "the page threw it while running"}. Nobody asked for a change here: find the cause and fix it, and change nothing else. If the cause is in another file, fix it there, or call pass_task when another agent is editing that file. ` : "The user left this memo while watching the work. Apply it. ") + (work.task.file ? work.task.kind === "check" ? `The error was reported for ${work.task.file}${work.task.check?.line ? `, line ${work.task.check.line}` : ""}: read that file first. ` : `It is about ${work.task.file}: change that file. ${pressedWords(work.task)}` : `It names no file: where_things_are lists the parts ${work.task.anchor?.screen ? "of the screen the user was looking at" : "of the app"} and their files, so find the part it is about there and read that file yourself. Prefer one change in a shared file (tokens, global styles) over many small ones. If the change belongs in a file another agent is editing, your edit is refused: do not work around it and do not resolve the memo with nothing changed. Call pass_task with id "${work.task.id}" and that file, and the memo goes to that agent. `) + `Then call resolve_task with your number as agent, id "${work.task.id}" and a one-sentence summary of what changed, then next_task.`
       };
     case "none":
       return {
@@ -38864,7 +39175,8 @@ var here = path5.dirname(fileURLToPath(import.meta.url));
 var uiDir = path5.resolve(here, "../ui");
 var maxWaitSec = Math.min(110, Math.max(1, Number(process.env.MATRYOSHKA_MAX_WAIT_SEC) || 100));
 var restAfterSec = Math.max(1, Number(process.env.MATRYOSHKA_REST_AFTER_SEC) || 900);
-var project = new Project(projectDir);
+var checkAfterMs = Math.max(100, Number(process.env.MATRYOSHKA_CHECK_AFTER_MS) || 6e3);
+var project = new Project(projectDir, { settleMs: checkAfterMs });
 var ui = null;
 var startUi = () => ui ??= startHttp(project, { uiDir, port: Number(process.env.MATRYOSHKA_PORT) || void 0, ...preview ? { preview } : {} });
 var preview = process.env.MATRYOSHKA_PREVIEW === "off" ? null : new Preview({
@@ -38872,8 +39184,22 @@ var preview = process.env.MATRYOSHKA_PREVIEW === "off" ? null : new Preview({
   templateDir: path5.resolve(here, "../../template"),
   runner: path5.resolve(here, "../preview/runner.mjs"),
   workspace: async () => new URL((await startUi()).url).origin,
+  // A file that does not build is watched; it becomes a check task if it stays that way.
+  onBuild: (word) => {
+    if (!project.exists) return;
+    if (word.saved) project.fileSaved(word.file);
+    else if (word.ok) project.clearProblems("build", word.file);
+    else project.reportProblem({ source: "build", file: word.file, message: word.message ?? "The file does not build.", line: word.line ?? null });
+  },
   ...Number(process.env.MATRYOSHKA_PREVIEW_PORT) ? { port: Number(process.env.MATRYOSHKA_PREVIEW_PORT) } : {}
 });
+setInterval(() => {
+  try {
+    if (project.exists) project.checkProblems();
+  } catch (err) {
+    console.error("[matryoshka] check failed:", err);
+  }
+}, Math.min(2e3, checkAfterMs)).unref();
 var server = new McpServer({ name: "matryoshka", version: "0.2.0" });
 registerTools(server, {
   project,

@@ -116,8 +116,35 @@ if (window.parent !== window && ALLOWED.length > 0) {
   // the next save brings the app back. The workspace says so in place of a blank page.
   const ASIDE = ['SCRIPT', 'STYLE', 'LINK', 'VITE-ERROR-OVERLAY'];
   const drawn = () => Array.from(document.body.children).some((el) => !ASIDE.includes(el.tagName) && el.childElementCount > 0);
+  // What the page throws, for the server's checks. Which file: the first place in the trace
+  // that is the project's own. The same error is not told twice within a second.
+  const told = new Map();
+  const fileOf = (trace) => {
+    for (const line of String(trace || '').split(String.fromCharCode(10))) {
+      if (line.indexOf('node_modules') >= 0) continue;
+      const m = /[/](src[/][^?:)]+)/.exec(line);
+      if (m) return m[1];
+    }
+    return null;
+  };
+  const problem = (message, trace) => {
+    const text = String(message || '').slice(0, 300);
+    if (!text) return;
+    const file = fileOf(trace);
+    const key = (file || '') + '|' + text;
+    const now = Date.now();
+    if (told.size > 200) told.clear();
+    if (now - (told.get(key) || 0) < 1000) return;
+    told.set(key, now);
+    post({ type: 'problem', message: text, file });
+  };
+  window.addEventListener('unhandledrejection', (event) => {
+    const reason = event.reason;
+    problem(reason && reason.message ? reason.message : reason, reason && reason.stack);
+  });
   let broken = false;
   window.addEventListener('error', (event) => {
+    problem(event.message, (event.error && event.error.stack) || event.filename);
     const message = String(event.message || '').slice(0, 160);
     setTimeout(() => {
       if (drawn()) return;
@@ -537,6 +564,54 @@ function isMain() {
 
 async function run() {
 process.stdin.on('end', () => void stop(0));
+/**
+ * Say when a file of the project does not build, and when it builds again. Every module the
+ * page asks for goes through the dev server's transformRequest, so that is where it is seen.
+ * If this Vite has no such thing, nothing is reported and the app is served as before.
+ */
+function watchBuilds(dev, root) {
+  const env = dev.environments?.client;
+  if (!env || typeof env.transformRequest !== 'function') return;
+  const failing = new Set();
+  const inProject = (id) => {
+    if (typeof id !== 'string') return null;
+    const file = id.split('?')[0];
+    const rel = path.relative(root, file);
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || rel.split(path.sep).includes('node_modules')) return null;
+    return rel.split(path.sep).join('/');
+  };
+  // Every save of a file of the project, whoever made it: an error seen before the save may be gone.
+  dev.watcher?.on('change', (file) => {
+    const rel = inProject(file);
+    if (rel) say({ build: { file: rel, ok: true, saved: true } });
+  });
+  const transform = env.transformRequest.bind(env);
+  env.transformRequest = async (url, ...rest) => {
+    try {
+      const result = await transform(url, ...rest);
+      const rel = inProject(path.join(root, String(url).split('?')[0]));
+      if (rel && failing.delete(rel)) say({ build: { file: rel, ok: true } });
+      return result;
+    } catch (err) {
+      const rel = inProject(err?.id ?? err?.loc?.file) ?? inProject(path.join(root, String(url).split('?')[0]));
+      if (rel) {
+        const text = String(err?.message ?? err);
+        // "Transform failed with 1 error:" says nothing: the lines under it do.
+        const lines = text.split('\n').map((l) => l.trim()).filter(Boolean);
+        // The parser's own word for it, when there is one: its first line, without the drawing under it.
+        const own = Array.isArray(err?.errors) ? err.errors[0] : null;
+        const ownLine = typeof own?.message === 'string' ? own.message.split('\n')[0].trim() : '';
+        const first = ownLine || (/^Transform failed/.test(lines[0] ?? '') && lines[1] ? lines[1] : (lines[0] ?? 'The file does not build.'));
+        const at = /:([0-9]+):[0-9]+ ?\]/.exec(text);
+        const line = err?.loc?.line ?? own?.loc?.line ?? (at ? Number(at[1]) : null);
+        failing.add(rel);
+        say({ build: { file: rel, ok: false, message: first.slice(0, 300), line: Number.isInteger(line) ? line : null } });
+      }
+      throw err;
+    }
+  };
+}
+
 process.stdin.on('close', () => void stop(0));
 process.stdin.on('error', () => void stop(0));
 process.stdin.resume();
@@ -557,6 +632,7 @@ try {
     server: { host: '127.0.0.1', port, strictPort: true, open: false },
     plugins: [bridge(workspace), styles(), sources(root, parser)],
   });
+  watchBuilds(server, root);
   await server.listen();
   say({ ready: true, port, vite: vite.version ?? null });
 } catch (err) {

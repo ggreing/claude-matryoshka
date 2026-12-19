@@ -84,6 +84,7 @@ function taskView(t: Task) {
           },
         }
       : {}),
+    ...(t.check ? { error_seen: { where: t.check.source === 'build' ? 'the dev server could not build the file' : 'the page, while running', line: t.check.line } } : {}),
     ...(t.note ? { note_from_the_agent_that_passed_it_on: t.note } : {}),
   };
 }
@@ -138,9 +139,13 @@ function workView(work: NextWork) {
           (work.again ? 'You have not finished this task yet. ' : '') +
           (work.task.kind === 'redo'
             ? 'The user changed this decision. Redo only the part that depended on it, to match the new choice. '
-            : 'The user left this memo while watching the work. Apply it. ') +
+            : work.task.kind === 'check'
+              ? `The app being built reported this error and it did not go away: task.text is the error as ${work.task.check?.source === 'build' ? 'the dev server gave it (the file does not build)' : 'the page threw it while running'}. Nobody asked for a change here: find the cause and fix it, and change nothing else. If the cause is in another file, fix it there, or call pass_task when another agent is editing that file. `
+              : 'The user left this memo while watching the work. Apply it. ') +
           (work.task.file
-            ? `It is about ${work.task.file}: change that file. ${pressedWords(work.task)}`
+            ? work.task.kind === 'check'
+              ? `The error was reported for ${work.task.file}${work.task.check?.line ? `, line ${work.task.check.line}` : ''}: read that file first. `
+              : `It is about ${work.task.file}: change that file. ${pressedWords(work.task)}`
             : `It names no file: where_things_are lists the parts ${work.task.anchor?.screen ? 'of the screen the user was looking at' : 'of the app'} and their files, so find the part it is about there and read that file yourself. Prefer one change in a shared file (tokens, global styles) over many small ones. If the change belongs in a file another agent is editing, your edit is refused: do not work around it and do not resolve the memo with nothing changed. Call pass_task with id "${work.task.id}" and that file, and the memo goes to that agent. `) +
           `Then call resolve_task with your number as agent, id "${work.task.id}" and a one-sentence summary of what changed, then next_task.`,
       };

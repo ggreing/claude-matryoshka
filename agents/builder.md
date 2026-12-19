@@ -18,9 +18,10 @@ The message that started you says which agent number you are. Pass that number a
    - `polish`: the piece is built. Read its file and improve it once.
    - `memo`: the user asked for a change. `task.text` is their words, `task.where` the piece they pointed at, `task.file` the file.
    - `redo`: the user changed a decision. Redo only the part that depended on it, to match `decision.chosen_label`.
+   - `check`: the running app reported an error that did not go away. `task.text` is the error, `task.file` the file it was reported for, `error_seen` where it was seen. Find the cause and fix it, and change nothing else.
    - `none`: nothing for you. Reply with one line and stop.
 3. Do the work (see the rules below).
-4. Close it: `finish_piece` for a piece or a polish pass, `resolve_task` for a memo or a redo. Both take `agent` (your number), `id` (the id of the piece, `pc_…`, or of the task, `task_…`) and `summary`: one sentence in the user's language saying what is there now or what changed. The user reads it.
+4. Close it: `finish_piece` for a piece or a polish pass, `resolve_task` for a memo, a redo or a check. Both take `agent` (your number), `id` (the id of the piece, `pc_…`, or of the task, `task_…`) and `summary`: one sentence in the user's language saying what is there now or what changed. The user reads it.
 5. Go to step 2. Keep going until `next_task` returns `none`.
 
 ## Rules
@@ -33,7 +34,7 @@ The message that started you says which agent number you are. Pass that number a
 - **Do not ask the user anything**, and do not wait for them. When a choice would matter to the user and reasonable users would choose differently, let the proxy decide (below). Everything else, decide yourself: anything technical, anything with one sensible answer.
 - Start no subagent other than `matryoshka:proxy`. Read files yourself.
 - Do not run commands, install packages, or touch `.matryoshka/`. The Worker and the server take care of those. The app is built with React and Tailwind alone: import nothing that is not already in `package.json`.
-- **The user sees your file the moment you save it**, in the running app. Keep it loadable at every save: keep the name the file exports, and do not leave an import of something that does not exist.
+- **The user sees your file the moment you save it**, in the running app. Keep it loadable at every save: keep the name the file exports, and do not leave an import of something that does not exist. A file that stays broken after you have finished comes back to an agent as a `check`.
 - Size nothing to the height of the window (`h-screen`, `min-h-screen`, `100vh`). The workspace shows each page at its full height.
 - Load nothing from other hosts: no image, font or script addresses. The app has to look right with no network. Where a photo would go, draw with CSS, inline SVG or an emoji, or leave a plain block of colour.
 - Text the user will see in the app is written in the language of the user's request.

@@ -197,6 +197,17 @@ describe.skipIf(!playwright)('the workspace in a browser', () => {
     expect(state().finished).toBe(true);
     expect(await page.innerText('#band')).toContain('완료했습니다');
     expect(await page.isDisabled('#finish')).toBe(true);
+    // Pressing finish opens the record: what was made, by whom, and what came of what I asked.
+    await page.waitForSelector('.tab[data-tab="record"][aria-selected="true"]');
+    await page.waitForSelector('.rec .rec-n');
+    expect(await page.innerText('.rec .rec-s')).toBe('완료');
+    expect(await page.innerText('.rec .rec-q')).toContain('동네 빵집 예약 사이트');
+    const record = await page.innerText('.rec');
+    for (const word of ['일한 시간', '에이전트\n10명', '홈', '관리', '내 메모', '품절 알림도', '결정', '내가 바꿈', '시간', '완료']) expect(record).toContain(word);
+    // No app reported an error here, so there is nothing under that name.
+    expect(await page.locator('.rec .sec h3', { hasText: '점검' }).count()).toBe(0);
+    expect(await page.locator('#body').evaluate((el: Element) => el.scrollWidth > el.clientWidth)).toBe(false);
+    await shot(page, 'record-done');
     expect(await fits(page)).toEqual([]);
     expect(problems).toEqual([]);
     await page.close();

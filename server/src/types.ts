@@ -159,10 +159,33 @@ export interface Task {
   stepsDone: number;
   /** Left by an agent that handed the task over: what it found out. For the agent that takes it next. */
   note?: string | null;
+  /** For a check: where the error came from, and the line when the dev server knew it. */
+  check?: { source: ProblemSource; line: number | null };
   summary: string | null;
   createdAt: string;
   takenAt: string | null;
   doneAt: string | null;
+}
+
+/** Where an error in the app being built was seen: the dev server failed to build a file, or the page threw while running. */
+export type ProblemSource = 'build' | 'runtime';
+
+/**
+ * An error the running app reported. Agents break files for a moment all the time (one edit of
+ * two), so an error is only watched at first. It becomes a check task when it is still there
+ * once nobody is working on that file.
+ */
+export interface Problem {
+  key: string;
+  source: ProblemSource;
+  file: string | null;
+  message: string;
+  line: number | null;
+  /** The screen the user was looking at, for an error the page reported. */
+  screen: string | null;
+  seenAt: string;
+  /** The check task made for it, once there is one. */
+  task: string | null;
 }
 
 export interface AgentState {
@@ -215,6 +238,7 @@ export type FeedKind =
   | 'task_taken'
   | 'task_passed'
   | 'task_done'
+  | 'check'
   | 'changed'
   | 'confirmed'
   | 'count'
@@ -288,6 +312,10 @@ export interface ProjectState {
   spans: Span[];
   /** The build stage whose completion the Worker has already been told about. */
   stageDoneTold: BuildStage | null;
+  /** Errors of the app being watched (M2-5). Absent in projects from before. */
+  problems?: Problem[];
+  /** How many check tasks each error has had: an error that keeps coming back is not handed out for ever. */
+  problemTries?: Record<string, number>;
   createdAt: string;
   updatedAt: string;
 }

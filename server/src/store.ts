@@ -24,10 +24,22 @@ import {
   type SpanKind,
   type Stage,
   type Task,
+  type Problem,
+  type ProblemSource,
 } from './types.js';
+import { type ActivityLine, buildRecord, type ProjectRecord } from './record.js';
 import { CALL_CAP, judge, POLISH_PASSES } from './verdict.js';
 
 /** An error caused by a bad request (wrong id, wrong state), safe to show to the caller. */
+/** How long an error must stand, with nobody on its file, before it becomes a check task. */
+const CHECK_SETTLE_MS = 6000;
+/** An error that keeps coming back after this many checks is left for the user to see. */
+const CHECK_TRIES = 3;
+/** And one file so many times, whatever its errors say: an error whose words change each time must not go on for ever. */
+const CHECK_TRIES_FILE = 6;
+const CHECKS_OPEN = 5;
+const PROBLEMS_KEPT = 40;
+
 export class ProjectError extends Error {}
 
 export interface DecisionInput {
@@ -99,6 +111,8 @@ export interface ProjectOptions {
   now?: () => number;
   /** An agent silent for this long is treated as gone and its work is handed back. */
   staleMs?: number;
+  /** How long an error of the app must stay before it becomes a check task. */
+  settleMs?: number;
 }
 
 /**
@@ -117,6 +131,11 @@ export class Project extends EventEmitter {
   private attended = false;
   private readonly clock: () => number;
   private readonly staleMs: number;
+  private readonly settleMs: number;
+
+  /** When each file was last edited, by anyone the hooks saw. Not kept across restarts. */
+  private editedAt = new Map<string, number>();
+  private anyEditAt = 0;
 
   constructor(dir: string, opts: ProjectOptions = {}) {
     super();
@@ -125,6 +144,7 @@ export class Project extends EventEmitter {
     this.metaDir = path.join(this.dir, '.matryoshka');
     this.clock = opts.now ?? Date.now;
     this.staleMs = opts.staleMs ?? 10 * 60_000;
+    this.settleMs = opts.settleMs ?? CHECK_SETTLE_MS;
     const file = path.join(this.metaDir, 'state.json');
     if (fs.existsSync(file)) {
       const parsed = JSON.parse(fs.readFileSync(file, 'utf8')) as { version?: number };
@@ -161,6 +181,23 @@ export class Project extends EventEmitter {
 
   snapshot(): ProjectState {
     return structuredClone(this.require());
+  }
+
+  /** The record of the project, put together again from the activity log (record.ts). */
+  record(): ProjectRecord {
+    const file = path.join(this.metaDir, 'activity.jsonl');
+    const lines: ActivityLine[] = [];
+    if (fs.existsSync(file)) {
+      for (const text of fs.readFileSync(file, 'utf8').split('\n')) {
+        if (!text) continue;
+        try {
+          lines.push(JSON.parse(text) as ActivityLine);
+        } catch {
+          /* a line cut short by a crash */
+        }
+      }
+    }
+    return buildRecord(this.require(), lines);
   }
 
   snapshotOrNull(): ProjectState | null {
@@ -629,8 +666,128 @@ export class Project extends EventEmitter {
     task.summary = summary.trim().slice(0, 300) || null;
     task.doneAt = this.iso();
     if (n > 0) this.agent(n).lastSeenAt = task.doneAt;
+    // The error a check was made for is forgotten here. If the fix did not work the app says so again.
+    if (task.kind === 'check' && s.problems) s.problems = s.problems.filter((p) => p.task !== id);
     this.say(n === 0 ? 'worker' : 'agent', 'task_done', { task: id }, n || undefined);
     this.commit({ type: 'task_done', agent: n, id });
+  }
+
+  // ---- checks: errors of the app being built (M2-5)
+
+  /**
+   * The app reported an error: the dev server could not build a file, or the page threw while
+   * running. It is only noted here. checkProblems decides whether it becomes a task.
+   */
+  reportProblem(input: { source: ProblemSource; file?: string | null; message: string; line?: number | null; screen?: string | null }): void {
+    const s = this.state;
+    if (!s || s.finished || !(s.stage === 'design' || s.stage === 'develop' || s.stage === 'done')) return;
+    // Addresses and cache marks change from one load to the next; the error is the same one.
+    const message = String(input.message ?? '')
+      .replace(/https?:\/\/(127\.0\.0\.1|localhost):\d+/g, '')
+      .replace(/\?[tv]=[\w.-]+/g, '')
+      .replace(/\s+/g, ' ')
+      .trim()
+      .slice(0, 300);
+    if (!message) return;
+    let file = input.file ? this.rel(input.file) : null;
+    if (file && (file.startsWith('node_modules/') || file.startsWith('.matryoshka/'))) file = null;
+    const source: ProblemSource = input.source === 'build' ? 'build' : 'runtime';
+    const line = Number.isInteger(input.line) && (input.line as number) > 0 ? (input.line as number) : null;
+    const key = `${source}|${file ?? ''}|${message.slice(0, 120)}`;
+    const list = (s.problems ??= []);
+    const now = this.iso();
+    const had = list.find((p) => p.key === key);
+    if (had) {
+      had.seenAt = now;
+      if (line !== null) had.line = line;
+      return;
+    }
+    if (list.length >= PROBLEMS_KEPT) list.splice(0, list.length - PROBLEMS_KEPT + 1);
+    list.push({ key, source, file, message, line, screen: input.screen ? String(input.screen).slice(0, 80) : null, seenAt: now, task: null });
+    this.commit({ type: 'problem_seen', source, file });
+  }
+
+  /** A file was written, by an agent or by hand: errors seen before this moment may be gone with it. */
+  fileSaved(file: string): void {
+    const rel = this.rel(file);
+    if (rel && this.state?.problems?.length) this.touched(rel);
+  }
+
+  /** The dev server built this file again: its build errors are over. */
+  clearProblems(source: ProblemSource, file: string): void {
+    const s = this.state;
+    const rel = this.rel(file);
+    if (!s?.problems || !rel) return;
+    const gone = s.problems.filter((p) => p.source === source && p.file === rel);
+    if (gone.length === 0) return;
+    for (const p of gone) this.dropProblem(p);
+    this.commit({ type: 'problem_gone', source, file: rel });
+  }
+
+  /**
+   * Turn errors that have stayed into check tasks. Called every couple of seconds by the server.
+   * An error is left alone while someone is working on its file, and forgotten when the file
+   * changed after it was last seen and it did not come back.
+   */
+  checkProblems(): void {
+    const s = this.state;
+    if (!s?.problems?.length || s.finished || s.paused) return;
+    const now = this.clock();
+    let changed = false;
+    for (const p of [...s.problems]) {
+      const seen = Date.parse(p.seenAt);
+      const edited = p.file ? (this.editedAt.get(p.file) ?? 0) : this.anyEditAt;
+      if (edited > seen) {
+        if (now - edited >= this.settleMs) {
+          this.dropProblem(p);
+          changed = true;
+        }
+        continue;
+      }
+      if (p.task || now - seen < this.settleMs) continue;
+      // Whoever is on the file is not done with it. For an error with no file, wait until nobody is mid-edit.
+      if (p.file ? this.fileOwner(p.file) !== null : s.agents.some((a) => a.live && a.editing)) continue;
+      const tries = s.problemTries?.[p.key] ?? 0;
+      const fileKey = `file|${p.file ?? ''}`;
+      const fileTries = s.problemTries?.[fileKey] ?? 0;
+      if (tries >= CHECK_TRIES || fileTries >= CHECK_TRIES_FILE) continue;
+      if (s.tasks.filter((t) => t.kind === 'check' && t.status !== 'done').length >= CHECKS_OPEN) continue;
+      const piece = p.file ? this.latestPieceFor(p.file) : undefined;
+      const task = this.newTask({
+        kind: 'check',
+        text: p.message,
+        anchor: p.screen || piece ? { ...(piece ? { label: piece.name } : {}), ...(p.screen ? { screen: p.screen } : {}) } : null,
+        file: p.file,
+        piece: piece?.id ?? null,
+        decision: null,
+        for: 'agent',
+      });
+      task.check = { source: p.source, line: p.line };
+      p.task = task.id;
+      (s.problemTries ??= {})[p.key] = tries + 1;
+      s.problemTries[fileKey] = fileTries + 1;
+      this.say('worker', 'check', { task: task.id, source: p.source, file: p.file });
+      this.commit({ type: 'check_added', id: task.id, source: p.source, file: p.file });
+    }
+    if (changed) this.commit(null);
+  }
+
+  /** Forget an error. A check nobody had taken yet goes with it: there is nothing left to fix. */
+  private dropProblem(p: Problem): void {
+    const s = this.require();
+    s.problems = (s.problems ?? []).filter((x) => x !== p);
+    const task = p.task ? s.tasks.find((t) => t.id === p.task) : undefined;
+    if (task && task.status === 'waiting') {
+      task.status = 'done';
+      task.stepsDone = 3;
+      task.doneAt = this.iso();
+    }
+  }
+
+  private touched(rel: string): void {
+    const now = this.clock();
+    this.editedAt.set(rel, now);
+    this.anyEditAt = now;
   }
 
   /**
@@ -802,6 +959,7 @@ export class Project extends EventEmitter {
     const s = this.state;
     const rel = this.rel(file);
     if (!rel) return {};
+    this.touched(rel);
     if (!agentId) {
       this.workerEdits(rel, this.lineOf(file, at), true);
       return {};
@@ -843,6 +1001,7 @@ export class Project extends EventEmitter {
     if (!this.state) return {};
     const s = this.state;
     const rel = this.rel(file);
+    if (rel) this.touched(rel);
     if (rel && !agentId) {
       this.workerEdits(rel, this.lineOf(file, at), false);
       return {};

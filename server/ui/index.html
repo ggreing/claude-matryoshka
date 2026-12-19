@@ -60,7 +60,10 @@
         <button type="button" class="tb low" id="low" aria-pressed="false" title="켜면 대리인의 확신이 기준보다 낮을 때 그 조각만 멈추고 내 답을 기다립니다. 다른 조각은 계속 만듭니다."></button>
       </div>
       <section class="decide" id="decide" aria-live="polite" aria-label="결정"></section>
-      <div class="memos" id="memos"></div>
+      <div class="memos">
+        <div id="memos"></div>
+        <div id="checks" aria-label="점검"></div>
+      </div>
       <p class="target" id="target" hidden></p>
       <p class="err" id="error" role="alert" hidden></p>
       <form class="composer" id="composer" autocomplete="off">

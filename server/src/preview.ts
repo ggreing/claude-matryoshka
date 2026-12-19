@@ -43,6 +43,17 @@ export interface PreviewOptions {
   startTimeoutMs?: number;
   now?: () => number;
   nodeVersion?: string;
+  /** The dev server could not build a file of the project, builds it again, or (saved) saw it written. */
+  onBuild?: (word: BuildWord) => void;
+}
+
+export interface BuildWord {
+  file: string;
+  ok: boolean;
+  /** Not a build at all: the file was saved just now. */
+  saved?: boolean;
+  message?: string;
+  line?: number | null;
 }
 
 const LOG_LINES = 30;
@@ -309,7 +320,15 @@ export class Preview extends EventEmitter {
         // The runner's own word is one JSON line; everything else is the dev server talking.
         if (!line.startsWith('{')) return false;
         try {
-          const word = JSON.parse(line) as { ready?: boolean; error?: { code: string | null; message: string } };
+          const word = JSON.parse(line) as {
+            ready?: boolean;
+            error?: { code: string | null; message: string };
+            build?: BuildWord;
+          };
+          if (word.build && typeof word.build.file === 'string') {
+            if (run === this.run) this.opts.onBuild?.(word.build);
+            return true;
+          }
           if (word.ready) {
             up = true;
             if (run === this.run) this.set('ready', null);

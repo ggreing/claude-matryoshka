@@ -17,7 +17,10 @@ const uiDir = path.resolve(here, '../ui');
 const maxWaitSec = Math.min(110, Math.max(1, Number(process.env.MATRYOSHKA_MAX_WAIT_SEC) || 100));
 const restAfterSec = Math.max(1, Number(process.env.MATRYOSHKA_REST_AFTER_SEC) || 900);
 
-const project = new Project(projectDir);
+// How long an error of the app must stay before an agent is sent to it (tests shorten it).
+const checkAfterMs = Math.max(100, Number(process.env.MATRYOSHKA_CHECK_AFTER_MS) || 6000);
+
+const project = new Project(projectDir, { settleMs: checkAfterMs });
 let ui: Promise<HttpHandle> | null = null;
 const startUi = (): Promise<HttpHandle> =>
   (ui ??= startHttp(project, { uiDir, port: Number(process.env.MATRYOSHKA_PORT) || undefined, ...(preview ? { preview } : {}) }));
@@ -32,8 +35,24 @@ const preview =
         templateDir: path.resolve(here, '../../template'),
         runner: path.resolve(here, '../preview/runner.mjs'),
         workspace: async () => new URL((await startUi()).url).origin,
+        // A file that does not build is watched; it becomes a check task if it stays that way.
+        onBuild: (word) => {
+          if (!project.exists) return;
+          if (word.saved) project.fileSaved(word.file);
+          else if (word.ok) project.clearProblems('build', word.file);
+          else project.reportProblem({ source: 'build', file: word.file, message: word.message ?? 'The file does not build.', line: word.line ?? null });
+        },
         ...(Number(process.env.MATRYOSHKA_PREVIEW_PORT) ? { port: Number(process.env.MATRYOSHKA_PREVIEW_PORT) } : {}),
       });
+
+// Errors of the app that have stayed become check tasks (M2-5).
+setInterval(() => {
+  try {
+    if (project.exists) project.checkProblems();
+  } catch (err) {
+    console.error('[matryoshka] check failed:', err);
+  }
+}, Math.min(2000, checkAfterMs)).unref();
 
 const server = new McpServer({ name: 'matryoshka', version: '0.2.0' });
 registerTools(server, {

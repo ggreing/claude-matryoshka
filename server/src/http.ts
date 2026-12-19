@@ -119,6 +119,7 @@ export async function startHttp(project: Project, opts: { uiDir: string; port?: 
 
     const route = `${method} ${url.pathname}`;
     if (route === 'GET /api/state') return json(res, 200, payload());
+    if (route === 'GET /api/record') return json(res, 200, project.exists ? { record: project.record() } : { record: null });
 
     if (route === 'GET /api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
@@ -147,6 +148,16 @@ export async function startHttp(project: Project, opts: { uiDir: string; port?: 
     if (route === 'POST /api/memos') {
       const task = project.addMemo(String(body.text ?? ''), parseAnchor(body.anchor));
       return json(res, 200, { ok: true, id: task.id });
+    }
+    if (route === 'POST /api/problems') {
+      // An error the page of the app threw, passed on by the workspace that shows it.
+      project.reportProblem({
+        source: 'runtime',
+        message: String(body.message ?? '').slice(0, 2000),
+        file: typeof body.file === 'string' && body.file.length < 400 ? body.file : null,
+        screen: typeof body.screen === 'string' ? body.screen : null,
+      });
+      return json(res, 200, { ok: true });
     }
     if (route === 'POST /api/pause') {
       project.setPaused(body.on === true);

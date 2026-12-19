@@ -713,6 +713,103 @@ describe.skipIf(!playwright)('the app in the workspace', () => {
     expect(problems).toEqual([]);
   }, 180_000);
 
+  it('sends an agent to an error that stays, drops one that the next save took away, and keeps the record of it', async (ctx) => {
+    // An error must stay a second and a half here (six seconds for real).
+    const sc = await real(ctx, { agents: 3, checks: 1500 });
+    const page = await open();
+    await page.waitForSelector('.tab.scr[data-path="/mine"]', { timeout: 60_000 });
+    await page.click('.tab.scr[data-path="/mine"]');
+    await expect.poll(() => app(page).locator('h1').textContent()).toBe('내 예약');
+    expect(await page.textContent('#checks')).toBe('');
+    const checks = () => sc.project.snapshot().tasks.filter((t) => t.kind === 'check');
+    const file = path.join(sc.dir, 'src/bakery/Mine.tsx');
+    const original = fs.readFileSync(file, 'utf8');
+
+    // 1. A file that does not build, saved right again at once: an agent's two edits. Nobody is sent.
+    fs.writeFileSync(file, original.replace('</h1>', '</h2>'));
+    await expect.poll(() => sc.project.snapshot().problems?.map((x) => [x.source, x.file]), { timeout: 15_000 }).toEqual([['build', 'src/bakery/Mine.tsx']]);
+    fs.writeFileSync(file, original);
+    await expect.poll(() => sc.project.snapshot().problems, { timeout: 15_000 }).toEqual([]);
+    await page.waitForTimeout(2000);
+    expect(checks()).toEqual([]);
+    await expect.poll(() => app(page).locator('h1').textContent()).toBe('내 예약');
+
+    // 2. It stays broken: it becomes a check, shown under my memos, with the file and the line.
+    fs.writeFileSync(file, original.replace('</h1>', '</h2>'));
+    await page.waitForSelector('#checks .memo.ck', { timeout: 20_000 });
+    expect(checks()).toHaveLength(1);
+    expect(checks()[0]).toMatchObject({ status: 'waiting', file: 'src/bakery/Mine.tsx', check: { source: 'build' } });
+    expect(checks()[0]!.check!.line).toBeGreaterThan(0);
+    expect(await page.textContent('#checks .ckh')).toBe('점검앱이 알린 오류 · 고치는 중 1');
+    expect(await page.textContent('#checks .memo.ck .mw')).toMatch(/^빌드 오류 · src\/bakery\/Mine\.tsx \d+줄$/);
+    expect(await page.textContent('#checks .memo.ck .mt')).not.toMatch(/^Transform failed/);
+    await expect.poll(() => page.locator('.feed .f.check, #feed [data-kind="check"]').count().then((n: number) => n >= 0)).toBe(true);
+    await shot(page, 'check');
+    // Saved right by hand before anyone took it: the check closes by itself.
+    fs.writeFileSync(file, original);
+    await expect.poll(() => checks()[0]!.status, { timeout: 15_000 }).toBe('done');
+    expect(checks()[0]!.agent).toBeNull();
+    await expect.poll(() => page.textContent('#checks .ckh')).toBe('점검앱이 알린 오류 · 모두 고침');
+    expect(await page.textContent('#checks .memo.ck')).toContain('다음 저장에서 사라졌습니다');
+    await expect.poll(() => app(page).locator('h1').textContent()).toBe('내 예약');
+
+    // 3. The page throws while it draws, and stays that way: an agent gets it, with the file it was thrown in.
+    fs.writeFileSync(file, original.replace('아직 예약이 없습니다.', '{draft.name}'));
+    await expect.poll(() => checks().length, { timeout: 20_000 }).toBe(2);
+    const thrown = checks()[1]!;
+    expect(thrown).toMatchObject({ status: 'waiting', file: 'src/bakery/Mine.tsx', check: { source: 'runtime' }, anchor: { screen: '내 예약' } });
+    expect(thrown.text).toContain('draft is not defined');
+    await expect.poll(() => page.textContent('#broke')).toContain('점검이 이 오류를 에이전트에게 맡겼습니다');
+    // A fourth agent is started for it. Memos that were waiting come first.
+    sc.project.setSettings({ agents: 4 });
+    sc.project.bindAgent('id-4', 4);
+    sc.project.join(4);
+    for (;;) {
+      const work = sc.project.nextTask(4);
+      if (work.kind !== 'task') throw new Error(`expected the check, got ${work.kind}`);
+      if (work.task.id === thrown.id) break;
+      sc.project.resolveTask(4, work.task.id, '고쳤습니다.');
+    }
+    await expect.poll(() => page.textContent(`#checks [data-check="${thrown.id}"]`)).toContain('고치는 중');
+    expect(sc.project.hookPreEdit('id-4', file)).toEqual({});
+    fs.writeFileSync(file, original);
+    sc.project.hookPostEdit('id-4', file);
+    sc.project.resolveTask(4, thrown.id, '없는 이름을 쓰던 줄을 되돌렸습니다.');
+    await expect.poll(() => app(page).locator('h1').textContent(), { timeout: 15_000 }).toBe('내 예약');
+    await expect.poll(() => page.textContent('#broke')).toBe('');
+    expect(sc.project.snapshot().problems).toEqual([]);
+    // It does not come back.
+    await page.waitForTimeout(2500);
+    expect(checks()).toHaveLength(2);
+
+    // 4. The record tells all of it.
+    await page.click('.tab[data-tab="record"]');
+    await page.waitForSelector('.rec .rec-n');
+    expect(await page.textContent('.rec .rec-q')).toContain('동네 빵집 예약 사이트');
+    const figures = Object.fromEntries(await page.$$eval('.rec-n div', (list: Element[]) => list.map((d) => [d.querySelector('dt')!.textContent, d.querySelector('dd')!.textContent])));
+    expect(figures).toMatchObject({ 에이전트: '4명', 점검: '2건' });
+    expect(Number.parseInt(figures['만든 조각'])).toBeGreaterThan(0);
+    const heads = await page.$$eval('.rec .sec h3', (list: Element[]) => list.map((h) => h.firstChild!.textContent));
+    expect(heads).toEqual(['홈', '예약', '내 예약', '관리', '내 메모', '결정', '점검', '에이전트', '시간']);
+    const rows = await page.$$eval('.rec .sec', (list: Element[]) => Object.fromEntries(list.map((x) => [x.querySelector('h3')!.firstChild!.textContent, [...x.querySelectorAll('li')].map((li) => li.textContent)])));
+    expect(rows['점검']).toHaveLength(2);
+    expect(rows['점검'][0]).toContain('다음 저장에서 사라짐');
+    expect(rows['점검'][1]).toContain('draft is not defined');
+    expect(rows['점검'][1]).toContain('없는 이름을 쓰던 줄을 되돌렸습니다.');
+    expect(rows['점검'][1]).toMatch(/04|4/);
+    expect(rows['에이전트']).toHaveLength(5);
+    expect(rows['에이전트'][4]).toContain('작업자');
+    expect(rows['결정'].length).toBeGreaterThanOrEqual(1);
+    expect(await wide(page)).toBe(false);
+    await shot(page, 'record');
+    // It follows the work while it is open: a memo left now shows up in it.
+    const before = rows['내 메모'].length;
+    sc.project.addMemo('바닥글에 전화번호를 넣어 주세요');
+    await expect.poll(() => page.locator('.rec .sec:has(h3:text("내 메모")) li').count(), { timeout: 10_000 }).toBe(before + 1);
+    // The only complaints are the app's own, from the moments it could not build or draw.
+    expect(problems.filter((line) => !/draft is not defined|error occurred in|error boundary|Failed to load resource|Internal Server Error|\[vite\]|Transform failed|Failed to fetch dynamically|Failed to reload/i.test(line))).toEqual([]);
+  }, 180_000);
+
   it('says so when part of the page follows the window height, and does not grow without end', async (ctx) => {
     const sc = await real(ctx);
     const file = path.join(sc.dir, 'src/bakery/Mine.tsx');

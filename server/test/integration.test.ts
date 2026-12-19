@@ -72,6 +72,7 @@ beforeAll(async () => {
         MATRYOSHKA_PREVIEW: 'off',
         MATRYOSHKA_MAX_WAIT_SEC: '1',
         MATRYOSHKA_REST_AFTER_SEC: '1',
+        MATRYOSHKA_CHECK_AFTER_MS: '300',
       },
     }),
   );
@@ -352,6 +353,36 @@ describe('one project, end to end', () => {
     await call('resolve_task', { agent: 1, id: 'task_009', summary: '뺌' });
     expect(await call('next_task', { agent: 1 })).toMatchObject({ kind: 'none' });
 
+    // The page of the app throws while I look at it. Nobody is on that file: after a moment an agent is sent to it.
+    expect((await api('/api/problems', { message: 'TypeError: Cannot read properties of undefined (reading "map")', file: 'src/components/Piece10.tsx', screen: '/' })).status).toBe(200);
+    expect((await api('/api/problems', { message: '' })).status).toBe(200);
+    expect((await state()).problems).toHaveLength(1);
+    expect((await state()).tasks.filter((t: any) => t.kind === 'check')).toEqual([]);
+    expect(await call('wait_for_work')).toMatchObject({ status: 'start_agents', agents: [1] });
+    const check = await startAgent(1);
+    expect(check).toMatchObject({
+      kind: 'check',
+      task: { file: 'src/components/Piece10.tsx', piece: 'pc_010', error_seen: { where: 'the page, while running', line: null } },
+    });
+    expect(check.task.text).toMatch(/^TypeError: Cannot read properties/);
+    expect(check.instructions).toMatch(/reported this error and it did not go away.*the page threw it while running.*change nothing else.*reported for src\/components\/Piece10\.tsx: read that file first.*resolve_task/);
+    expect(await edit(1, 'src/components/Piece10.tsx')).toBeNull();
+    await call('resolve_task', { agent: 1, id: check.task.id, summary: '목록이 없을 때를 처리함' });
+    expect((await state()).problems).toEqual([]);
+    expect(await call('next_task', { agent: 1 })).toMatchObject({ kind: 'none' });
+
+    // The record of all this, while it is still going on.
+    expect((await api('/api/record', undefined, {})).status).toBe(401);
+    const { record } = await (await api('/api/record')).json();
+    expect(record.request).toBe('동네 빵집 예약 사이트. 간단하게.');
+    expect(record.finishedAt).toBeNull();
+    expect(record.totals).toMatchObject({ agents: 10, checks: 1 });
+    expect(record.totals.pieces).toBeGreaterThanOrEqual(10);
+    expect(record.checks[0]).toMatchObject({ source: 'runtime', agent: 1, status: 'done', edits: 1, summary: '목록이 없을 때를 처리함' });
+    expect(record.memos.map((m: any) => m.n)).toEqual(record.memos.map((_: unknown, i: number) => i + 1));
+    expect(record.screens.flatMap((s: any) => s.pieces).every((p: any) => p.builtBy >= 1 && p.builtBy <= 10)).toBe(true);
+    expect(record.decisions.some((d: any) => d.changedFrom !== null)).toBe(true);
+
     expect((await api('/api/pause', { on: true })).status).toBe(200);
     expect((await api('/api/pause', { on: false })).status).toBe(200);
     expect((await api('/api/finish', {})).status).toBe(200);
@@ -373,7 +404,7 @@ describe('one project, end to end', () => {
       .trim()
       .split('\n')
       .map((line) => JSON.parse(line).type);
-    expect(types).toEqual(expect.arrayContaining(['project_started', 'pieces_added', 'spawn', 'agent_joined', 'edit_start', 'edit_done', 'task_done', 'stage_done', 'finished']));
+    expect(types).toEqual(expect.arrayContaining(['project_started', 'pieces_added', 'spawn', 'agent_joined', 'edit_start', 'edit_done', 'task_done', 'problem_seen', 'check_added', 'stage_done', 'finished']));
     expect(fs.readFileSync(path.join(meta, 'decisions.jsonl'), 'utf8').trim().split('\n').length).toBeGreaterThanOrEqual(5);
     expect(JSON.parse(fs.readFileSync(path.join(meta, 'server.json'), 'utf8'))).toMatchObject({ token });
   });

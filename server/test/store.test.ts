@@ -3,6 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Project, type NextWork } from '../src/store.js';
+import { type ActivityLine, buildRecord } from '../src/record.js';
 
 let dir: string;
 let now: number;
@@ -900,5 +901,288 @@ describe('the timeline', () => {
     const after = p.snapshot().spans;
     expect(after.every((x) => x.to !== null)).toBe(true);
     expect(after.find((x) => x.agent === 2)!.to).toBe(before);
+  });
+});
+
+describe('checks: errors the app being built reports', () => {
+  const broke = (file = 'src/P1.tsx', message = 'Unexpected token. Did you mean `{">"}`?', line: number | null = 12) =>
+    p.reportProblem({ source: 'build', file: abs(file), message, line });
+  const checks = () => p.snapshot().tasks.filter((t) => t.kind === 'check');
+  /** One piece, built by agent 1, who is waiting for more. */
+  const built = () => {
+    const [p1] = building(1, 3);
+    start(1);
+    p.finishPiece(1, pieceOf(p.nextTask(1)).id, 'done');
+    return p1!;
+  };
+
+  it('only watches an error at first, and makes it a task once it has stayed', () => {
+    const p1 = built();
+    broke();
+    p.checkProblems();
+    expect(checks()).toEqual([]);
+    // Said again by the dev server: the same error, not a second one.
+    now += 3000;
+    broke();
+    expect(p.snapshot().problems).toHaveLength(1);
+    now += 5000;
+    p.checkProblems();
+    expect(checks()).toEqual([]);
+    now += 1000;
+    p.checkProblems();
+    expect(checks()).toHaveLength(1);
+    expect(checks()[0]).toMatchObject({
+      status: 'waiting',
+      file: 'src/P1.tsx',
+      piece: p1.id,
+      check: { source: 'build', line: 12 },
+      anchor: { label: 'P1' },
+    });
+    expect(p.snapshot().feed.at(-1)).toMatchObject({ who: 'worker', kind: 'check' });
+    // Still broken a minute later: one task, not one more every two seconds.
+    now += 60_000;
+    broke();
+    p.checkProblems();
+    expect(checks()).toHaveLength(1);
+
+    const w = p.nextTask(1);
+    expect(w).toMatchObject({ kind: 'task', task: { kind: 'check', id: checks()[0]!.id } });
+    p.resolveTask(1, checks()[0]!.id, '닫는 괄호를 넣었습니다');
+    expect(p.snapshot().problems).toEqual([]);
+    expect(checks()[0]).toMatchObject({ status: 'done', agent: 1 });
+  });
+
+  it('leaves a file alone while an agent is still building it', () => {
+    building(1, 3);
+    start(1);
+    const piece = pieceOf(p.nextTask(1));
+    p.hookPreEdit('id-1', abs(piece.file));
+    broke();
+    now += 30_000;
+    p.report(1, 'still writing');
+    p.checkProblems();
+    expect(checks()).toEqual([]);
+    // The agent calls the piece done with the file still broken: now it is worth a task.
+    p.hookPostEdit('id-1', abs(piece.file));
+    broke();
+    p.finishPiece(1, piece.id, 'done');
+    now += 6000;
+    p.checkProblems();
+    expect(checks()).toHaveLength(1);
+  });
+
+  it('forgets an error that the next save of the file took away', () => {
+    built();
+    broke();
+    now += 2000;
+    // The Worker saves the file. The error is not said again.
+    p.hookPreEdit(null, abs('src/P1.tsx'));
+    p.hookPostEdit(null, abs('src/P1.tsx'));
+    now += 5000;
+    p.checkProblems();
+    expect(p.snapshot().problems).toHaveLength(1);
+    now += 1000;
+    p.checkProblems();
+    expect(p.snapshot().problems).toEqual([]);
+    expect(checks()).toEqual([]);
+  });
+
+  it('keeps an error that is said again after the save', () => {
+    built();
+    broke();
+    now += 2000;
+    p.hookPostEdit(null, abs('src/P1.tsx'));
+    now += 500;
+    broke();
+    now += 6000;
+    p.checkProblems();
+    expect(checks()).toHaveLength(1);
+  });
+
+  it('closes a check nobody took when the dev server builds the file again', () => {
+    built();
+    p.setPaused(true);
+    broke();
+    now += 6000;
+    p.checkProblems();
+    // Paused: nothing new is handed out, and nothing new is made either.
+    expect(checks()).toEqual([]);
+    p.setPaused(false);
+    p.checkProblems();
+    expect(checks()).toHaveLength(1);
+    p.clearProblems('build', abs('src/P1.tsx'));
+    expect(p.snapshot().problems).toEqual([]);
+    expect(checks()[0]).toMatchObject({ status: 'done', agent: null });
+    expect(p.nextTask(1).kind).not.toBe('task');
+  });
+
+  it('tries one error three times at most', () => {
+    built();
+    for (let round = 0; round < 5; round++) {
+      broke();
+      now += 6000;
+      p.checkProblems();
+      const open = checks().find((t) => t.status !== 'done');
+      if (!open) break;
+      expect(p.nextTask(1)).toMatchObject({ kind: 'task', task: { id: open.id } });
+      p.resolveTask(1, open.id, 'tried');
+      now += 1000;
+    }
+    expect(checks()).toHaveLength(3);
+    // It is still watched, so the workspace can say the app is broken.
+    broke();
+    expect(p.snapshot().problems).toHaveLength(1);
+  });
+
+  it('gives up on a file whose error reads differently every time', () => {
+    built();
+    for (let round = 0; round < 10; round++) {
+      broke('src/P1.tsx', `Unexpected token at offset ${round * 17}`);
+      now += 6000;
+      p.checkProblems();
+      const open = checks().find((t) => t.status !== 'done');
+      if (!open) break;
+      expect(p.nextTask(1)).toMatchObject({ kind: 'task', task: { id: open.id } });
+      p.resolveTask(1, open.id, 'tried');
+      now += 1000;
+    }
+    expect(checks()).toHaveLength(6);
+  });
+
+  it('keeps five checks open at most, and makes the rest when there is room', () => {
+    building(8, 3);
+    start(1);
+    for (let i = 1; i <= 8; i++) p.finishPiece(1, pieceOf(p.nextTask(1)).id, 'done');
+    for (let i = 1; i <= 8; i++) broke(`src/P${i}.tsx`, `P${i} is not defined`);
+    now += 6000;
+    p.checkProblems();
+    expect(checks()).toHaveLength(5);
+    const first = p.nextTask(1);
+    if (first.kind !== 'task') throw new Error('expected a task');
+    p.resolveTask(1, first.task.id, 'fixed');
+    p.checkProblems();
+    expect(checks()).toHaveLength(6);
+  });
+
+  it('takes an error the page threw, with or without a file, and none before there is an app', () => {
+    p.init('빵집');
+    p.reportProblem({ source: 'runtime', message: 'x is not defined' });
+    expect(p.snapshot().problems ?? []).toEqual([]);
+    p.setStage('design');
+    p.addPieces('design', '홈', pieces(1));
+    start(1);
+    p.finishPiece(1, pieceOf(p.nextTask(1)).id, 'done');
+    p.reportProblem({ source: 'runtime', message: '  Cannot read properties of undefined (reading "map")\n at http://127.0.0.1:5173/src/P1.tsx?t=1766000000  ', file: 'src/P1.tsx', screen: '/booking' });
+    p.reportProblem({ source: 'runtime', message: 'x is not defined', file: '../outside.ts' });
+    p.reportProblem({ source: 'runtime', message: '   ' });
+    const seen = p.snapshot().problems!;
+    expect(seen.map((x) => [x.source, x.file])).toEqual([
+      ['runtime', 'src/P1.tsx'],
+      ['runtime', null],
+    ]);
+    expect(seen[0]!.message).toBe('Cannot read properties of undefined (reading "map") at /src/P1.tsx');
+    now += 6000;
+    p.checkProblems();
+    expect(checks().map((t) => [t.file, t.check?.source, t.anchor?.screen ?? null])).toEqual([
+      ['src/P1.tsx', 'runtime', '/booking'],
+      [null, 'runtime', null],
+    ]);
+    // After finish nothing is watched any more.
+    p.finish();
+    p.reportProblem({ source: 'runtime', message: 'late' });
+    expect(p.snapshot().problems).toHaveLength(2);
+  });
+
+  it('remembers what it watched across a restart', () => {
+    built();
+    broke();
+    p = open();
+    expect(p.snapshot().problems).toHaveLength(1);
+    start(1);
+    now += 6000;
+    p.checkProblems();
+    expect(checks()).toHaveLength(1);
+  });
+});
+
+describe('the record of a project', () => {
+  it('says who built what, how long it took, and what came of each memo, decision and check', () => {
+    const [p1, p2] = building(2, 3);
+    start(1);
+    start(2);
+    const a = pieceOf(p.nextTask(1));
+    const b = pieceOf(p.nextTask(2));
+    expect([a.id, b.id]).toEqual([p1!.id, p2!.id]);
+    p.hookPreEdit('id-1', abs(a.file));
+    now += 4000;
+    p.hookPostEdit('id-1', abs(a.file));
+    p.hookPreEdit('id-2', abs(b.file));
+    p.hookPostEdit('id-2', abs(b.file));
+    now += 1000;
+    p.finishPiece(1, a.id, '상단바를 만들었습니다');
+    now += 2000;
+    p.finishPiece(2, b.id, '목록을 만들었습니다');
+    // A memo on the first piece, done by whoever is free.
+    const memo = p.addMemo('글자를 더 크게', { piece: p1!.id, label: 'h1 제목' });
+    const w = p.nextTask(2);
+    expect(w).toMatchObject({ kind: 'task', task: { id: memo.id } });
+    p.hookPreEdit('id-2', abs(a.file));
+    p.hookPostEdit('id-2', abs(a.file));
+    now += 3000;
+    p.resolveTask(2, memo.id, '제목을 키웠습니다');
+    // An error that stayed, fixed by agent 1.
+    p.reportProblem({ source: 'build', file: abs(b.file), message: 'Unexpected token', line: 3 });
+    now += 6000;
+    p.checkProblems();
+    const check = p.snapshot().tasks.find((t) => t.kind === 'check')!;
+    expect(p.nextTask(1)).toMatchObject({ kind: 'task', task: { id: check.id } });
+    p.hookPostEdit('id-1', abs(b.file));
+    now += 2000;
+    p.resolveTask(1, check.id, '괄호를 닫았습니다');
+    // Three minutes in which nothing happened do not count as work.
+    now += 180_000;
+    p.finish();
+
+    const r = p.record();
+    expect(r.request).toBe('동네 빵집 예약 사이트');
+    expect(r.finishedAt).not.toBeNull();
+    expect(r.idleMs).toBe(180_000);
+    expect(r.workMs).toBe(18_000);
+    expect(r.totals).toMatchObject({ agents: 2, pieces: 2, edits: 4, memos: 1, checks: 1 });
+    expect(r.screens).toHaveLength(1);
+    expect(r.screens[0]!.pieces.map((x) => [x.name, x.builtBy, x.ms, x.edits, x.summary])).toEqual([
+      ['P1', 1, 5000, 1, '상단바를 만들었습니다'],
+      ['P2', 2, 7000, 1, '목록을 만들었습니다'],
+    ]);
+    expect(r.memos).toEqual([
+      expect.objectContaining({ n: 1, text: '글자를 더 크게', where: 'h1 제목', agent: 2, status: 'done', tookMs: 3000, edits: 1, summary: '제목을 키웠습니다' }),
+    ]);
+    expect(r.checks).toEqual([expect.objectContaining({ source: 'build', file: 'src/P2.tsx', agent: 1, status: 'done', edits: 1 })]);
+    expect(r.agents).toEqual([
+      { n: 1, built: 1, polished: 0, tasks: 1, edits: 2, ms: 7000 },
+      { n: 2, built: 1, polished: 0, tasks: 1, edits: 2, ms: 10_000 },
+    ]);
+  });
+
+  it('is put together from the files alone, for a project nobody has open', () => {
+    building(1, 3);
+    start(1);
+    const a = pieceOf(p.nextTask(1));
+    now += 2000;
+    p.finishPiece(1, a.id, 'done');
+    const state = JSON.parse(fs.readFileSync(abs('.matryoshka/state.json'), 'utf8'));
+    const lines = fs
+      .readFileSync(abs('.matryoshka/activity.jsonl'), 'utf8')
+      .split('\n')
+      .filter(Boolean)
+      .map((l) => JSON.parse(l));
+    // A line cut off in the middle of a write, and one that is not an event, are passed over.
+    const r = buildRecord(state, [...lines, { type: 'piece_done' }, null, { at: 'yesterday', type: 'x' }] as ActivityLine[]);
+    expect(r.screens[0]!.pieces[0]).toMatchObject({ builtBy: 1, ms: 2000, done: true });
+    expect(r.finishedAt).toBeNull();
+    // With the log gone, what the state itself knows is still told.
+    const bare = buildRecord(state, []);
+    expect(bare).toMatchObject({ workMs: 2000, totals: { agents: 0, pieces: 1, edits: 0 } });
+    expect(bare.screens[0]!.pieces[0]).toMatchObject({ builtBy: 1, ms: 0 });
   });
 });
