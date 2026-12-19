@@ -266,7 +266,11 @@ function renderTop() {
   const band = $('band');
   let html = '';
   let calm = false;
-  if (!connected) {
+  if (!connected && state.finished) {
+    // After finish the session may simply have ended: that is not a fault, and nothing is being retried in vain.
+    calm = true;
+    html = `<b>완료했습니다</b><span>Claude Code 세션이 끝나 연결이 닫혔습니다. 화면과 기록은 마지막 모습이고, 만든 것은 프로젝트 폴더에 있습니다.</span><span>더 고치려면 같은 폴더에서 <code>${COMMAND}</code> 를 다시 실행하세요.</span>`;
+  } else if (!connected) {
     html = `<b>연결이 끊겼습니다</b><span>다시 연결하는 중입니다. 화면은 끊기기 전 모습입니다.</span><span>Claude Code를 닫았다면 같은 폴더에서 <code>${COMMAND}</code> 를 다시 실행하면 이어서 합니다.</span>`;
   } else if (state.finished) {
     calm = true;

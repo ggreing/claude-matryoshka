@@ -366,4 +366,18 @@ describe.skipIf(!playwright)('the workspace in a browser', () => {
     await shot(page, 'offline');
     await page.close();
   });
+
+  it('says calmly that the session ended when the connection closes after finish', async () => {
+    s = await scene({ agents: 3 });
+    const page = await open();
+    s.project.finish();
+    await page.waitForSelector('#band.calm:not([hidden])');
+    await s.http.close();
+    await page.waitForFunction(() => document.querySelector('#band')!.textContent!.includes('세션이 끝나'), null, { timeout: 10_000 });
+    const band = await page.innerText('#band');
+    expect(band).toContain('완료했습니다');
+    expect(band).not.toContain('연결이 끊겼습니다');
+    expect(await page.locator('#band.calm').count()).toBe(1);
+    await page.close();
+  });
 });
