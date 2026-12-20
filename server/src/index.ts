@@ -51,8 +51,7 @@ const preview =
         onApi: (word) => {
           if (word.kind === 'request') {
             const r = word.request;
-            trace?.({ via: 'app', request: `${r.method} ${r.path}`, status: r.status, ms: r.ms, ...(r.error ? { error: r.error.message, file: r.error.file } : {}) });
-            return;
+            trace?.({ via: 'app', request: `${r.method} ${r.path}`, status: r.status, ms: r.ms, ...(r.error ? { error: r.error.message, file: r.error.file } : {}), ...(r.missing ? { missing: true } : {}) });
           }
           if (word.kind === 'status') trace?.({ via: 'app', api: word.status, ...(word.error ? { error: word.error.message, file: word.error.file } : {}) });
           if (project.exists) project.apiSaid(word);

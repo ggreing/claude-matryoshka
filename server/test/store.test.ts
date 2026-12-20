@@ -1330,6 +1330,27 @@ describe('an app with a server (M4)', () => {
     expect(syncs().find((t) => t.file === route.file)).toMatchObject({ status: 'working', agent: routeAgent });
   });
 
+  it('reaches a screen that uses a changed type only through a client function', () => {
+    const { screen } = withServer();
+    const write = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(abs(rel)), { recursive: true });
+      fs.writeFileSync(abs(rel), text);
+    };
+    const contract = 'export type NewBooking = {\n  name: string;\n};\n';
+    write('src/api/contract.ts', contract);
+    write('src/api/client.ts', "import type { NewBooking } from './contract';\nexport const createBooking = (b: NewBooking) => api('POST', '/api/bookings', b);\nexport const health = () => api('GET', '/api/health');\n");
+    start(1);
+    start(2);
+    p.nextTask(1);
+    p.nextTask(2);
+    write(screen.file, "import { createBooking } from '../api/client';\n");
+    p.hookPreEdit(null, abs('src/api/contract.ts'));
+    write('src/api/contract.ts', contract.replace('  name: string;', '  name: string;\n  note?: string;'));
+    p.hookPostEdit(null, abs('src/api/contract.ts'));
+    const syncs = p.snapshot().tasks.filter((t) => t.kind === 'sync');
+    expect(syncs.map((t) => [t.file, t.sync?.names])).toEqual([[screen.file, ['createBooking']]]);
+  });
+
   it('tells an address the server does not answer from one the plan never had', () => {
     const { route } = withServer();
     const ask = (method: string, path: string) =>

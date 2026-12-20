@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changedNames, isContractFile, mentions } from '../src/contract.js';
+import { changedNames, isContractFile, mentions, withCallers } from '../src/contract.js';
 
 describe('what changed in a shared file of the server', () => {
   it('names the types and functions whose definition changed or went away, not new ones', () => {
@@ -30,6 +30,21 @@ describe('what changed in a shared file of the server', () => {
     const before = 'CREATE TABLE IF NOT EXISTS breads (\n  id INTEGER PRIMARY KEY,\n  name TEXT NOT NULL\n);\n-- who booked\nCREATE TABLE bookings (id INTEGER PRIMARY KEY, name TEXT);\n';
     const after = before.replace('-- who booked', '-- the bookings').replace('name TEXT);', 'name TEXT, phone TEXT);').replace('  name TEXT NOT NULL', '  name   TEXT   NOT NULL');
     expect(changedNames('backend/schema.sql', before, after)).toEqual(['bookings']);
+  });
+
+  it('adds the client functions that take or give back a changed type', () => {
+    const client = [
+      "import type { Booking, NewBooking } from './contract';",
+      "export const listBookings = () => api<Booking[]>('GET', '/api/bookings');",
+      'export const createBooking = (b: NewBooking) =>',
+      "  api<Booking>('POST', '/api/bookings', b);",
+      "export const health = () => api('GET', '/api/health');",
+    ].join('\n');
+    // The import line names both types, and is no function of its own.
+    expect(withCallers(['NewBooking'], client)).toEqual(['NewBooking', 'createBooking']);
+    expect(withCallers(['Booking'], client)).toEqual(['Booking', 'listBookings', 'createBooking']);
+    expect(withCallers([], client)).toEqual([]);
+    expect(withCallers(['Booking'], '')).toEqual(['Booking']);
   });
 
   it('finds a name as a word of its own', () => {

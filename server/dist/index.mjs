@@ -36922,6 +36922,12 @@ function changedNames(rel, before, after) {
   for (const [name, body] of was) if (now.get(name) !== body) out.push(name);
   return out;
 }
+function withCallers(names, client) {
+  if (names.length === 0 || !client.trim()) return names;
+  const out = [...names];
+  for (const [name, body] of declarations(client)) if (!out.includes(name) && names.some((n) => mentions(body, n))) out.push(name);
+  return out;
+}
 function mentions(text, name) {
   return new RegExp(`(^|[^A-Za-z0-9_$])${name.replace(/[$]/g, "\\$")}($|[^A-Za-z0-9_$])`).test(text);
 }
@@ -37880,7 +37886,8 @@ ${this.memoLine(t)}`).join("")
     const before = this.contractBefore.get(rel);
     this.contractBefore.delete(rel);
     if (before === void 0 || s.finished) return;
-    const names = changedNames(rel, before, this.readText(rel));
+    const changed = changedNames(rel, before, this.readText(rel));
+    const names = rel === "src/api/contract.ts" ? withCallers(changed, this.readText("src/api/client.ts")) : changed;
     if (names.length === 0) return;
     const made = [];
     for (const p of s.pieces) {
@@ -39683,8 +39690,7 @@ var preview = process.env.MATRYOSHKA_PREVIEW === "off" ? null : new Preview({
   onApi: (word) => {
     if (word.kind === "request") {
       const r = word.request;
-      trace?.({ via: "app", request: `${r.method} ${r.path}`, status: r.status, ms: r.ms, ...r.error ? { error: r.error.message, file: r.error.file } : {} });
-      return;
+      trace?.({ via: "app", request: `${r.method} ${r.path}`, status: r.status, ms: r.ms, ...r.error ? { error: r.error.message, file: r.error.file } : {}, ...r.missing ? { missing: true } : {} });
     }
     if (word.kind === "status") trace?.({ via: "app", api: word.status, ...word.error ? { error: word.error.message, file: word.error.file } : {} });
     if (project.exists) project.apiSaid(word);

@@ -25,6 +25,18 @@ export function changedNames(rel: string, before: string, after: string): string
   return out;
 }
 
+/**
+ * The changed names, with the client functions that take or give back one of them. A screen
+ * that calls `createBooking` uses `NewBooking` without ever writing its name: it has to hear
+ * of the change too.
+ */
+export function withCallers(names: string[], client: string): string[] {
+  if (names.length === 0 || !client.trim()) return names;
+  const out = [...names];
+  for (const [name, body] of declarations(client)) if (!out.includes(name) && names.some((n) => mentions(body, n))) out.push(name);
+  return out;
+}
+
 /** Whether `text` mentions `name` as a word of its own (not as part of a longer name). */
 export function mentions(text: string, name: string): boolean {
   return new RegExp(`(^|[^A-Za-z0-9_$])${name.replace(/[$]/g, '\\$')}($|[^A-Za-z0-9_$])`).test(text);

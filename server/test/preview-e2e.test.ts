@@ -46,7 +46,8 @@ describe('from an empty folder to a running app', () => {
     };
     const started = await call('start_project', { request: 'a small page' });
     const workspace = new URL(started.workspace);
-    const status = async () => (await (await fetch(`${workspace.origin}/api/state?t=${workspace.searchParams.get('t')}`)).json()).preview;
+    const whole = async () => (await fetch(`${workspace.origin}/api/state?t=${workspace.searchParams.get('t')}`)).json();
+    const status = async () => (await whole()).preview;
 
     // Nothing is touched while planning.
     expect((await status()).status).toBe('off');
@@ -102,6 +103,11 @@ describe('from an empty folder to a running app', () => {
     expect(await (await fetch(`${up.origin}/api/health`)).json()).toEqual({ ok: true });
     await expect.poll(async () => (await status()).requests.map((r: { method: string; path: string; status: number }) => `${r.method} ${r.path} ${r.status}`)).toEqual(['GET /api/health 200']);
     expect((await call('save_plan', { summary: 'a small page', screens: ['Home'], features: [], checks: [], api: [{ method: 'GET', path: '/api/health', what: 'is it up' }] })).app).toBeUndefined();
+    // An address the plan never had: the server says so, and the Worker is told (through the same path the app's requests take).
+    expect((await fetch(`${up.origin}/api/reviews`)).status).toBe(404);
+    await expect
+      .poll(async () => ((await whole()).state?.problems ?? []).map((p: { file: string | null; message: string }) => `${p.file} ${p.message}`), { timeout: 10_000 })
+      .toEqual(['null GET /api/reviews: 화면이 기획서에 없는 API를 불렀습니다 (404)']);
     const serving = () => {
       try {
         return execFileSync('pgrep', ['-f', path.join(dir, 'backend/main.ts')], { encoding: 'utf8' }).trim() !== '';

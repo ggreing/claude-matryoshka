@@ -31,7 +31,7 @@ import {
 import type { ApiWord } from './preview.js';
 import { type ActivityLine, buildRecord, type ProjectRecord } from './record.js';
 import { CALL_CAP, judge, POLISH_PASSES } from './verdict.js';
-import { changedNames, isContractFile, mentions } from './contract.js';
+import { changedNames, isContractFile, mentions, withCallers } from './contract.js';
 
 /** An error caused by a bad request (wrong id, wrong state), safe to show to the caller. */
 /** How long an error must stand, with nobody on its file, before it becomes a check task. */
@@ -1146,7 +1146,10 @@ export class Project extends EventEmitter {
     const before = this.contractBefore.get(rel);
     this.contractBefore.delete(rel);
     if (before === undefined || s.finished) return;
-    const names = changedNames(rel, before, this.readText(rel));
+    const changed = changedNames(rel, before, this.readText(rel));
+    // A type reaches screens through the client functions that take or give it back. (A table
+    // does not: the server's routes read it, and the screens see it only through the types.)
+    const names = rel === 'src/api/contract.ts' ? withCallers(changed, this.readText('src/api/client.ts')) : changed;
     if (names.length === 0) return;
     const made: string[] = [];
     for (const p of s.pieces) {
