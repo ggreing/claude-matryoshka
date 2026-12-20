@@ -85,6 +85,14 @@ export async function handle(input, env = process.env, fetchImpl = fetch) {
         if (agentId && Number.isInteger(n)) await send({ event: 'join', agent: n });
         return null;
       }
+      if (tool === 'Agent' || tool === 'Task') {
+        // The Worker starting a builder: the server learns the request to start it was not let go by.
+        const kind = String(input.tool_input?.subagent_type ?? '');
+        if (agentId || !/builder/.test(kind)) return null;
+        const m = /agent\s+(\d+)/i.exec(String(input.tool_input?.prompt ?? ''));
+        await send({ event: 'starting', agent: m ? Number(m[1]) : null });
+        return null;
+      }
       if (!WRITE_TOOLS.has(tool)) return null;
       // The folder guard needs no server: it holds even when the server is down.
       const outside = check(input, env);

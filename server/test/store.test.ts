@@ -109,6 +109,35 @@ describe('splitting work into pieces', () => {
     expect(p.workerHasWork()).toBe(false);
   });
 
+  it('asks again within seconds for an agent the Worker never even started', () => {
+    building(3);
+    expect(p.workerWork()).toEqual({ status: 'spawn', agents: [1, 2, 3] });
+    // The hook shows the Worker starting agents 1 and 2 (and one whose prompt it could not read).
+    now += 500;
+    p.hookStarting(1);
+    p.hookStarting(2);
+    expect(p.workerWork()).toBeNull();
+    // Agent 3 was let go by: asked again after a few seconds, not after 45.
+    expect(p.spawnWaitMs()).toBe(3500);
+    now += 3500;
+    expect(p.workerHasWork()).toBe(true);
+    expect(p.workerWork()).toEqual({ status: 'spawn', agents: [3], again: [3] });
+    // Started this time: it gets the full time to arrive, and so do 1 and 2.
+    now += 300;
+    p.hookStarting(null);
+    expect(p.workerWork()).toBeNull();
+    now += 30_000;
+    expect(p.workerWork()).toBeNull();
+  });
+
+  it("waits the full time when the Worker's Agent calls are not seen at all", () => {
+    building(2);
+    expect(p.workerWork()).toEqual({ status: 'spawn', agents: [1, 2] });
+    now += 10_000;
+    expect(p.workerWork()).toBeNull();
+    expect(p.spawnWaitMs()).toBe(35_000);
+  });
+
   it('starts fewer agents when there is less work, and asks again for agents that never came', () => {
     building(3);
     expect(p.workerWork()).toEqual({ status: 'spawn', agents: [1, 2, 3] });

@@ -6,6 +6,10 @@
         "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/mx-hook.mjs\"", "timeout": 5 }]
       },
       {
+        "matcher": "Agent|Task",
+        "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/mx-hook.mjs\"", "timeout": 5 }]
+      },
+      {
         "matcher": "mcp__plugin_matryoshka_mx__join",
         "hooks": [{ "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/hooks/mx-hook.mjs\"", "timeout": 5 }]
       }

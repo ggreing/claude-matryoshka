@@ -338,6 +338,9 @@ function hook(project: Project, body: Record<string, unknown>): Record<string, u
     case 'join':
       if (agentId && typeof body.agent === 'number') project.bindAgent(agentId, body.agent);
       return {};
+    case 'starting':
+      if (!agentId) project.hookStarting(typeof body.agent === 'number' && Number.isInteger(body.agent) ? body.agent : null);
+      return {};
     case 'pre_edit':
       return file ? project.hookPreEdit(agentId, file, parseEditAt(body.at)) : {};
     case 'post_edit':

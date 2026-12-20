@@ -113,6 +113,11 @@ const SPAN_EDIT_LIMIT = 400;
 const RETIRED_LIMIT = 200;
 /** A started agent that has not joined after this long is assumed not to be coming. */
 const SPAWN_GRACE_MS = 45_000;
+/**
+ * An agent asked for that the Worker did not even start (its Agent tool call never came) is
+ * asked for again this soon: the Worker let the request go by, and the work waits meanwhile.
+ */
+const LAUNCH_MS = 4_000;
 /** An agent seen this recently with nothing in hand is about to ask for work. */
 const ABOUT_TO_ASK_MS = 20_000;
 /** Times in a row an agent is told to keep going before it is let go. */
@@ -149,6 +154,10 @@ export class Project extends EventEmitter {
   /** A shared file of the server as it was when the Worker began editing it. */
   private contractBefore = new Map<string, string>();
   private anyEditAt = 0;
+  /** The Worker's Agent tool calls, as the hook saw them (not saved: a new server waits the full time). */
+  private launchSeen = false;
+  private launchedAt = new Map<number, number>();
+  private anyLaunchAt = 0;
 
   constructor(dir: string, opts: ProjectOptions = {}) {
     super();
@@ -1362,7 +1371,7 @@ export class Project extends EventEmitter {
     const now = this.clock();
     const left = s.agents
       .filter((a) => !a.live && a.spawnedAt !== null)
-      .map((a) => Date.parse(a.spawnedAt as string) + SPAWN_GRACE_MS - now)
+      .map((a) => Date.parse(a.spawnedAt as string) + this.graceMs(a) - now)
       .filter((ms) => ms > 0);
     return left.length > 0 ? Math.min(...left) : null;
   }
@@ -1403,7 +1412,28 @@ export class Project extends EventEmitter {
   }
 
   private spawning(a: AgentState): boolean {
-    return a.spawnedAt !== null && this.clock() - Date.parse(a.spawnedAt) < SPAWN_GRACE_MS;
+    return a.spawnedAt !== null && this.clock() - Date.parse(a.spawnedAt) < this.graceMs(a);
+  }
+
+  /**
+   * How long an agent asked for is waited for. Once the hook has shown the Worker's Agent tool
+   * calls, an agent the Worker did not start after it was asked for is not on its way at all.
+   * Without that hook (it never fired) every agent gets the full time, so none is started twice.
+   */
+  private graceMs(a: AgentState): number {
+    if (this.launchSeen && a.spawnedAt !== null) {
+      const launched = Math.max(this.launchedAt.get(a.n) ?? 0, this.anyLaunchAt);
+      if (launched < Date.parse(a.spawnedAt)) return LAUNCH_MS;
+    }
+    return SPAWN_GRACE_MS;
+  }
+
+  /** The Worker is starting a builder (its Agent tool call, seen by the hook): agent n, when the prompt names it. */
+  hookStarting(n: number | null): void {
+    const now = this.clock();
+    this.launchSeen = true;
+    if (n !== null) this.launchedAt.set(n, now);
+    else this.anyLaunchAt = now;
   }
 
   /** The build stage agents are working in, or null (planning, or everything built). */

@@ -37006,6 +37006,7 @@ var SPAN_LIMIT = 3e3;
 var SPAN_EDIT_LIMIT = 400;
 var RETIRED_LIMIT = 200;
 var SPAWN_GRACE_MS = 45e3;
+var LAUNCH_MS = 4e3;
 var ABOUT_TO_ASK_MS = 2e4;
 var MAX_CONTINUATIONS = 3;
 var Project = class extends EventEmitter {
@@ -37024,6 +37025,10 @@ var Project = class extends EventEmitter {
   /** A shared file of the server as it was when the Worker began editing it. */
   contractBefore = /* @__PURE__ */ new Map();
   anyEditAt = 0;
+  /** The Worker's Agent tool calls, as the hook saw them (not saved: a new server waits the full time). */
+  launchSeen = false;
+  launchedAt = /* @__PURE__ */ new Map();
+  anyLaunchAt = 0;
   constructor(dir, opts = {}) {
     super();
     this.setMaxListeners(0);
@@ -38096,7 +38101,7 @@ ${this.memoLine(t)}`).join("")
     const s = this.state;
     if (!s) return null;
     const now = this.clock();
-    const left = s.agents.filter((a) => !a.live && a.spawnedAt !== null).map((a) => Date.parse(a.spawnedAt) + SPAWN_GRACE_MS - now).filter((ms) => ms > 0);
+    const left = s.agents.filter((a) => !a.live && a.spawnedAt !== null).map((a) => Date.parse(a.spawnedAt) + this.graceMs(a) - now).filter((ms) => ms > 0);
     return left.length > 0 ? Math.min(...left) : null;
   }
   /** True when `workerWork` would return something. Does not change anything. */
@@ -38130,7 +38135,26 @@ ${this.memoLine(t)}`).join("")
     return a;
   }
   spawning(a) {
-    return a.spawnedAt !== null && this.clock() - Date.parse(a.spawnedAt) < SPAWN_GRACE_MS;
+    return a.spawnedAt !== null && this.clock() - Date.parse(a.spawnedAt) < this.graceMs(a);
+  }
+  /**
+   * How long an agent asked for is waited for. Once the hook has shown the Worker's Agent tool
+   * calls, an agent the Worker did not start after it was asked for is not on its way at all.
+   * Without that hook (it never fired) every agent gets the full time, so none is started twice.
+   */
+  graceMs(a) {
+    if (this.launchSeen && a.spawnedAt !== null) {
+      const launched = Math.max(this.launchedAt.get(a.n) ?? 0, this.anyLaunchAt);
+      if (launched < Date.parse(a.spawnedAt)) return LAUNCH_MS;
+    }
+    return SPAWN_GRACE_MS;
+  }
+  /** The Worker is starting a builder (its Agent tool call, seen by the hook): agent n, when the prompt names it. */
+  hookStarting(n) {
+    const now = this.clock();
+    this.launchSeen = true;
+    if (n !== null) this.launchedAt.set(n, now);
+    else this.anyLaunchAt = now;
   }
   /** The build stage agents are working in, or null (planning, or everything built). */
   buildStage() {
@@ -38655,6 +38679,9 @@ function hook(project2, body) {
   switch (body.event) {
     case "join":
       if (agentId && typeof body.agent === "number") project2.bindAgent(agentId, body.agent);
+      return {};
+    case "starting":
+      if (!agentId) project2.hookStarting(typeof body.agent === "number" && Number.isInteger(body.agent) ? body.agent : null);
       return {};
     case "pre_edit":
       return file2 ? project2.hookPreEdit(agentId, file2, parseEditAt(body.at)) : {};

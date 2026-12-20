@@ -53,6 +53,20 @@ describe('mx-hook', () => {
     expect(project.snapshot().agents[0]).toMatchObject({ n: 1, agentId: 'abc', live: true });
   });
 
+  it('tells the server when the Worker starts a builder, and never stands in its way', async () => {
+    expect(project.workerWork()).toMatchObject({ status: 'spawn', agents: [1, 2] });
+    const start = (input: Record<string, unknown>, agent?: string) =>
+      hook({ hook_event_name: 'PreToolUse', tool_name: 'Agent', tool_input: input, ...(agent ? { agent_id: agent } : {}) });
+    expect(await start({ subagent_type: 'matryoshka:builder', prompt: 'You are agent 1.', run_in_background: true })).toBeNull();
+    // Another kind of subagent, or a subagent's own call, is not the Worker starting a builder.
+    expect(await start({ subagent_type: 'general-purpose', prompt: 'You are agent 2.' })).toBeNull();
+    expect(await start({ subagent_type: 'matryoshka:builder', prompt: 'You are agent 2.' }, 'sub-1')).toBeNull();
+    // Agent 1 was started and has its time; agent 2 was not, and is asked for again within seconds.
+    const sooner = project.spawnWaitMs();
+    expect(sooner).not.toBeNull();
+    expect(sooner!).toBeLessThanOrEqual(4000);
+  });
+
   it('reports edits and refuses an edit to another agent’s file', async () => {
     await join('a1', 1);
     await join('a2', 2);
