@@ -2,3 +2,4 @@ node_modules/
 .matryoshka/
 *.tmp
 .vitest/
+bench/runs/

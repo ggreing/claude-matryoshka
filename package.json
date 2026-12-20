@@ -11,7 +11,8 @@
     "build": "esbuild server/src/index.ts --bundle --platform=node --format=esm --target=node20 --outfile=server/dist/index.mjs --banner:js=\"import { createRequire as __mxCreateRequire } from 'node:module'; const require = __mxCreateRequire(import.meta.url);\"",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "npm run typecheck && npm run test && npm run build"
+    "check": "npm run typecheck && npm run test && npm run build",
+    "bench:test": "node --test \"bench/test/*.test.mjs\""
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
