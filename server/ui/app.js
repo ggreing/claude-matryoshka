@@ -185,6 +185,7 @@ function checkWhere(t) {
 function taskName(task, numbers) {
   if (task.kind === 'memo') return `메모 ${numbers.get(task.id)}`;
   if (task.kind === 'redo') return '결정 변경';
+  if (task.kind === 'sync') return '계약 변경';
   return '점검 고침';
 }
 
@@ -202,8 +203,8 @@ function agentLine(n, numbers) {
   const tail = next ? ` · 다음은 메모 ${numbers.get(next.id)}` : '';
   if (a?.live && task) {
     const target = task.piece ? pieceById(task.piece)?.name : null;
-    const what = task.kind === 'memo' ? `메모 ${numbers.get(task.id)} 고치는 중` : task.kind === 'redo' ? '바뀐 결정대로 다시 만드는 중' : '점검에서 나온 오류를 고치는 중';
-    return { name: target ?? (task.kind === 'memo' ? '전체' : taskName(task, numbers)), st: what, pg: task.kind === 'memo' ? '메모' : count, cls: task.kind === 'check' ? '' : ' is-memo' };
+    const what = task.kind === 'memo' ? `메모 ${numbers.get(task.id)} 고치는 중` : task.kind === 'redo' ? '바뀐 결정대로 다시 만드는 중' : task.kind === 'sync' ? '바뀐 계약에 맞추는 중' : '점검에서 나온 오류를 고치는 중';
+    return { name: target ?? (task.kind === 'memo' ? '전체' : taskName(task, numbers)), st: what, pg: task.kind === 'memo' ? '메모' : count, cls: task.kind === 'memo' || task.kind === 'redo' ? ' is-memo' : '' };
   }
   if (a?.live && piece) {
     const doing = piece.status === 'polishing' ? '다듬기' : '';
@@ -869,13 +870,15 @@ function feedWords(item, numbers) {
       return { head: task ? `${name} · ${whereOf(task)}` : '메모', line: task?.text ?? '' };
     case 'task_taken':
       if (task?.kind === 'memo') return { line: `${name}를 맡았습니다.` };
-      return { line: task?.kind === 'check' ? '점검에서 나온 오류를 고칩니다.' : '바뀐 결정에 맞춰 그 부분을 다시 만듭니다.', sub: task?.text };
+      return { line: task?.kind === 'check' ? '점검에서 나온 오류를 고칩니다.' : task?.kind === 'sync' ? '작업자가 바꾼 계약에 맞춥니다.' : '바뀐 결정에 맞춰 그 부분을 다시 만듭니다.', sub: task?.text };
+    case 'sync':
+      return { head: '계약 변경', line: `공용 파일을 바꿔, 바뀐 것을 쓰는 조각 ${d.tasks.length}개를 거기에 맞춥니다.`, sub: `${d.file} · ${d.names.join(', ')}` };
     case 'check':
       return { head: '점검', line: `${sourceWord(d.source)}가 남아 있어 ${task?.for === 'worker' ? '작업자' : '에이전트'}에게 맡깁니다.`, sub: task ? `${d.file ? `${d.file} · ` : ''}${task.text}` : '' };
     case 'task_passed':
       return { line: `${name}를 에이전트 ${nn(d.to)}에게 넘겼습니다.`, sub: '고칠 파일을 그 에이전트가 만드는 중이라, 이어서 고칩니다.' };
     case 'task_done':
-      return { line: task?.kind === 'memo' ? `${name}를 고쳤습니다.` : task?.kind === 'check' ? '점검에서 나온 오류를 고쳤습니다.' : '바뀐 결정대로 다시 만들었습니다.', sub: task?.summary };
+      return { line: task?.kind === 'memo' ? `${name}를 고쳤습니다.` : task?.kind === 'check' ? '점검에서 나온 오류를 고쳤습니다.' : task?.kind === 'sync' ? '바뀐 계약에 맞췄습니다.' : '바뀐 결정대로 다시 만들었습니다.', sub: task?.summary };
     case 'changed':
       return { head: '결정 변경', line: decision?.question ?? '', sub: `${d.from} → ${d.to}` };
     case 'confirmed':
@@ -1259,7 +1262,7 @@ function whereabouts() {
   }
   return out;
 }
-const taskLabel = (task) => (task.kind === 'memo' ? `메모 ${memoNumbers().get(task.id) ?? ''}`.trim() : task.kind === 'redo' ? '결정 변경' : '점검');
+const taskLabel = (task) => (task.kind === 'memo' ? `메모 ${memoNumbers().get(task.id) ?? ''}`.trim() : task.kind === 'redo' ? '결정 변경' : task.kind === 'sync' ? '계약 변경' : '점검');
 /** The screen a file belongs to, as the Worker registered it with the piece. */
 const screenOfFile = (file) => state.pieces.findLast((p) => p.file === file)?.screen ?? null;
 

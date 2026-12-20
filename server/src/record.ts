@@ -270,7 +270,7 @@ export function buildRecord(state: ProjectState, activity: ActivityLine[]): Proj
     worker: { edits: agentEdits.get(0) ?? 0, tasks: tasks.filter((t) => t.agent === 0 && t.status === 'done').length },
     memos: tasks.filter((t) => t.kind === 'memo'),
     checks: tasks.filter((t) => t.kind === 'check'),
-    redos: tasks.filter((t) => t.kind === 'redo'),
+    redos: tasks.filter((t) => t.kind === 'redo' || t.kind === 'sync'),
     decisions,
   };
 }

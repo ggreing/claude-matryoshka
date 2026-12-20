@@ -171,7 +171,8 @@ export interface AnchorRequest {
   got?: string;
 }
 
-export type TaskKind = 'memo' | 'redo' | 'check';
+/** sync: the Worker changed a shared file of the app's server that the piece uses. */
+export type TaskKind = 'memo' | 'redo' | 'check' | 'sync';
 export type TaskStatus = 'waiting' | 'working' | 'done';
 
 /** Extra work that is not a piece: a user memo, or redoing a part after a decision changed. */
@@ -195,6 +196,8 @@ export interface Task {
   note?: string | null;
   /** For a check: where the error came from, and the line when the dev server knew it. */
   check?: { source: ProblemSource; line: number | null };
+  /** For a sync: the shared files that changed, and the names in them the piece's file uses. */
+  sync?: { files: string[]; names: string[] };
   summary: string | null;
   createdAt: string;
   takenAt: string | null;
@@ -276,6 +279,7 @@ export type FeedKind =
   | 'task_passed'
   | 'task_done'
   | 'check'
+  | 'sync'
   | 'changed'
   | 'confirmed'
   | 'count'

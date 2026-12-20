@@ -51,6 +51,8 @@ export interface RequestSummary {
   ms: number;
   /** What the app's server reported going wrong while answering it. */
   error?: ApiError;
+  /** Answered 404 by the server itself: no route answers this address. */
+  missing?: boolean;
 }
 export interface RequestEntry extends RequestSummary {
   /** The start of what was sent and answered, with passwords and keys blanked. */
@@ -460,6 +462,7 @@ export class Preview extends EventEmitter {
         sent: typeof r.sent === 'string' ? r.sent.slice(0, 2100) : '',
         got: typeof r.got === 'string' ? r.got.slice(0, 2100) : '',
         ...(r.error && typeof r.error.message === 'string' ? { error: cleanError(r.error, false) } : {}),
+        ...(r.missing === true ? { missing: true } : {}),
       };
       this.requests.push(entry);
       if (this.requests.length > REQUESTS_KEPT) this.requests.splice(0, this.requests.length - REQUESTS_KEPT);

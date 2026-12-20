@@ -36879,7 +36879,7 @@ function buildRecord(state, activity) {
     worker: { edits: agentEdits.get(0) ?? 0, tasks: tasks.filter((t) => t.agent === 0 && t.status === "done").length },
     memos: tasks.filter((t) => t.kind === "memo"),
     checks: tasks.filter((t) => t.kind === "check"),
-    redos: tasks.filter((t) => t.kind === "redo"),
+    redos: tasks.filter((t) => t.kind === "redo" || t.kind === "sync"),
     decisions
   };
 }
@@ -36906,6 +36906,55 @@ function judge(input2) {
   }
   if (unsure) flags.push("unsure");
   return { status: "decided", chosen: answer.choice, decidedBy: "proxy", flags, unsure, threshold };
+}
+
+// server/src/contract.ts
+var CONTRACT_FILES = ["src/api/contract.ts", "src/api/client.ts", "backend/schema.sql"];
+function isContractFile(rel) {
+  return CONTRACT_FILES.includes(rel);
+}
+function changedNames(rel, before, after) {
+  if (!before.trim()) return [];
+  const read = rel.endsWith(".sql") ? tables : declarations;
+  const was = read(before);
+  const now = read(after);
+  const out = [];
+  for (const [name, body] of was) if (now.get(name) !== body) out.push(name);
+  return out;
+}
+function mentions(text, name) {
+  return new RegExp(`(^|[^A-Za-z0-9_$])${name.replace(/[$]/g, "\\$")}($|[^A-Za-z0-9_$])`).test(text);
+}
+var squeeze = (s) => s.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/[^\n]*/g, "").replace(/\s+/g, " ").trim();
+function declarations(text) {
+  const out = /* @__PURE__ */ new Map();
+  const head = /^(?:export\s+)?(?:declare\s+)?(?:async\s+)?(?:interface|type|const|let|var|function|class)\s+([A-Za-z_$][\w$]*)/;
+  let name = null;
+  let body = [];
+  const close = () => {
+    if (name) out.set(name, squeeze(body.join("\n")));
+  };
+  for (const line of text.replace(/\r\n/g, "\n").split("\n")) {
+    const m = head.exec(line);
+    if (m) {
+      close();
+      name = m[1];
+      body = [line];
+    } else if (/^(import|export)\b/.test(line)) {
+      close();
+      name = null;
+      body = [];
+    } else if (name) body.push(line);
+  }
+  close();
+  return out;
+}
+function tables(text) {
+  const out = /* @__PURE__ */ new Map();
+  const sql = text.replace(/--[^\n]*/g, "");
+  const re = /create\s+table\s+(?:if\s+not\s+exists\s+)?["`]?([A-Za-z_][\w]*)["`]?\s*\(([\s\S]*?)\)\s*;/gi;
+  for (let m = re.exec(sql); m; m = re.exec(sql)) out.set(m[1], squeeze(m[2]).toLowerCase());
+  return out;
 }
 
 // server/src/store.ts
@@ -36950,6 +36999,8 @@ var Project = class extends EventEmitter {
   settleMs;
   /** When each file was last edited, by anyone the hooks saw. Not kept across restarts. */
   editedAt = /* @__PURE__ */ new Map();
+  /** A shared file of the server as it was when the Worker began editing it. */
+  contractBefore = /* @__PURE__ */ new Map();
   anyEditAt = 0;
   constructor(dir, opts = {}) {
     super();
@@ -37472,7 +37523,10 @@ ${this.memoLine(t)}`).join("")
   }
   /** What the app's server did: failing to start, or failing while answering, is watched like a build error. */
   apiSaid(word) {
-    if (word.kind === "request") return;
+    if (word.kind === "request") {
+      if (word.request.missing) this.requestMissing(word.request.method, word.request.path);
+      return;
+    }
     if (word.kind === "status") {
       if (word.status === "starting") this.clearBackendProblems();
       if (word.status === "down" && word.error) this.reportProblem({ source: "backend", file: word.error.file, message: word.error.message, line: word.error.line });
@@ -37481,6 +37535,25 @@ ${this.memoLine(t)}`).join("")
     const e = word.error;
     const where = e.method && e.path ? ` (${e.method} ${e.path.split("?")[0].replace(/\/\d+(?=\/|$)/g, "/:id")})` : "";
     this.reportProblem({ source: "backend", file: e.file, message: `${e.message}${where}`, line: e.line });
+  }
+  /**
+   * The app asked for an address its server does not answer. In the plan: the route file is
+   * missing it, and its piece fixes that. Not in the plan: a screen calls something nobody
+   * agreed on, which is the Worker's to settle (add it to the plan, or correct the call).
+   */
+  requestMissing(method, requestPath) {
+    const s = this.state;
+    if (!s?.plan?.api?.length) return;
+    const address = requestPath.split(/[?#]/)[0];
+    const shape = address.replace(/\/\d+(?=\/|$)/g, "/:id");
+    const planned = s.plan.api.some((r) => r.method === method && samePath(r.path, address));
+    const file2 = planned ? routeFileFor(address) : null;
+    this.reportProblem({
+      source: "backend",
+      file: file2,
+      message: planned ? `${method} ${shape}: \uAE30\uD68D\uC11C\uC5D0 \uC788\uB294 API\uC778\uB370 \uC11C\uBC84\uAC00 \uB2F5\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4 (404)` : `${method} ${shape}: \uD654\uBA74\uC774 \uAE30\uD68D\uC11C\uC5D0 \uC5C6\uB294 API\uB97C \uBD88\uB800\uC2B5\uB2C8\uB2E4 (404)`,
+      line: null
+    });
   }
   /** The app's server starts again (a file of it changed, or the data was emptied): what it reported before is over. */
   clearBackendProblems() {
@@ -37724,6 +37797,7 @@ ${this.memoLine(t)}`).join("")
     if (!rel) return {};
     this.touched(rel);
     if (!agentId) {
+      if (isContractFile(rel)) this.contractBefore.set(rel, this.readText(rel));
       this.workerEdits(rel, this.lineOf(file2, at), true);
       return {};
     }
@@ -37765,6 +37839,7 @@ ${this.memoLine(t)}`).join("")
     const rel = this.rel(file2);
     if (rel) this.touched(rel);
     if (rel && !agentId) {
+      if (isContractFile(rel)) this.contractChanged(rel);
       this.workerEdits(rel, this.lineOf(file2, at), false);
       return {};
     }
@@ -37791,9 +37866,51 @@ ${this.memoLine(t)}`).join("")
     this.commit({ type: "edit_done", agent: a.n, file: rel, ...delivered.length ? { delivered: delivered.map((t) => t.id) } : {} });
     if (delivered.length === 0) return {};
     return {
-      context: `The user left ${delivered.length === 1 ? "a memo" : "memos"} about the file you are working on. Apply it as part of your current work, then call resolve_task for it.
-` + delivered.map((t) => this.memoLine(t)).join("\n")
+      context: (delivered.every((t) => t.kind === "memo") ? `The user left ${delivered.length === 1 ? "a memo" : "memos"} about the file you are working on. Apply it as part of your current work, then call resolve_task for it.
+` : "Work arrived for the file you are working on (a memo from the user, or a shared file of the server the Worker changed, which this file uses: read that file again and follow it). Do it as part of your current work, then call resolve_task for each.\n") + delivered.map((t) => this.memoLine(t)).join("\n")
     };
+  }
+  /**
+   * The Worker changed a shared file of the app's server (the types, the client functions, the
+   * tables). Pieces already built or being built on what changed are brought in line with it,
+   * each by its own task; pieces nobody has started read the new version when they start.
+   */
+  contractChanged(rel) {
+    const s = this.require();
+    const before = this.contractBefore.get(rel);
+    this.contractBefore.delete(rel);
+    if (before === void 0 || s.finished) return;
+    const names = changedNames(rel, before, this.readText(rel));
+    if (names.length === 0) return;
+    const made = [];
+    for (const p of s.pieces) {
+      if (p.stage !== "develop" || p.status === "waiting" || isWorkerFile(p.file)) continue;
+      if (this.latestPieceFor(p.file)?.id !== p.id) continue;
+      const text = this.readText(p.file);
+      const used = names.filter((n) => mentions(text, n));
+      if (used.length === 0) continue;
+      const pending = s.tasks.find((t) => t.kind === "sync" && t.piece === p.id && t.status === "waiting");
+      if (pending?.sync) {
+        const all = [.../* @__PURE__ */ new Set([...pending.sync.names, ...used])];
+        const files = [.../* @__PURE__ */ new Set([...pending.sync.files, rel])];
+        pending.sync = { files, names: all };
+        pending.text = syncText(files, all);
+        continue;
+      }
+      const task = this.newTask({ kind: "sync", text: syncText([rel], used), anchor: { piece: p.id, label: p.name }, file: p.file, piece: p.id, decision: null, for: "agent" });
+      task.sync = { files: [rel], names: used };
+      made.push(task.id);
+    }
+    if (made.length === 0) return;
+    this.say("worker", "sync", { file: rel, names, tasks: made });
+    this.commit({ type: "contract_changed", file: rel, names, tasks: made });
+  }
+  readText(rel) {
+    try {
+      return fs2.readFileSync(path2.join(this.dir, rel), "utf8");
+    } catch {
+      return "";
+    }
   }
   /**
    * The Worker edits too while agents build: the shared files and the skeleton of each screen.
@@ -38196,6 +38313,14 @@ ${this.memoLine(t)}`).join("")
     this.emit("change");
   }
 };
+function samePath(planned, address) {
+  const a = planned.split("/");
+  const b = address.split("/");
+  return a.length === b.length && a.every((part, i) => part.startsWith(":") ? b[i] !== "" : part === b[i]);
+}
+function syncText(files, names) {
+  return `\uC791\uC5C5\uC790\uAC00 ${files.join(", ")}\uC5D0\uC11C \uBC14\uAFBC \uAC83\uC5D0 \uB9DE\uCD94\uAE30: ${names.join(", ")}`;
+}
 function validateDecisionInput(input2) {
   if (!input2.question.trim()) throw new ProjectError("A decision needs a question.");
   if (input2.options.length < 2 || input2.options.length > 4) {
@@ -38920,7 +39045,8 @@ var Preview = class extends EventEmitter2 {
         ms: Number.isFinite(r.ms) ? Math.max(0, Math.round(r.ms)) : 0,
         sent: typeof r.sent === "string" ? r.sent.slice(0, 2100) : "",
         got: typeof r.got === "string" ? r.got.slice(0, 2100) : "",
-        ...r.error && typeof r.error.message === "string" ? { error: cleanError(r.error, false) } : {}
+        ...r.error && typeof r.error.message === "string" ? { error: cleanError(r.error, false) } : {},
+        ...r.missing === true ? { missing: true } : {}
       };
       this.requests.push(entry);
       if (this.requests.length > REQUESTS_KEPT) this.requests.splice(0, this.requests.length - REQUESTS_KEPT);
@@ -39136,7 +39262,7 @@ function workView(work) {
         piece: work.piece ? pieceView(work.piece) : null,
         ...work.places.length > 0 ? { where_things_are: work.places } : {},
         decision: work.decision ? forAsker(work.decision) : null,
-        instructions: (work.again ? "You have not finished this task yet. " : "") + (work.task.kind === "redo" ? "The user changed this decision. Redo only the part that depended on it, to match the new choice. " : work.task.kind === "check" ? `The app being built reported this error and it did not go away: task.text is the error as ${work.task.check?.source === "build" ? "the dev server gave it (the file does not build)" : work.task.check?.source === "backend" ? "the app's server gave it (you cannot run the server: read the file and the error, and fix the cause)" : "the page threw it while running"}. Nobody asked for a change here: find the cause and fix it, and change nothing else. If the cause is in another file, fix it there, or call pass_task when another agent is editing that file. ` : "The user left this memo while watching the work. Apply it. ") + (work.task.file ? work.task.kind === "check" ? `The error was reported for ${work.task.file}${work.task.check?.line ? `, line ${work.task.check.line}` : ""}: read that file first. ` : `It is about ${work.task.file}: change that file. ${pressedWords(work.task)}` : `It names no file: where_things_are lists the parts ${work.task.anchor?.screen ? "of the screen the user was looking at" : "of the app"} and their files, so find the part it is about there and read that file yourself. Prefer one change in a shared file (tokens, global styles) over many small ones. If the change belongs in a file another agent is editing, your edit is refused: do not work around it and do not resolve the memo with nothing changed. Call pass_task with id "${work.task.id}" and that file, and the memo goes to that agent. `) + `Then call resolve_task with your number as agent, id "${work.task.id}" and a one-sentence summary of what changed, then next_task.`
+        instructions: (work.again ? "You have not finished this task yet. " : "") + (work.task.kind === "redo" ? "The user changed this decision. Redo only the part that depended on it, to match the new choice. " : work.task.kind === "sync" ? `The Worker changed ${work.task.sync?.files.join(" and ") ?? "a shared file"}, and ${work.task.file ?? "this file"} uses what changed: ${work.task.sync?.names.join(", ") ?? ""}. Read the shared file${(work.task.sync?.files.length ?? 1) > 1 ? "s" : ""} as they are now and bring this file in line with them: names, fields, arguments, what is returned. Change nothing else. ` : work.task.kind === "check" ? `The app being built reported this error and it did not go away: task.text is the error as ${work.task.check?.source === "build" ? "the dev server gave it (the file does not build)" : work.task.check?.source === "backend" ? "the app's server gave it (you cannot run the server: read the file and the error, and fix the cause)" : "the page threw it while running"}. Nobody asked for a change here: find the cause and fix it, and change nothing else. If the cause is in another file, fix it there, or call pass_task when another agent is editing that file. ` : "The user left this memo while watching the work. Apply it. ") + (work.task.file ? work.task.kind === "check" ? `The error was reported for ${work.task.file}${work.task.check?.line ? `, line ${work.task.check.line}` : ""}: read that file first. ` : `It is about ${work.task.file}: change that file. ${pressedWords(work.task)}` : `It names no file: where_things_are lists the parts ${work.task.anchor?.screen ? "of the screen the user was looking at" : "of the app"} and their files, so find the part it is about there and read that file yourself. Prefer one change in a shared file (tokens, global styles) over many small ones. If the change belongs in a file another agent is editing, your edit is refused: do not work around it and do not resolve the memo with nothing changed. Call pass_task with id "${work.task.id}" and that file, and the memo goes to that agent. `) + `Then call resolve_task with your number as agent, id "${work.task.id}" and a one-sentence summary of what changed, then next_task.`
       };
     case "none":
       return {
@@ -39331,7 +39457,7 @@ function registerTools(plain, ctx) {
             return {
               status: "tasks_for_you",
               tasks: work2.tasks.map(taskView),
-              instructions: "These are yours to do: memos the user left about the plan, and changes to your shared files (src/api/, backend/main.ts, db.ts, schema.sql, seed.ts) that an agent passed on or a check found. Apply each one (to the plan: call save_plan; to a shared file: edit it), then call resolve_task with agent 0 for each, then wait_for_work again."
+              instructions: "These are yours to do: memos the user left about the plan, and changes to your shared files (src/api/, backend/main.ts, db.ts, schema.sql, seed.ts) that an agent passed on or a check found. Apply each one (to the plan: call save_plan; to a shared file: edit it), then call resolve_task with agent 0 for each, then wait_for_work again. A check saying a screen called an endpoint that is not in the plan: find where that address is called (src/api/client.ts, or a screen calling api() itself). If the app needs it, add it to the plan (api), contract.ts, client.ts and its route file; otherwise correct the call. The agents whose files use what you change in contract.ts or client.ts are given a task to follow it."
             };
           case "stage_done":
             return {

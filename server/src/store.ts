@@ -31,6 +31,7 @@ import {
 import type { ApiWord } from './preview.js';
 import { type ActivityLine, buildRecord, type ProjectRecord } from './record.js';
 import { CALL_CAP, judge, POLISH_PASSES } from './verdict.js';
+import { changedNames, isContractFile, mentions } from './contract.js';
 
 /** An error caused by a bad request (wrong id, wrong state), safe to show to the caller. */
 /** How long an error must stand, with nobody on its file, before it becomes a check task. */
@@ -145,6 +146,8 @@ export class Project extends EventEmitter {
 
   /** When each file was last edited, by anyone the hooks saw. Not kept across restarts. */
   private editedAt = new Map<string, number>();
+  /** A shared file of the server as it was when the Worker began editing it. */
+  private contractBefore = new Map<string, string>();
   private anyEditAt = 0;
 
   constructor(dir: string, opts: ProjectOptions = {}) {
@@ -747,7 +750,10 @@ export class Project extends EventEmitter {
 
   /** What the app's server did: failing to start, or failing while answering, is watched like a build error. */
   apiSaid(word: ApiWord): void {
-    if (word.kind === 'request') return;
+    if (word.kind === 'request') {
+      if (word.request.missing) this.requestMissing(word.request.method, word.request.path);
+      return;
+    }
     if (word.kind === 'status') {
       // Starting again: a file of it changed, or its data was emptied. What it said before is over.
       if (word.status === 'starting') this.clearBackendProblems();
@@ -758,6 +764,26 @@ export class Project extends EventEmitter {
     // The same mistake on /api/bookings/3 and /api/bookings/4 is one error.
     const where = e.method && e.path ? ` (${e.method} ${e.path.split('?')[0]!.replace(/\/\d+(?=\/|$)/g, '/:id')})` : '';
     this.reportProblem({ source: 'backend', file: e.file, message: `${e.message}${where}`, line: e.line });
+  }
+
+  /**
+   * The app asked for an address its server does not answer. In the plan: the route file is
+   * missing it, and its piece fixes that. Not in the plan: a screen calls something nobody
+   * agreed on, which is the Worker's to settle (add it to the plan, or correct the call).
+   */
+  private requestMissing(method: string, requestPath: string): void {
+    const s = this.state;
+    if (!s?.plan?.api?.length) return;
+    const address = requestPath.split(/[?#]/)[0]!;
+    const shape = address.replace(/\/\d+(?=\/|$)/g, '/:id');
+    const planned = s.plan.api.some((r) => r.method === method && samePath(r.path, address));
+    const file = planned ? routeFileFor(address) : null;
+    this.reportProblem({
+      source: 'backend',
+      file,
+      message: planned ? `${method} ${shape}: 기획서에 있는 API인데 서버가 답하지 않습니다 (404)` : `${method} ${shape}: 화면이 기획서에 없는 API를 불렀습니다 (404)`,
+      line: null,
+    });
   }
 
   /** The app's server starts again (a file of it changed, or the data was emptied): what it reported before is over. */
@@ -1021,6 +1047,7 @@ export class Project extends EventEmitter {
     if (!rel) return {};
     this.touched(rel);
     if (!agentId) {
+      if (isContractFile(rel)) this.contractBefore.set(rel, this.readText(rel));
       this.workerEdits(rel, this.lineOf(file, at), true);
       return {};
     }
@@ -1073,6 +1100,7 @@ export class Project extends EventEmitter {
     const rel = this.rel(file);
     if (rel) this.touched(rel);
     if (rel && !agentId) {
+      if (isContractFile(rel)) this.contractChanged(rel);
       this.workerEdits(rel, this.lineOf(file, at), false);
       return {};
     }
@@ -1101,10 +1129,56 @@ export class Project extends EventEmitter {
     if (delivered.length === 0) return {};
     return {
       context:
-        `The user left ${delivered.length === 1 ? 'a memo' : 'memos'} about the file you are working on. ` +
-        'Apply it as part of your current work, then call resolve_task for it.\n' +
+        (delivered.every((t) => t.kind === 'memo')
+          ? `The user left ${delivered.length === 1 ? 'a memo' : 'memos'} about the file you are working on. Apply it as part of your current work, then call resolve_task for it.\n`
+          : 'Work arrived for the file you are working on (a memo from the user, or a shared file of the server the Worker changed, which this file uses: read that file again and follow it). Do it as part of your current work, then call resolve_task for each.\n') +
         delivered.map((t) => this.memoLine(t)).join('\n'),
     };
+  }
+
+  /**
+   * The Worker changed a shared file of the app's server (the types, the client functions, the
+   * tables). Pieces already built or being built on what changed are brought in line with it,
+   * each by its own task; pieces nobody has started read the new version when they start.
+   */
+  private contractChanged(rel: string): void {
+    const s = this.require();
+    const before = this.contractBefore.get(rel);
+    this.contractBefore.delete(rel);
+    if (before === undefined || s.finished) return;
+    const names = changedNames(rel, before, this.readText(rel));
+    if (names.length === 0) return;
+    const made: string[] = [];
+    for (const p of s.pieces) {
+      if (p.stage !== 'develop' || p.status === 'waiting' || isWorkerFile(p.file)) continue;
+      // The newest piece of a file stands for it: one task per file.
+      if (this.latestPieceFor(p.file)?.id !== p.id) continue;
+      const text = this.readText(p.file);
+      const used = names.filter((n) => mentions(text, n));
+      if (used.length === 0) continue;
+      const pending = s.tasks.find((t) => t.kind === 'sync' && t.piece === p.id && t.status === 'waiting');
+      if (pending?.sync) {
+        const all = [...new Set([...pending.sync.names, ...used])];
+        const files = [...new Set([...pending.sync.files, rel])];
+        pending.sync = { files, names: all };
+        pending.text = syncText(files, all);
+        continue;
+      }
+      const task = this.newTask({ kind: 'sync', text: syncText([rel], used), anchor: { piece: p.id, label: p.name }, file: p.file, piece: p.id, decision: null, for: 'agent' });
+      task.sync = { files: [rel], names: used };
+      made.push(task.id);
+    }
+    if (made.length === 0) return;
+    this.say('worker', 'sync', { file: rel, names, tasks: made });
+    this.commit({ type: 'contract_changed', file: rel, names, tasks: made });
+  }
+
+  private readText(rel: string): string {
+    try {
+      return fs.readFileSync(path.join(this.dir, rel), 'utf8');
+    } catch {
+      return '';
+    }
   }
 
   /**
@@ -1569,6 +1643,18 @@ export class Project extends EventEmitter {
     }
     this.emit('change');
   }
+}
+
+/** Whether a request's address is one of the plan's paths, where `:name` stands for any one part. */
+function samePath(planned: string, address: string): boolean {
+  const a = planned.split('/');
+  const b = address.split('/');
+  return a.length === b.length && a.every((part, i) => (part.startsWith(':') ? b[i] !== '' : part === b[i]));
+}
+
+/** What a piece is told when the Worker changed a shared file it uses. Shown to the user too. */
+function syncText(files: string[], names: string[]): string {
+  return `작업자가 ${files.join(', ')}에서 바꾼 것에 맞추기: ${names.join(', ')}`;
 }
 
 function validateDecisionInput(input: DecisionInput): void {

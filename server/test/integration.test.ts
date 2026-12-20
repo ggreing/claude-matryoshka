@@ -421,8 +421,9 @@ describe('one project, end to end', () => {
     expect(of('mcp')[0]).toMatchObject({ ok: false, agent: null });
     expect(of('mcp')[0].says).toMatch(/matryoshka:start/);
     expect(of('mcp').find((l) => l.tool === 'start_project')).toMatchObject({ ok: true, agent: null, given: { request: '동네 빵집 예약 사이트. 간단하게.' }, says: { resumed: false, stage: 'planning' } });
+    // Ten agents asked at once, so which of them was first is not fixed: check it against what each got.
     const taken = of('mcp').find((l) => l.tool === 'next_task' && l.says?.kind === 'piece');
-    expect(taken).toMatchObject({ ok: true, agent: 1, says: { kind: 'piece', piece: { id: 'pc_001' } } });
+    expect(taken).toMatchObject({ ok: true, says: { kind: 'piece', piece: { id: mine.get(taken.agent)!.id } } });
     expect(typeof taken.ms).toBe('number');
     // What the model is told every time is not copied.
     expect(taken.says).not.toHaveProperty('instructions');
@@ -431,7 +432,7 @@ describe('one project, end to end', () => {
 
     // Hook events, with the agent's number worked out from its id.
     expect(of('hook').find((l) => l.event === 'join')).toMatchObject({ number: 1 });
-    expect(of('hook').find((l) => l.event === 'pre_edit' && l.agent === 3)).toMatchObject({ file: 'src/components/Piece3.tsx' });
+    expect(of('hook').find((l) => l.event === 'pre_edit' && l.agent === 3)).toMatchObject({ file: mine.get(3)!.file });
     expect(of('hook').some((l) => l.event === 'pre_edit' && typeof l.answer?.deny === 'string')).toBe(true);
     expect(of('hook').some((l) => l.event === 'stop' && l.agent === 0)).toBe(true);
 

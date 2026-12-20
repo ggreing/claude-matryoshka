@@ -351,7 +351,7 @@ code { padding: 1px 5px 2px; background: var(--b3); color: var(--t1); font: 500 
 .trk.gone { opacity: .38; }
 .grid { position: absolute; top: 0; bottom: 0; left: 0; width: 1px; background: var(--ln); }
 .clip { position: absolute; left: 0; top: 6px; height: 9px; overflow: hidden; }
-.c-write, .c-plan { background: var(--past); }
+.c-write, .c-plan, .c-sync { background: var(--past); } /* following a changed contract is writing the piece again, not the user's */
 .c-polish { top: 8px; height: 5px; background: var(--past); } /* told from writing by its shape, not by a darker grey */
 .c-check { box-shadow: inset 0 0 0 1px var(--past); }
 .c-memo, .c-redo { background: color-mix(in oklch, var(--me) 55%, var(--b1)); }

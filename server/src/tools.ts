@@ -169,7 +169,9 @@ function workView(work: NextWork) {
           (work.again ? 'You have not finished this task yet. ' : '') +
           (work.task.kind === 'redo'
             ? 'The user changed this decision. Redo only the part that depended on it, to match the new choice. '
-            : work.task.kind === 'check'
+            : work.task.kind === 'sync'
+              ? `The Worker changed ${work.task.sync?.files.join(' and ') ?? 'a shared file'}, and ${work.task.file ?? 'this file'} uses what changed: ${work.task.sync?.names.join(', ') ?? ''}. Read the shared file${(work.task.sync?.files.length ?? 1) > 1 ? 's' : ''} as they are now and bring this file in line with them: names, fields, arguments, what is returned. Change nothing else. `
+              : work.task.kind === 'check'
               ? `The app being built reported this error and it did not go away: task.text is the error as ${work.task.check?.source === 'build' ? 'the dev server gave it (the file does not build)' : work.task.check?.source === 'backend' ? "the app's server gave it (you cannot run the server: read the file and the error, and fix the cause)" : 'the page threw it while running'}. Nobody asked for a change here: find the cause and fix it, and change nothing else. If the cause is in another file, fix it there, or call pass_task when another agent is editing that file. `
               : 'The user left this memo while watching the work. Apply it. ') +
           (work.task.file
@@ -427,7 +429,7 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
                 status: 'tasks_for_you',
                 tasks: work.tasks.map(taskView),
                 instructions:
-                  'These are yours to do: memos the user left about the plan, and changes to your shared files (src/api/, backend/main.ts, db.ts, schema.sql, seed.ts) that an agent passed on or a check found. Apply each one (to the plan: call save_plan; to a shared file: edit it), then call resolve_task with agent 0 for each, then wait_for_work again.',
+                  'These are yours to do: memos the user left about the plan, and changes to your shared files (src/api/, backend/main.ts, db.ts, schema.sql, seed.ts) that an agent passed on or a check found. Apply each one (to the plan: call save_plan; to a shared file: edit it), then call resolve_task with agent 0 for each, then wait_for_work again. A check saying a screen called an endpoint that is not in the plan: find where that address is called (src/api/client.ts, or a screen calling api() itself). If the app needs it, add it to the plan (api), contract.ts, client.ts and its route file; otherwise correct the call. The agents whose files use what you change in contract.ts or client.ts are given a task to follow it.',
               };
             case 'stage_done':
               return {

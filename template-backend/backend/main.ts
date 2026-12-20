@@ -28,7 +28,8 @@ app.onError((err, c) => {
   tell({ mxApiError: { id: c.req.header('x-mx-request') ?? null, method: c.req.method, path: c.req.path, message: err.message, stack: err.stack ?? '' } });
   return c.json({ error: '서버에서 오류가 났습니다.' }, 500);
 });
-app.notFound((c) => c.json({ error: `${c.req.method} ${c.req.path}: 아직 없는 API입니다.` }, 404));
+// The header tells the workspace this address is answered by nothing (a route file's own 404 is not marked).
+app.notFound((c) => c.json({ error: `${c.req.method} ${c.req.path}: 아직 없는 API입니다.` }, 404, { 'x-mx-missing': '1' }));
 
 for (const name of fs.readdirSync(routes).filter((n) => n.endsWith('.ts')).sort()) {
   const base = `/api/${name.slice(0, -3)}`;

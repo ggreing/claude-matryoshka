@@ -776,6 +776,7 @@ function backend(root) {
     let sent = '';
     let got = '';
     let code = 0;
+    let missing = false;
     const answer = (status, body, type = 'application/json; charset=utf-8') => {
       code = status;
       got = body;
@@ -804,6 +805,7 @@ function backend(root) {
         res.statusCode = reply.status;
         for (const [k, v] of reply.headers) if (!DROP.has(k) && k !== 'content-encoding') res.setHeader(k, v);
         code = reply.status;
+        missing = reply.headers.get('x-mx-missing') === '1';
         got = /json|text/.test(type) ? buf.toString('utf8') : buf.length ? `(${buf.length} bytes)` : '';
         res.end(buf);
       }
@@ -817,7 +819,7 @@ function backend(root) {
     setTimeout(() => {
       const error = errors.get(id) ?? null;
       errors.delete(id);
-      say({ request: { id, at: new Date(started).toISOString(), method, path: address.slice(0, 300), status: code, ms: Date.now() - started, sent: shown(sent), got: shown(got), ...(error ? { error } : {}) } });
+      say({ request: { id, at: new Date(started).toISOString(), method, path: address.slice(0, 300), status: code, ms: Date.now() - started, sent: shown(sent), got: shown(got), ...(error ? { error } : {}), ...(missing ? { missing: true } : {}) } });
     }, code >= 500 ? 60 : 0);
   };
 

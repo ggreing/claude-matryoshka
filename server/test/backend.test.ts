@@ -120,12 +120,16 @@ describe("the app's server", () => {
     const wrong = await call(origin, 'POST', '/api/bookings', { name: '', phone: '1' });
     expect(wrong.status).toBe(400);
     expect(await wrong.json()).toEqual({ error: '이름과 전화번호를 확인해 주세요.' });
+    // An address no route answers is marked as such; a route's own 404 (no such booking) is not.
+    expect((await call(origin, 'GET', '/api/reviews')).status).toBe(404);
+    expect((await call(origin, 'DELETE', '/api/bookings/99')).status).toBe(404);
     // The app itself is served as before.
     expect((await fetch(`${origin}/`)).status).toBe(200);
 
-    await expect.poll(() => preview!.snapshot().requests.length).toBe(4);
+    await expect.poll(() => preview!.snapshot().requests.length).toBe(6);
     const list = preview!.snapshot().requests;
-    expect(list.map((r) => `${r.method} ${r.path} ${r.status}`)).toEqual(['GET /api/health 200', 'GET /api/breads 200', 'POST /api/bookings 201', 'POST /api/bookings 400']);
+    expect(list.map((r) => `${r.method} ${r.path} ${r.status}`)).toEqual(['GET /api/health 200', 'GET /api/breads 200', 'POST /api/bookings 201', 'POST /api/bookings 400', 'GET /api/reviews 404', 'DELETE /api/bookings/99 404']);
+    expect(list.map((r) => r.missing === true)).toEqual([false, false, false, false, true, false]);
     // What goes out with every state is short: what was sent and answered is asked for one at a time.
     expect(list[2]).not.toHaveProperty('sent');
     const one = preview!.request(list[2]!.id)!;

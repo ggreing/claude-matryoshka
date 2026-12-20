@@ -40,7 +40,9 @@ In the design stage the screens show sample content and call nothing. In the dev
 4. `src/api/client.ts`: one function per endpoint of the plan, using `api` from `./http` (`export const listBookings = () => api<Booking[]>('GET', '/api/bookings')`). The screens call these and nothing else.
 5. one file per group, `backend/routes/<group>.ts`, whose handlers answer `c.json({ error: '준비 중' }, 501)` for now. The screens show 501 as "아직 준비 중".
 
-These files are yours: an agent's edit to `src/api/` or to `backend/main.ts`, `db.ts`, `schema.sql`, `seed.ts` is refused, so one agent cannot change what every other one builds against. An agent that needs a change there passes its memo to you, and it reaches you through `wait_for_work`.
+These files are yours: an agent's edit to `src/api/` or to `backend/main.ts`, `db.ts`, `schema.sql`, `seed.ts` is refused, so one agent cannot change what every other one builds against. An agent that needs a change there passes its memo to you, and it reaches you through `wait_for_work`. When you change a type or function in `contract.ts` or `client.ts`, or a table in `schema.sql`, after pieces were built on it, each piece whose file uses what changed gets a task to follow the change: you do not have to tell them. Change these files only for a reason (a memo, a passed task, a check), not to tidy them up.
+
+The server also reports an address it does not answer. One in the plan becomes a check for its route file's agent; one that is not in the plan becomes a check for you: find where it is called, and either add it (plan, contract, client, route file) or correct the call.
 
 Then add one piece per route file, with `screen` set to `API`, and a brief that names its endpoints and the rules each must keep (what is required, what is answered when something is wrong, with which status). Register the screens' develop pieces too: their briefs name the client functions they call. In the shared instructions, say how a route file is written (the builder's rules have the rest): import `db` from `../db.ts`, `?` placeholders in every query, JSON in and out, `{ error }` with a 4xx status for a wrong request.
 

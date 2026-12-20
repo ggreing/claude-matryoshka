@@ -1277,6 +1277,75 @@ describe('an app with a server (M4)', () => {
     expect(p.snapshot().tasks.filter((t) => t.kind === 'check' && t.status === 'waiting' && t.for === 'agent')).toEqual([]);
   });
 
+  it('brings the pieces that use a changed part of the contract in line with it, and no others', () => {
+    const { screen, route } = withServer();
+    const [later] = p.addPieces('develop', '예약 내역', [{ name: '예약 목록', file: 'src/screens/List.tsx', brief: 'list' }]);
+    const write = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(abs(rel)), { recursive: true });
+      fs.writeFileSync(abs(rel), text);
+    };
+    const contract = [
+      'export interface Booking {', '  id: number;', '  name: string;', '}', '',
+      '/** One bread. */', 'export interface Bread {', '  id: number;', '  name: string;', '}', '',
+    ].join('\n');
+    // Written for the first time: nothing was built on it yet.
+    p.hookPreEdit(null, abs('src/api/contract.ts'));
+    write('src/api/contract.ts', contract);
+    p.hookPostEdit(null, abs('src/api/contract.ts'));
+    expect(p.snapshot().tasks).toEqual([]);
+
+    start(1);
+    start(2);
+    const a = pieceOf(p.nextTask(1));
+    const b = pieceOf(p.nextTask(2));
+    expect([a.id, b.id].sort()).toEqual([screen.id, route.id].sort());
+    write(screen.file, "import type { Booking } from '../api/contract';\nexport function Booking() { return null; }\n");
+    write(route.file, "import type { Booking, Bread } from '../../src/api/contract.ts';\n");
+    write(later!.file, "import type { Booking } from '../api/contract';\n");
+    p.finishPiece(p.snapshot().pieces.find((x) => x.id === screen.id)!.agent!, screen.id, 'form');
+
+    // A comment and the spacing change nothing; a field does. A new name is nobody's yet.
+    p.hookPreEdit(null, abs('src/api/contract.ts'));
+    write('src/api/contract.ts', contract.replace('/** One bread. */', '/** A bread. */').replace('  name: string;\n}\n\n/**', '  name: string;\n  phone: string;\n}\n\n/**') + 'export interface Review {\n  id: number;\n}\n');
+    p.hookPostEdit(null, abs('src/api/contract.ts'));
+    const syncs = () => p.snapshot().tasks.filter((t) => t.kind === 'sync');
+    expect(syncs().map((t) => t.file).sort()).toEqual([route.file, screen.file].sort());
+    expect(syncs()[0]).toMatchObject({ status: 'waiting', for: 'agent', sync: { files: ['src/api/contract.ts'], names: ['Booking'] } });
+    expect(syncs()[0]!.text).toMatch(/src\/api\/contract\.ts.*Booking/);
+    // The piece nobody has started reads the new contract when it starts.
+    expect(syncs().some((t) => t.file === later!.file)).toBe(false);
+
+    // Another change before anyone took it: the same task, with both.
+    p.hookPreEdit(null, abs('src/api/contract.ts'));
+    write('src/api/contract.ts', fs.readFileSync(abs('src/api/contract.ts'), 'utf8').replace('export interface Bread {\n  id: number;', 'export interface Bread {\n  id: string;'));
+    p.hookPostEdit(null, abs('src/api/contract.ts'));
+    expect(syncs()).toHaveLength(2);
+    expect(syncs().find((t) => t.file === route.file)).toMatchObject({ sync: { names: ['Booking', 'Bread'] } });
+    expect(syncs().find((t) => t.file === screen.file)).toMatchObject({ sync: { names: ['Booking'] } });
+
+    // The agent still building its piece gets it with its next edit, the way a memo arrives.
+    const routeAgent = p.snapshot().pieces.find((x) => x.id === route.id)!.agent!;
+    const ctx = p.hookPostEdit(`id-${routeAgent}`, abs(route.file));
+    expect(ctx.context).toMatch(/shared file of the server the Worker changed/);
+    expect(syncs().find((t) => t.file === route.file)).toMatchObject({ status: 'working', agent: routeAgent });
+  });
+
+  it('tells an address the server does not answer from one the plan never had', () => {
+    const { route } = withServer();
+    const ask = (method: string, path: string) =>
+      p.apiSaid({ kind: 'request', request: { id: 'q1', at: new Date(now).toISOString(), method, path, status: 404, ms: 3, sent: '', got: '', missing: true } });
+    ask('GET', '/api/bookings?day=2');
+    ask('GET', '/api/reviews/3');
+    // A route file's own 404 (no such booking) is the app doing its job.
+    p.apiSaid({ kind: 'request', request: { id: 'q2', at: new Date(now).toISOString(), method: 'GET', path: '/api/bookings/9', status: 404, ms: 2, sent: '', got: '' } });
+    now += 7000;
+    p.checkProblems();
+    const checks = p.snapshot().tasks.filter((t) => t.kind === 'check');
+    expect(checks).toHaveLength(2);
+    expect(checks.find((t) => t.file === route.file)).toMatchObject({ for: 'agent', piece: route.id, text: 'GET /api/bookings: 기획서에 있는 API인데 서버가 답하지 않습니다 (404)' });
+    expect(checks.find((t) => t.file === null)).toMatchObject({ for: 'worker', text: 'GET /api/reviews/:id: 화면이 기획서에 없는 API를 불렀습니다 (404)' });
+  });
+
   it('does not polish a route', () => {
     const { route } = withServer();
     start(1);

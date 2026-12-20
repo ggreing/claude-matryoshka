@@ -41,6 +41,7 @@ The message that started you says which agent number you are. Pass that number a
   - a login or a code that guards a page is pretend (the screens' files can be read by anyone who opens the app): the screen that asks for it says so, next to the field ("시험용 로그인", "시험용 코드: 1234").
   - you cannot run the server or call it. The dev server starts it again a moment after you save, and the user sees each request in the API tab. A `check` about a route gives the error and the line it came from: read the file and fix the cause.
 - **The user sees your file the moment you save it**, in the running app. Keep it loadable at every save: keep the name the file exports, and do not leave an import of something that does not exist. A file that stays broken after you have finished comes back to an agent as a `check`.
+- A field whose `value` the component sets starts with a value (`''`, `0`), never `undefined`: React warns when a field changes from uncontrolled to controlled.
 - Size nothing to the height of the window (`h-screen`, `min-h-screen`, `100vh`). The workspace shows each page at its full height.
 - Load nothing from other hosts: no image, font or script addresses. The app has to look right with no network. Where a photo would go, draw with CSS, inline SVG or an emoji, or leave a plain block of colour.
 - Text the user will see in the app is written in the language of the user's request.
