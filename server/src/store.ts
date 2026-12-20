@@ -870,7 +870,8 @@ export class Project extends EventEmitter {
    * It reaches the agent editing the file at its next edit or report, and that agent cannot
    * finish its piece before handling it.
    */
-  passTask(n: number, id: string, file: string, note = ''): { to: number } {
+  passTask(n: number, id: string, file: string, note = ''): { to: number | null; task?: string } {
+    if (n === 0) return this.handOn(id, file, note);
     const s = this.require();
     const task = s.tasks.find((t) => t.id === id);
     if (!task) throw new ProjectError(`Unknown task id: ${id}`);
@@ -906,6 +907,38 @@ export class Project extends EventEmitter {
     this.say('agent', 'task_passed', { task: id, to: owner, file: rel }, n);
     this.commit({ type: 'task_passed', agent: n, id, to: owner, file: rel });
     return { to: owner };
+  }
+
+  /**
+   * The Worker changed the shared files a memo needed; what it asks of a screen (an input for
+   * the new field, showing it in the list) is for the agents. Each file gets that part as a memo
+   * of its own, taken like any memo. The user's memo stays with the Worker until it resolves it.
+   */
+  private handOn(id: string, file: string, note: string): { to: number | null; task: string } {
+    const s = this.require();
+    const task = s.tasks.find((t) => t.id === id);
+    if (!task) throw new ProjectError(`Unknown task id: ${id}`);
+    if (task.status !== 'working' || task.agent !== 0) throw new ProjectError(`Task ${id} is not one you are working on. Call wait_for_work.`);
+    if (task.kind !== 'memo') throw new ProjectError('Only a memo from the user is handed on.');
+    const rel = this.rel(path.resolve(this.dir, file));
+    if (!rel) throw new ProjectError(`${file} is not a file of this project.`);
+    if (isWorkerFile(rel)) throw new ProjectError(`${rel} is one of your shared files: change it yourself.`);
+    const piece = this.latestPieceFor(rel);
+    if (!piece) throw new ProjectError(`No piece owns ${rel}. Hand on only to a file an agent built.`);
+    const text = note.trim().slice(0, 300) || null;
+    const had = s.tasks.find((t) => t.from === id && t.file === rel && t.status === 'waiting');
+    if (had) {
+      if (text) had.note = text;
+      this.commit(null);
+      return { to: this.fileOwner(rel), task: had.id };
+    }
+    const part = this.newTask({ kind: 'memo', text: task.text, anchor: { piece: piece.id, label: piece.name }, file: rel, piece: piece.id, decision: null, for: 'agent' });
+    part.from = id;
+    part.note = text;
+    const to = this.fileOwner(rel);
+    this.say('worker', 'task_passed', { task: part.id, from: id, to, file: rel });
+    this.commit({ type: 'task_passed', agent: 0, id: part.id, to, file: rel });
+    return { to, task: part.id };
   }
 
   // ---------------------------------------------------------------- decisions

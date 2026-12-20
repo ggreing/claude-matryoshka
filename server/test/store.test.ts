@@ -1351,6 +1351,40 @@ describe('an app with a server (M4)', () => {
     expect(syncs.map((t) => [t.file, t.sync?.names])).toEqual([[screen.file, ['createBooking']]]);
   });
 
+  it('lets the Worker hand the screens their part of a memo it took for the shared files', () => {
+    const { screen, route } = withServer();
+    start(1);
+    start(2);
+    const a = pieceOf(p.nextTask(1));
+    const b = pieceOf(p.nextTask(2));
+    p.finishPiece(1, a.id, 'done');
+    p.finishPiece(2, b.id, 'done');
+    const memo = p.addMemo('예약할 때 요청 사항도 적게 하고, 목록에도 보여 주세요', { label: '예약' });
+    expect(p.nextTask(1)).toMatchObject({ kind: 'task', task: { id: memo.id } });
+    p.passTask(1, memo.id, 'src/api/contract.ts', '계약에 note가 없습니다');
+    expect(p.workerWork()).toMatchObject({ status: 'tasks', tasks: [{ id: memo.id }] });
+
+    // Not to its own files, and not for a memo it does not hold.
+    expect(() => p.passTask(0, memo.id, 'backend/schema.sql')).toThrow(/change it yourself/);
+    expect(() => p.passTask(0, memo.id, 'src/nowhere.tsx')).toThrow(/No piece owns/);
+    const part = p.passTask(0, memo.id, screen.file, '요청 사항 입력칸을 더해 주세요');
+    // The same file again while nobody took it: the same part, with the newer note.
+    expect(p.passTask(0, memo.id, screen.file, '이름 아래에 요청 사항 입력칸')).toEqual(part);
+    p.resolveTask(0, memo.id, '계약과 표에 요청 사항을 넣었어요');
+    const parts = p.snapshot().tasks.filter((t) => t.from === memo.id);
+    expect(parts).toEqual([expect.objectContaining({ kind: 'memo', for: 'agent', status: 'waiting', file: screen.file, piece: screen.id, text: memo.text, note: '이름 아래에 요청 사항 입력칸' })]);
+
+    // An agent takes it like any memo, with the note.
+    const w = p.nextTask(2);
+    expect(w).toMatchObject({ kind: 'task', task: { id: part.task } });
+    p.resolveTask(2, part.task!, '입력칸을 더했어요');
+    // The record counts one memo of the user's, done when its part was, saying what both did.
+    const record = p.record();
+    expect(record.totals.memos).toBe(1);
+    expect(record.memos).toEqual([expect.objectContaining({ id: memo.id, n: 1, status: 'done', summary: '계약과 표에 요청 사항을 넣었어요 입력칸을 더했어요' })]);
+    expect(route.file).toBe('backend/routes/bookings.ts');
+  });
+
   it('sends a change of a table to the server only, and reads no name in an import path', () => {
     const { screen, route } = withServer();
     const write = (rel: string, text: string) => {

@@ -196,6 +196,8 @@ export interface Task {
   note?: string | null;
   /** For a check: where the error came from, and the line when the dev server knew it. */
   check?: { source: ProblemSource; line: number | null };
+  /** A memo the Worker handed on: the id of the user's memo this is the part of, for this file. */
+  from?: string;
   /** For a sync: the shared files that changed, and the names in them the piece's file uses. */
   sync?: { files: string[]; names: string[] };
   summary: string | null;

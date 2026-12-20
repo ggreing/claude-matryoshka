@@ -200,10 +200,14 @@ export function buildRecord(state: ProjectState, activity: ActivityLine[]): Proj
   }
 
   let memoNo = 0;
+  // A part of a memo the Worker handed on to a screen is no memo of the user's of its own:
+  // it counts as work of the agent that did it, not as one more memo.
+  const parts = new Set(state.tasks.filter((t) => t.from).map((t) => t.id));
+  const own = (t: { id: string; kind: string }): boolean => t.kind === 'memo' && !parts.has(t.id);
   const tasks: RecordTask[] = state.tasks.map((t) => ({
     id: t.id,
     kind: t.kind,
-    n: t.kind === 'memo' ? (memoNo += 1) : null,
+    n: own(t) ? (memoNo += 1) : null,
     text: t.text,
     where: t.anchor?.label ?? null,
     file: t.file,
@@ -214,6 +218,17 @@ export function buildRecord(state: ProjectState, activity: ActivityLine[]): Proj
     edits: editsOf.get(t.id) ?? 0,
     summary: t.summary,
   }));
+  // A memo whose screens' parts the Worker handed on took until the last of them, and says what each did.
+  for (const t of tasks) {
+    const of = state.tasks.filter((x) => x.from === t.id);
+    if (of.length === 0) continue;
+    const origin = state.tasks.find((x) => x.id === t.id)!;
+    if (of.some((x) => x.status !== 'done')) t.status = 'working';
+    const last = Math.max(...of.map((x) => (x.doneAt ? Date.parse(x.doneAt) : 0)), origin.doneAt ? Date.parse(origin.doneAt) : 0);
+    t.tookMs = t.status === 'done' && last ? Math.max(0, last - Date.parse(origin.createdAt)) : null;
+    t.summary = [origin.summary, ...of.map((x) => x.summary)].filter(Boolean).join(' ') || null;
+    t.edits += of.reduce((sum, x) => sum + (editsOf.get(x.id) ?? 0), 0);
+  }
 
   const agentNumbers = new Set<number>();
   for (const list of held.values()) for (const h of list) if (h.agent > 0) agentNumbers.add(h.agent);
@@ -260,7 +275,7 @@ export function buildRecord(state: ProjectState, activity: ActivityLine[]): Proj
       agents: agents.length,
       pieces: pieces.filter((p) => p.done).length,
       edits: edits.length,
-      memos: tasks.filter((t) => t.kind === 'memo').length,
+      memos: tasks.filter(own).length,
       decisions: decisions.length,
       changed: decisions.filter((d) => d.changedFrom !== null).length,
       checks: tasks.filter((t) => t.kind === 'check').length,
@@ -268,7 +283,7 @@ export function buildRecord(state: ProjectState, activity: ActivityLine[]): Proj
     screens,
     agents,
     worker: { edits: agentEdits.get(0) ?? 0, tasks: tasks.filter((t) => t.agent === 0 && t.status === 'done').length },
-    memos: tasks.filter((t) => t.kind === 'memo'),
+    memos: tasks.filter(own),
     checks: tasks.filter((t) => t.kind === 'check'),
     redos: tasks.filter((t) => t.kind === 'redo' || t.kind === 'sync'),
     decisions,

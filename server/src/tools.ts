@@ -429,7 +429,7 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
                 status: 'tasks_for_you',
                 tasks: work.tasks.map(taskView),
                 instructions:
-                  'These are yours to do: memos the user left about the plan, and changes to your shared files (src/api/, backend/main.ts, db.ts, schema.sql, seed.ts) that an agent passed on or a check found. Apply each one (to the plan: call save_plan; to a shared file: edit it), then call resolve_task with agent 0 for each, then wait_for_work again. A check saying a screen called an endpoint that is not in the plan: find where that address is called (src/api/client.ts, or a screen calling api() itself). If the app needs it, add it to the plan (api), contract.ts, client.ts and its route file; otherwise correct the call. The agents whose files use what you change in contract.ts or client.ts are given a task to follow it.',
+                  'These are yours to do: memos the user left about the plan, and changes to your shared files (src/api/, backend/main.ts, db.ts, schema.sql, seed.ts) that an agent passed on or a check found. Apply each one (to the plan: call save_plan; to a shared file: edit it), then call resolve_task with agent 0 for each, then wait_for_work again. A check saying a screen called an endpoint that is not in the plan: find where that address is called (src/api/client.ts, or a screen calling api() itself). If the app needs it, add it to the plan (api), contract.ts, client.ts and its route file; otherwise correct the call. The agents whose files use what you change in contract.ts or client.ts are given a task to follow it, but that only keeps their code in line with the contract. When the change is for a memo, what it asks of the screens (an input for the new field, showing it in the list) is not done by that: hand each of those files its part with pass_task (agent 0, the memo id, the file, a note on what to add) before you resolve the memo.',
               };
             case 'stage_done':
               return {
@@ -555,9 +555,10 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
     'pass_task',
     {
       description:
-        'AGENT. Hand a memo over when the change it asks for belongs in a file another agent is editing (your edit to that file was refused). The memo goes to that agent. Never resolve a memo with nothing changed.',
+        'AGENT: hand a memo over when the change it asks for belongs in a file another agent is editing (your edit to that file was refused), or in a shared file of the server (it goes to the Worker). Never resolve a memo with nothing changed. ' +
+        'WORKER (agent 0): after you changed the shared files a memo needed, hand each screen file its part of the memo (an input for the new field, showing it in a list): one call per file, with a note saying what to add there. Each becomes a memo for an agent. Then resolve the memo.',
       inputSchema: {
-        agent: agentNo,
+        agent: z.number().int().min(0).max(MAX_AGENTS).describe('Your agent number; the Worker passes 0.'),
         id: z.string().describe('The id of the task ("task_001").'),
         file: z.string().describe('The file the change belongs in, relative to the project folder.'),
         note: z.string().max(300).default('').describe('What you found out, for the agent that takes it: which element, what to change. One or two sentences.'),
@@ -565,7 +566,8 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
     },
     ({ agent, id, file, note }) =>
       run(() => {
-        const { to } = project.passTask(agent, id, file, note);
+        const { to, task } = project.passTask(agent, id, file, note);
+        if (agent === 0) return { ok: true, task, next: 'Hand on the other screen files this memo needs, then call resolve_task with agent 0 and wait_for_work.' };
         return { ok: true, passed_to: to, next: 'Call next_task.' };
       }),
   );

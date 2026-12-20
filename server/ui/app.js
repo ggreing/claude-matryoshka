@@ -155,10 +155,25 @@ function dur(sec) {
 function memoNumbers() {
   const map = new Map();
   let n = 0;
-  for (const t of state.tasks) if (t.kind === 'memo') map.set(t.id, ++n);
+  // A part of a memo the Worker handed on to a screen goes by that memo's number.
+  for (const t of state.tasks) if (t.kind === 'memo') map.set(t.id, t.from ? map.get(t.from) : ++n);
   return map;
 }
 const pieceById = (id) => state.pieces.find((p) => p.id === id);
+/** A memo the user left (not a part of one the Worker handed on to a screen). */
+const ownMemo = (t) => t.kind === 'memo' && !t.from;
+/**
+ * A memo as the user should see it: the Worker may have resolved its shared part while the
+ * screens' parts it handed on are still being made. It is done when they are.
+ */
+function withParts(t) {
+  const parts = state.tasks.filter((x) => x.from === t.id);
+  if (t.status !== 'done' || parts.length === 0) return t;
+  const open = parts.find((x) => x.status === 'working') ?? parts.find((x) => x.status !== 'done');
+  if (open) return { ...open, id: t.id, text: t.text, anchor: t.anchor, createdAt: t.createdAt, from: undefined };
+  const doneAt = parts.reduce((a, x) => (Date.parse(x.doneAt) > Date.parse(a) ? x.doneAt : a), t.doneAt);
+  return { ...t, doneAt, summary: [t.summary, ...parts.map((x) => x.summary)].filter(Boolean).join(' ') };
+}
 const optionLabel = (d, key) => `${key} ${d.options.find((o) => o.key === key)?.label ?? ''}`.trim();
 const isUnsure = (d) => d.status === 'needs_user' || d.flags.includes('unsure');
 const planning = () => state.stage === 'start' || state.stage === 'planning';
@@ -620,7 +635,7 @@ function decisionCard(d) {
 }
 
 function renderMine(numbers) {
-  const memos = state.tasks.filter((t) => t.kind === 'memo');
+  const memos = state.tasks.filter(ownMemo).map(withParts);
   const open = memos.filter((t) => t.status !== 'done').length;
   $('memo-n').textContent = memos.length ? (open ? `처리 중 ${open}` : '모두 반영') : '';
   const low = $('low');
@@ -762,7 +777,7 @@ function renderTimeline(numbers) {
   const step = span <= 90 ? 10 : span <= 450 ? 30 : span <= 1800 ? 60 : span <= 7200 ? 300 : 1800;
   // A label on every tick that has room for one: the same ticks keep their labels as the window slides.
   const every = Math.max(span <= 90 ? 1 : span <= 450 ? 2 : span <= 1800 ? 5 : 1, Math.ceil((nowSec >= 3600 ? 58 : 46) / (step * pps)));
-  const flags = state.tasks.filter((t) => t.kind === 'memo' && at(t.createdAt) >= t0).map((t) => ({ id: numbers.get(t.id), t: at(t.createdAt) }));
+  const flags = state.tasks.filter((t) => ownMemo(t) && at(t.createdAt) >= t0).map((t) => ({ id: numbers.get(t.id), t: at(t.createdAt) }));
   const groups = [];
   for (const f of flags) {
     const g = groups.at(-1);
@@ -876,6 +891,8 @@ function feedWords(item, numbers) {
     case 'check':
       return { head: '점검', line: `${sourceWord(d.source)}가 남아 있어 ${task?.for === 'worker' ? '작업자' : '에이전트'}에게 맡깁니다.`, sub: task ? `${d.file ? `${d.file} · ` : ''}${task.text}` : '' };
     case 'task_passed':
+      if (d.from) return { line: `메모의 화면 쪽 일을 ${d.to ? `에이전트 ${nn(d.to)}` : '에이전트'}에게 맡깁니다.`, sub: `${d.file}${task?.note ? ` · ${task.note}` : ''}` };
+      if (d.to === 0) return { line: `${name}를 작업자에게 넘겼습니다.`, sub: '서버의 공용 파일을 바꿔야 해서, 작업자가 고칩니다.' };
       return { line: `${name}를 에이전트 ${nn(d.to)}에게 넘겼습니다.`, sub: '고칠 파일을 그 에이전트가 만드는 중이라, 이어서 고칩니다.' };
     case 'task_done':
       return { line: task?.kind === 'memo' ? `${name}를 고쳤습니다.` : task?.kind === 'check' ? '점검에서 나온 오류를 고쳤습니다.' : task?.kind === 'sync' ? '바뀐 계약에 맞췄습니다.' : '바뀐 결정대로 다시 만들었습니다.', sub: task?.summary };
@@ -1887,7 +1904,7 @@ function openPop(m) {
       ? { label: `${screen.name} 화면`, screen: screen.name }
       : null;
   closePop();
-  const number = state.tasks.filter((t) => t.kind === 'memo').length + 1;
+  const number = state.tasks.filter(ownMemo).length + 1;
   const mk = $('mk');
   const form = document.createElement('form');
   form.className = 'pop';

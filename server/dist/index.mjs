@@ -36814,10 +36814,12 @@ function buildRecord(state, activity) {
     group.pieces.push(piece);
   }
   let memoNo = 0;
+  const parts = new Set(state.tasks.filter((t) => t.from).map((t) => t.id));
+  const own2 = (t) => t.kind === "memo" && !parts.has(t.id);
   const tasks = state.tasks.map((t) => ({
     id: t.id,
     kind: t.kind,
-    n: t.kind === "memo" ? memoNo += 1 : null,
+    n: own2(t) ? memoNo += 1 : null,
     text: t.text,
     where: t.anchor?.label ?? null,
     file: t.file,
@@ -36828,6 +36830,16 @@ function buildRecord(state, activity) {
     edits: editsOf.get(t.id) ?? 0,
     summary: t.summary
   }));
+  for (const t of tasks) {
+    const of = state.tasks.filter((x) => x.from === t.id);
+    if (of.length === 0) continue;
+    const origin = state.tasks.find((x) => x.id === t.id);
+    if (of.some((x) => x.status !== "done")) t.status = "working";
+    const last2 = Math.max(...of.map((x) => x.doneAt ? Date.parse(x.doneAt) : 0), origin.doneAt ? Date.parse(origin.doneAt) : 0);
+    t.tookMs = t.status === "done" && last2 ? Math.max(0, last2 - Date.parse(origin.createdAt)) : null;
+    t.summary = [origin.summary, ...of.map((x) => x.summary)].filter(Boolean).join(" ") || null;
+    t.edits += of.reduce((sum, x) => sum + (editsOf.get(x.id) ?? 0), 0);
+  }
   const agentNumbers = /* @__PURE__ */ new Set();
   for (const list of held.values()) for (const h of list) if (h.agent > 0) agentNumbers.add(h.agent);
   const agents = [...agentNumbers].sort((a, b) => a - b).map((n) => {
@@ -36869,7 +36881,7 @@ function buildRecord(state, activity) {
       agents: agents.length,
       pieces: pieces.filter((p) => p.done).length,
       edits: edits.length,
-      memos: tasks.filter((t) => t.kind === "memo").length,
+      memos: tasks.filter(own2).length,
       decisions: decisions.length,
       changed: decisions.filter((d) => d.changedFrom !== null).length,
       checks: tasks.filter((t) => t.kind === "check").length
@@ -36877,7 +36889,7 @@ function buildRecord(state, activity) {
     screens,
     agents,
     worker: { edits: agentEdits.get(0) ?? 0, tasks: tasks.filter((t) => t.agent === 0 && t.status === "done").length },
-    memos: tasks.filter((t) => t.kind === "memo"),
+    memos: tasks.filter(own2),
     checks: tasks.filter((t) => t.kind === "check"),
     redos: tasks.filter((t) => t.kind === "redo" || t.kind === "sync"),
     decisions
@@ -37644,6 +37656,7 @@ ${this.memoLine(t)}`).join("")
    * finish its piece before handling it.
    */
   passTask(n, id, file2, note = "") {
+    if (n === 0) return this.handOn(id, file2, note);
     const s = this.require();
     const task = s.tasks.find((t) => t.id === id);
     if (!task) throw new ProjectError(`Unknown task id: ${id}`);
@@ -37678,6 +37691,37 @@ ${this.memoLine(t)}`).join("")
     this.say("agent", "task_passed", { task: id, to: owner, file: rel }, n);
     this.commit({ type: "task_passed", agent: n, id, to: owner, file: rel });
     return { to: owner };
+  }
+  /**
+   * The Worker changed the shared files a memo needed; what it asks of a screen (an input for
+   * the new field, showing it in the list) is for the agents. Each file gets that part as a memo
+   * of its own, taken like any memo. The user's memo stays with the Worker until it resolves it.
+   */
+  handOn(id, file2, note) {
+    const s = this.require();
+    const task = s.tasks.find((t) => t.id === id);
+    if (!task) throw new ProjectError(`Unknown task id: ${id}`);
+    if (task.status !== "working" || task.agent !== 0) throw new ProjectError(`Task ${id} is not one you are working on. Call wait_for_work.`);
+    if (task.kind !== "memo") throw new ProjectError("Only a memo from the user is handed on.");
+    const rel = this.rel(path2.resolve(this.dir, file2));
+    if (!rel) throw new ProjectError(`${file2} is not a file of this project.`);
+    if (isWorkerFile(rel)) throw new ProjectError(`${rel} is one of your shared files: change it yourself.`);
+    const piece = this.latestPieceFor(rel);
+    if (!piece) throw new ProjectError(`No piece owns ${rel}. Hand on only to a file an agent built.`);
+    const text = note.trim().slice(0, 300) || null;
+    const had = s.tasks.find((t) => t.from === id && t.file === rel && t.status === "waiting");
+    if (had) {
+      if (text) had.note = text;
+      this.commit(null);
+      return { to: this.fileOwner(rel), task: had.id };
+    }
+    const part = this.newTask({ kind: "memo", text: task.text, anchor: { piece: piece.id, label: piece.name }, file: rel, piece: piece.id, decision: null, for: "agent" });
+    part.from = id;
+    part.note = text;
+    const to = this.fileOwner(rel);
+    this.say("worker", "task_passed", { task: part.id, from: id, to, file: rel });
+    this.commit({ type: "task_passed", agent: 0, id: part.id, to, file: rel });
+    return { to, task: part.id };
   }
   // ---------------------------------------------------------------- decisions
   /**
@@ -39470,7 +39514,7 @@ function registerTools(plain, ctx) {
             return {
               status: "tasks_for_you",
               tasks: work2.tasks.map(taskView),
-              instructions: "These are yours to do: memos the user left about the plan, and changes to your shared files (src/api/, backend/main.ts, db.ts, schema.sql, seed.ts) that an agent passed on or a check found. Apply each one (to the plan: call save_plan; to a shared file: edit it), then call resolve_task with agent 0 for each, then wait_for_work again. A check saying a screen called an endpoint that is not in the plan: find where that address is called (src/api/client.ts, or a screen calling api() itself). If the app needs it, add it to the plan (api), contract.ts, client.ts and its route file; otherwise correct the call. The agents whose files use what you change in contract.ts or client.ts are given a task to follow it."
+              instructions: "These are yours to do: memos the user left about the plan, and changes to your shared files (src/api/, backend/main.ts, db.ts, schema.sql, seed.ts) that an agent passed on or a check found. Apply each one (to the plan: call save_plan; to a shared file: edit it), then call resolve_task with agent 0 for each, then wait_for_work again. A check saying a screen called an endpoint that is not in the plan: find where that address is called (src/api/client.ts, or a screen calling api() itself). If the app needs it, add it to the plan (api), contract.ts, client.ts and its route file; otherwise correct the call. The agents whose files use what you change in contract.ts or client.ts are given a task to follow it, but that only keeps their code in line with the contract. When the change is for a memo, what it asks of the screens (an input for the new field, showing it in the list) is not done by that: hand each of those files its part with pass_task (agent 0, the memo id, the file, a note on what to add) before you resolve the memo."
             };
           case "stage_done":
             return {
@@ -39573,16 +39617,17 @@ function registerTools(plain, ctx) {
   server2.registerTool(
     "pass_task",
     {
-      description: "AGENT. Hand a memo over when the change it asks for belongs in a file another agent is editing (your edit to that file was refused). The memo goes to that agent. Never resolve a memo with nothing changed.",
+      description: "AGENT: hand a memo over when the change it asks for belongs in a file another agent is editing (your edit to that file was refused), or in a shared file of the server (it goes to the Worker). Never resolve a memo with nothing changed. WORKER (agent 0): after you changed the shared files a memo needed, hand each screen file its part of the memo (an input for the new field, showing it in a list): one call per file, with a note saying what to add there. Each becomes a memo for an agent. Then resolve the memo.",
       inputSchema: {
-        agent: agentNo,
+        agent: external_exports.number().int().min(0).max(MAX_AGENTS).describe("Your agent number; the Worker passes 0."),
         id: external_exports.string().describe('The id of the task ("task_001").'),
         file: external_exports.string().describe("The file the change belongs in, relative to the project folder."),
         note: external_exports.string().max(300).default("").describe("What you found out, for the agent that takes it: which element, what to change. One or two sentences.")
       }
     },
     ({ agent, id, file: file2, note }) => run(() => {
-      const { to } = project2.passTask(agent, id, file2, note);
+      const { to, task } = project2.passTask(agent, id, file2, note);
+      if (agent === 0) return { ok: true, task, next: "Hand on the other screen files this memo needs, then call resolve_task with agent 0 and wait_for_work." };
       return { ok: true, passed_to: to, next: "Call next_task." };
     })
   );
