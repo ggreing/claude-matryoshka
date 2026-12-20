@@ -892,8 +892,11 @@ function watchBuilds(dev, root) {
     if (typeof id !== 'string') return null;
     const file = id.split('?')[0];
     const rel = path.relative(root, file);
-    if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || rel.split(path.sep).includes('node_modules')) return null;
-    return rel.split(path.sep).join('/');
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel)) return null;
+    const parts = rel.split(path.sep);
+    // The workspace's own notes and the app's data are written all the time: no save of the project.
+    if (parts.includes('node_modules') || ['.matryoshka', '.data', '.git'].includes(parts[0])) return null;
+    return parts.join('/');
   };
   // Every save of a file of the project, whoever made it: an error seen before the save may be gone.
   dev.watcher?.on('change', (file) => {

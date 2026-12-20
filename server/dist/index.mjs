@@ -36928,6 +36928,10 @@ function withCallers(names, client) {
   for (const [name, body] of declarations(client)) if (!out.includes(name) && names.some((n) => mentions(body, n))) out.push(name);
   return out;
 }
+function uses(text, name) {
+  const code = text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:])\/\/[^\n]*/g, "$1").replace(/\b(from|import)\s*(['"`])[^'"`\n]*\2/g, "$1");
+  return mentions(code, name);
+}
 function mentions(text, name) {
   return new RegExp(`(^|[^A-Za-z0-9_$])${name.replace(/[$]/g, "\\$")}($|[^A-Za-z0-9_$])`).test(text);
 }
@@ -37515,7 +37519,8 @@ ${this.memoLine(t)}`).join("")
   /** A file was written, by an agent or by hand: errors seen before this moment may be gone with it. */
   fileSaved(file2) {
     const rel = this.rel(file2);
-    if (rel && this.state?.problems?.length) this.touched(rel);
+    if (!rel || /^(\.matryoshka|\.data|\.git)\//.test(rel)) return;
+    if (this.state?.problems?.length) this.touched(rel);
   }
   /** The dev server built this file again: its build errors are over. */
   clearProblems(source, file2) {
@@ -37893,8 +37898,9 @@ ${this.memoLine(t)}`).join("")
     for (const p of s.pieces) {
       if (p.stage !== "develop" || p.status === "waiting" || isWorkerFile(p.file)) continue;
       if (this.latestPieceFor(p.file)?.id !== p.id) continue;
+      if (rel.endsWith(".sql") && !p.file.startsWith("backend/")) continue;
       const text = this.readText(p.file);
-      const used = names.filter((n) => mentions(text, n));
+      const used = names.filter((n) => uses(text, n));
       if (used.length === 0) continue;
       const pending = s.tasks.find((t) => t.kind === "sync" && t.piece === p.id && t.status === "waiting");
       if (pending?.sync) {

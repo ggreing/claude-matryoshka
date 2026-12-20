@@ -31,7 +31,7 @@ import {
 import type { ApiWord } from './preview.js';
 import { type ActivityLine, buildRecord, type ProjectRecord } from './record.js';
 import { CALL_CAP, judge, POLISH_PASSES } from './verdict.js';
-import { changedNames, isContractFile, mentions, withCallers } from './contract.js';
+import { changedNames, isContractFile, uses, withCallers } from './contract.js';
 
 /** An error caused by a bad request (wrong id, wrong state), safe to show to the caller. */
 /** How long an error must stand, with nobody on its file, before it becomes a check task. */
@@ -734,7 +734,9 @@ export class Project extends EventEmitter {
   /** A file was written, by an agent or by hand: errors seen before this moment may be gone with it. */
   fileSaved(file: string): void {
     const rel = this.rel(file);
-    if (rel && this.state?.problems?.length) this.touched(rel);
+    // Our own notes (.matryoshka/, the trace among them) and the app's data are no edit of the project.
+    if (!rel || /^(\.matryoshka|\.data|\.git)\//.test(rel)) return;
+    if (this.state?.problems?.length) this.touched(rel);
   }
 
   /** The dev server built this file again: its build errors are over. */
@@ -1156,8 +1158,10 @@ export class Project extends EventEmitter {
       if (p.stage !== 'develop' || p.status === 'waiting' || isWorkerFile(p.file)) continue;
       // The newest piece of a file stands for it: one task per file.
       if (this.latestPieceFor(p.file)?.id !== p.id) continue;
+      // Only the server reads the tables. (A screen's "bookings" is a list, not the table.)
+      if (rel.endsWith('.sql') && !p.file.startsWith('backend/')) continue;
       const text = this.readText(p.file);
-      const used = names.filter((n) => mentions(text, n));
+      const used = names.filter((n) => uses(text, n));
       if (used.length === 0) continue;
       const pending = s.tasks.find((t) => t.kind === 'sync' && t.piece === p.id && t.status === 'waiting');
       if (pending?.sync) {

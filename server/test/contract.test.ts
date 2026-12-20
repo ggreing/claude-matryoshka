@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { changedNames, isContractFile, mentions, withCallers } from '../src/contract.js';
+import { changedNames, isContractFile, mentions, uses, withCallers } from '../src/contract.js';
 
 describe('what changed in a shared file of the server', () => {
   it('names the types and functions whose definition changed or went away, not new ones', () => {
@@ -45,6 +45,14 @@ describe('what changed in a shared file of the server', () => {
     expect(withCallers(['Booking'], client)).toEqual(['Booking', 'listBookings', 'createBooking']);
     expect(withCallers([], client)).toEqual([]);
     expect(withCallers(['Booking'], '')).toEqual(['Booking']);
+  });
+
+  it('finds a use in the code, not in an import path or a comment', () => {
+    expect(uses("import type { SubmitStatus } from '../screens/Booking';\nexport const x = 1;\n", 'Booking')).toBe(false);
+    expect(uses("import './Booking.css';\n// one Booking per row\n/* Booking */\n", 'Booking')).toBe(false);
+    expect(uses("import type { Booking } from '../api/contract';\n", 'Booking')).toBe(true);
+    expect(uses("const url = 'https://example.com';\nconst b: Booking = load();\n", 'Booking')).toBe(true);
+    expect(uses("await createBooking(draft); // send it\n", 'createBooking')).toBe(true);
   });
 
   it('finds a name as a word of its own', () => {

@@ -37,7 +37,7 @@ describe('from an empty folder to a running app', () => {
       new StdioClientTransport({
         command: process.execPath,
         args: [bundle],
-        env: { ...(process.env as Record<string, string>), MATRYOSHKA_PROJECT_DIR: dir, MATRYOSHKA_NO_OPEN: '1' },
+        env: { ...(process.env as Record<string, string>), MATRYOSHKA_PROJECT_DIR: dir, MATRYOSHKA_NO_OPEN: '1', MATRYOSHKA_TRACE: '1' },
       }),
     );
     const call = async (name: string, args: Record<string, unknown> = {}): Promise<any> => {
@@ -108,6 +108,11 @@ describe('from an empty folder to a running app', () => {
     await expect
       .poll(async () => ((await whole()).state?.problems ?? []).map((p: { file: string | null; message: string }) => `${p.file} ${p.message}`), { timeout: 10_000 })
       .toEqual(['null GET /api/reviews: 화면이 기획서에 없는 API를 불렀습니다 (404)']);
+    // Nobody edits anything, so it stays and becomes the Worker's check. The workspace writing its
+    // own files (.matryoshka/) meanwhile is no edit of the project: it must not keep the check away.
+    await expect
+      .poll(async () => ((await whole()).state?.tasks ?? []).filter((t: { kind: string }) => t.kind === 'check').map((t: { for: string; text: string }) => `${t.for} ${t.text}`), { timeout: 20_000, interval: 500 })
+      .toEqual(['worker GET /api/reviews: 화면이 기획서에 없는 API를 불렀습니다 (404)']);
     const serving = () => {
       try {
         return execFileSync('pgrep', ['-f', path.join(dir, 'backend/main.ts')], { encoding: 'utf8' }).trim() !== '';

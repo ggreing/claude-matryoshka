@@ -1351,6 +1351,33 @@ describe('an app with a server (M4)', () => {
     expect(syncs.map((t) => [t.file, t.sync?.names])).toEqual([[screen.file, ['createBooking']]]);
   });
 
+  it('sends a change of a table to the server only, and reads no name in an import path', () => {
+    const { screen, route } = withServer();
+    const write = (rel: string, text: string) => {
+      fs.mkdirSync(path.dirname(abs(rel)), { recursive: true });
+      fs.writeFileSync(abs(rel), text);
+    };
+    const schema = 'CREATE TABLE bookings (\n  id INTEGER PRIMARY KEY,\n  name TEXT\n);\n';
+    const contract = 'export interface Booking {\n  id: number;\n}\n';
+    write('backend/schema.sql', schema);
+    write('src/api/contract.ts', contract);
+    start(1);
+    start(2);
+    p.nextTask(1);
+    p.nextTask(2);
+    // The screen has a list called bookings, and imports from a file named Booking: it uses neither.
+    write(screen.file, "import { Row } from '../components/Booking';\nexport function List({ bookings }: { bookings: unknown[] }) { return bookings.length; }\n");
+    write(route.file, "app.get('/api/bookings', (c) => c.json(db.prepare('SELECT * FROM bookings').all()));\n");
+    p.hookPreEdit(null, abs('backend/schema.sql'));
+    write('backend/schema.sql', schema.replace('  name TEXT', '  name TEXT,\n  note TEXT'));
+    p.hookPostEdit(null, abs('backend/schema.sql'));
+    p.hookPreEdit(null, abs('src/api/contract.ts'));
+    write('src/api/contract.ts', contract.replace('  id: number;', '  id: number;\n  note: string;'));
+    p.hookPostEdit(null, abs('src/api/contract.ts'));
+    const syncs = p.snapshot().tasks.filter((t) => t.kind === 'sync');
+    expect(syncs.map((t) => [t.file, t.sync?.names])).toEqual([[route.file, ['bookings']]]);
+  });
+
   it('tells an address the server does not answer from one the plan never had', () => {
     const { route } = withServer();
     const ask = (method: string, path: string) =>
@@ -1359,6 +1386,10 @@ describe('an app with a server (M4)', () => {
     ask('GET', '/api/reviews/3');
     // A route file's own 404 (no such booking) is the app doing its job.
     p.apiSaid({ kind: 'request', request: { id: 'q2', at: new Date(now).toISOString(), method: 'GET', path: '/api/bookings/9', status: 404, ms: 2, sent: '', got: '' } });
+    // The workspace writing its own notes, or the app its data, is no edit that might have fixed it.
+    now += 1000;
+    p.fileSaved(abs('.matryoshka/trace.jsonl'));
+    p.fileSaved(abs('.data/app.db'));
     now += 7000;
     p.checkProblems();
     const checks = p.snapshot().tasks.filter((t) => t.kind === 'check');

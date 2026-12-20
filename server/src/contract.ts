@@ -37,6 +37,18 @@ export function withCallers(names: string[], client: string): string[] {
   return out;
 }
 
+/**
+ * Whether a file of the app uses `name`: as a word of its own in its code, not in a comment or
+ * in the path of an import (`'../screens/Booking'` is no use of the type `Booking`).
+ */
+export function uses(text: string, name: string): boolean {
+  const code = text
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:])\/\/[^\n]*/g, '$1')
+    .replace(/\b(from|import)\s*(['"`])[^'"`\n]*\2/g, '$1');
+  return mentions(code, name);
+}
+
 /** Whether `text` mentions `name` as a word of its own (not as part of a longer name). */
 export function mentions(text: string, name: string): boolean {
   return new RegExp(`(^|[^A-Za-z0-9_$])${name.replace(/[$]/g, '\\$')}($|[^A-Za-z0-9_$])`).test(text);
