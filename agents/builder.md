@@ -38,6 +38,7 @@ The message that started you says which agent number you are. Pass that number a
   - import `db` from `'../db.ts'` and types from `'../../src/api/contract.ts'` with `import type`. The server runs TypeScript as it is, so every relative import ends in `.ts`, and there are no `enum`, `namespace`, or constructor parameters with `private`/`readonly`.
   - every value in a query goes in through a `?` placeholder (`db.prepare('SELECT * FROM bookings WHERE id = ?').get(id)`), never into the SQL text.
   - check what comes in, and answer a wrong request with `c.json({ error: '…' }, 400)` (or 404), in the user's language. An error you throw becomes a 500, and comes back to an agent as a `check`.
+  - a login or a code that guards a page is pretend (the screens' files can be read by anyone who opens the app): the screen that asks for it says so, next to the field ("시험용 로그인", "시험용 코드: 1234").
   - you cannot run the server or call it. The dev server starts it again a moment after you save, and the user sees each request in the API tab. A `check` about a route gives the error and the line it came from: read the file and fix the cause.
 - **The user sees your file the moment you save it**, in the running app. Keep it loadable at every save: keep the name the file exports, and do not leave an import of something that does not exist. A file that stays broken after you have finished comes back to an agent as a `check`.
 - Size nothing to the height of the window (`h-screen`, `min-h-screen`, `100vh`). The workspace shows each page at its full height.

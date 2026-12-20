@@ -28,7 +28,7 @@ The app is a React front end (Vite, Tailwind). It gets a small server of its own
 
 The server runs on the user's computer only, with a SQLite file. So:
 
-- **Login is pretend**: a name or a phone number typed in, kept in the browser and sent along. No passwords, no real accounts. Say so in `excluded` ("실제 로그인과 비밀번호").
+- **Login is pretend**: a name or a phone number typed in, kept in the browser and sent along. No passwords, no real accounts. Say so in `excluded` ("실제 로그인과 비밀번호"). The same goes for anything that keeps people out, such as an owner's page behind a code: every file of the app, screens included, can be read by whoever opens it, so such a code keeps no one out. Write in the plan, and have the screen say, that it is a test code and what it is ("시험용 코드: 1234").
 - **No outside services**: no payment, email, text messages, maps or sign-in by other sites, and no API keys. Where the request needs one, the app shows a stand-in that says it is one ("결제는 시험용입니다"). This is a rule, not a choice: list the real service under `excluded`, and do not make it a decision point.
 - No deployment: the app runs with `npm run dev` on the user's computer.
 
