@@ -1,3 +1,5 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { Project, ProjectError, type NextWork } from './store.js';
@@ -19,12 +21,20 @@ export interface ToolContext {
   maxWaitSec: number;
   /** With nothing to do for this long, the Worker stops waiting. */
   restAfterSec: number;
-  /** Puts the app template in place and starts installing and running it. Returns the files it added. */
-  beginPreview?: () => string[];
+  /** Puts the app template in place (with the server's files when it has one) and starts installing and running it. Returns the files it added. */
+  beginPreview?: (options: { backend: boolean }) => string[];
+  /** The plan got an API after building began: put the server's starting files in place. Returns the files it added. */
+  addBackend?: () => string[];
   /** Where each call is noted, with what it was given and the gist of what it answered. */
   trace?: Trace;
   now?: () => number;
 }
+
+/** What the Worker is told when the app's server files are put in place. The build skill says the rest. */
+const BACKEND_NOTE =
+  "The plan has an API, so the app's server is in place too: backend/main.ts (serves each backend/routes/<name>.ts at /api/<name>), backend/db.ts (SQLite in .data/app.db), backend/schema.sql, backend/seed.ts, and src/api/http.ts for the screens. " +
+  'Before add_pieces, write the shared files yourself: src/api/contract.ts, src/api/client.ts, schema.sql, seed.ts, and one route file per group of the API answering 501 for now. Only you may edit src/api/ and backend/main.ts, db.ts, schema.sql, seed.ts. ' +
+  "The dev server runs the app's server and starts it again when its files change: do not run it yourself.";
 
 const agentNo = z.number().int().min(1).max(MAX_AGENTS).describe('Your agent number, as given in the message that started you.');
 const timeoutSec = z.number().int().min(1).optional().describe('How long this call may block. Default and maximum: 100.');
@@ -68,6 +78,12 @@ function pressed(t: Task): { tag: string | null; reads: string | null; first: nu
   return { tag: t.anchor?.tag ?? null, reads: t.anchor?.text ?? null, first: Number(lines[1]), last: Number(lines[2]), nth: t.anchor?.nth ?? 0, of: t.anchor?.of ?? 1 };
 }
 
+const CHECK_WHERE = {
+  build: 'the dev server could not build the file',
+  runtime: 'the page, while running',
+  backend: "the app's server (it did not start, or failed while answering a request)",
+} as const;
+
 function taskView(t: Task) {
   const el = pressed(t);
   return {
@@ -87,7 +103,18 @@ function taskView(t: Task) {
           },
         }
       : {}),
-    ...(t.check ? { error_seen: { where: t.check.source === 'build' ? 'the dev server could not build the file' : 'the page, while running', line: t.check.line } } : {}),
+    ...(t.check ? { error_seen: { where: CHECK_WHERE[t.check.source], line: t.check.line } } : {}),
+    ...(t.anchor?.request
+      ? {
+          request_the_user_pointed_at: {
+            request: `${t.anchor.request.method} ${t.anchor.request.path}`,
+            answered: t.anchor.request.status,
+            ...(t.anchor.request.error ? { server_error: t.anchor.request.error } : {}),
+            ...(t.anchor.request.sent ? { sent: t.anchor.request.sent } : {}),
+            ...(t.anchor.request.got ? { answer: t.anchor.request.got } : {}),
+          },
+        }
+      : {}),
     ...(t.note ? { note_from_the_agent_that_passed_it_on: t.note } : {}),
   };
 }
@@ -143,7 +170,7 @@ function workView(work: NextWork) {
           (work.task.kind === 'redo'
             ? 'The user changed this decision. Redo only the part that depended on it, to match the new choice. '
             : work.task.kind === 'check'
-              ? `The app being built reported this error and it did not go away: task.text is the error as ${work.task.check?.source === 'build' ? 'the dev server gave it (the file does not build)' : 'the page threw it while running'}. Nobody asked for a change here: find the cause and fix it, and change nothing else. If the cause is in another file, fix it there, or call pass_task when another agent is editing that file. `
+              ? `The app being built reported this error and it did not go away: task.text is the error as ${work.task.check?.source === 'build' ? 'the dev server gave it (the file does not build)' : work.task.check?.source === 'backend' ? "the app's server gave it (you cannot run the server: read the file and the error, and fix the cause)" : 'the page threw it while running'}. Nobody asked for a change here: find the cause and fix it, and change nothing else. If the cause is in another file, fix it there, or call pass_task when another agent is editing that file. `
               : 'The user left this memo while watching the work. Apply it. ') +
           (work.task.file
             ? work.task.kind === 'check'
@@ -270,9 +297,34 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
         checks: z
           .array(z.object({ quote: z.string(), reflectedAs: z.string() }))
           .describe("For each requirement in the user's request: the user's words, and how the plan reflects them."),
+        data: z
+          .array(z.string().max(200))
+          .max(20)
+          .optional()
+          .describe('Only when the app must keep data on a server (see the planning skill): what it keeps, in plain words, one line per kind of thing ("예약: 이름, 날짜, 빵 종류").'),
+        api: z
+          .array(
+            z.object({
+              method: z.enum(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']),
+              path: z.string().regex(/^\/api\/[A-Za-z0-9_-]+(\/[A-Za-z0-9_:.-]+)*$/, 'Starts with /api/, like /api/bookings/:id.'),
+              what: z.string().max(200).describe("What it does, in the user's language."),
+              screens: z.array(z.string()).optional().describe('The screens that use it.'),
+            }),
+          )
+          .max(40)
+          .optional()
+          .describe('Only when the app has a server: each endpoint. Leave it out for an app that keeps everything in the browser.'),
       },
     },
-    (plan) => run(() => (project.setPlan(plan), { ok: true })),
+    (plan) =>
+      run(() => {
+        project.setPlan(plan);
+        const stage = project.snapshot().stage;
+        // The API came after building began: the server's files are put in place now.
+        if (!plan.api?.length || !ctx.addBackend || !(stage === 'design' || stage === 'develop' || stage === 'done')) return { ok: true };
+        const added = ctx.addBackend();
+        return added.length > 0 ? { ok: true, app: { added, note: BACKEND_NOTE } } : { ok: true };
+      }),
   );
 
   server.registerTool(
@@ -294,15 +346,23 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
           };
         }
         if ((stage !== 'design' && stage !== 'develop') || !ctx.beginPreview) return { ok: true };
-        const added = ctx.beginPreview();
+        const backend = (project.snapshot().plan?.api?.length ?? 0) > 0;
+        const added = ctx.beginPreview({ backend });
+        const withServer = added.some((f) => f.startsWith('backend/'));
+        // Asked for, and not there: a project whose packages do not include the server's, or a Node too old for it.
+        const noServer = backend && !withServer && !fs.existsSync(path.join(project.dir, 'backend', 'main.ts'));
         return {
           ok: true,
           app: {
             added,
             note:
-              added.length > 0
+              (added.length > 0
                 ? 'The app template is now in the project folder (React, Vite, Tailwind). Build on these files. The server installs the packages and runs the dev server for the preview: do not run npm or a dev server, and do not add dependencies.'
-                : 'Nothing was added: the project folder already has an app, which is used as it is. The server runs its dev server for the preview: do not run npm or a dev server.',
+                : 'Nothing was added: the project folder already has an app, which is used as it is. The server runs its dev server for the preview: do not run npm or a dev server.') +
+              (withServer ? ` ${BACKEND_NOTE}` : '') +
+              (noServer
+                ? " The plan has an API, but no server was set up (this project's packages do not include the server's, or Node is older than 22.13): build the app without one, keeping its data in the browser (localStorage), and say so in the plan."
+                : ''),
           },
         };
       }),
@@ -367,7 +427,7 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
                 status: 'tasks_for_you',
                 tasks: work.tasks.map(taskView),
                 instructions:
-                  'The user asked for these while you were working. Apply each one (to the plan: call save_plan), then call resolve_task with agent 0 for each, then wait_for_work again.',
+                  'These are yours to do: memos the user left about the plan, and changes to your shared files (src/api/, backend/main.ts, db.ts, schema.sql, seed.ts) that an agent passed on or a check found. Apply each one (to the plan: call save_plan; to a shared file: edit it), then call resolve_task with agent 0 for each, then wait_for_work again.',
               };
             case 'stage_done':
               return {

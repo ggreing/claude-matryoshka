@@ -25,7 +25,43 @@ export interface PreviewSnapshot {
   /** When this status began. */
   since: string;
   error: { kind: PreviewErrorKind; detail: string; log: string[] } | null;
+  /** The app's own server, when it has one (backend/main.ts). Null until the dev server says. */
+  api: ApiSnapshot | null;
+  /** The latest requests to it, newest last, without what was sent and answered (see request()). */
+  requests: RequestSummary[];
 }
+
+export type ApiStatus = 'off' | 'starting' | 'up' | 'down';
+export interface ApiError {
+  message: string;
+  file: string | null;
+  line: number | null;
+}
+export interface ApiSnapshot {
+  status: ApiStatus;
+  since: string;
+  error: (ApiError & { log?: string[] }) | null;
+}
+export interface RequestSummary {
+  id: string;
+  at: string;
+  method: string;
+  path: string;
+  status: number;
+  ms: number;
+  /** What the app's server reported going wrong while answering it. */
+  error?: ApiError;
+}
+export interface RequestEntry extends RequestSummary {
+  /** The start of what was sent and answered, with passwords and keys blanked. */
+  sent: string;
+  got: string;
+}
+/** What the app's server did, as the dev server tells it. */
+export type ApiWord =
+  | { kind: 'status'; status: ApiStatus; error: ApiError | null }
+  | { kind: 'error'; error: ApiError & { method: string | null; path: string | null } }
+  | { kind: 'request'; request: RequestEntry };
 
 export interface PreviewOptions {
   projectDir: string;
@@ -45,6 +81,9 @@ export interface PreviewOptions {
   nodeVersion?: string;
   /** The dev server could not build a file of the project, builds it again, or (saved) saw it written. */
   onBuild?: (word: BuildWord) => void;
+  /** The files an app with a server starts from (backend/, src/api/http.ts). */
+  backendTemplateDir?: string;
+  onApi?: (word: ApiWord) => void;
 }
 
 export interface BuildWord {
@@ -58,6 +97,9 @@ export interface BuildWord {
 
 const LOG_LINES = 30;
 const META = '.matryoshka';
+/** Requests kept for the workspace, and how many of them go out with every state. */
+const REQUESTS_KEPT = 200;
+const REQUESTS_SHOWN = 60;
 
 /**
  * Keeps the app being built on screen: puts the template in an empty folder, installs its
@@ -79,6 +121,10 @@ export class Preview extends EventEmitter {
   private run = 0;
   private log: string[] = [];
   private readonly now: () => number;
+  private api: ApiSnapshot | null = null;
+  private requests: RequestEntry[] = [];
+  private requestSeq = 0;
+  private changeTimer: NodeJS.Timeout | null = null;
 
   constructor(private readonly opts: PreviewOptions) {
     super();
@@ -94,7 +140,23 @@ export class Preview extends EventEmitter {
       origin: this.port ? `http://127.0.0.1:${this.port}` : null,
       since: new Date(this.since).toISOString(),
       error: this.error ? { ...this.error, log: [...this.error.log] } : null,
+      api: this.api ? { ...this.api, error: this.api.error ? { ...this.api.error } : null } : null,
+      requests: this.requests.slice(-REQUESTS_SHOWN).map(({ sent: _s, got: _g, ...summary }) => summary),
     };
+  }
+
+  /** One request with what was sent and answered. */
+  request(id: string): RequestEntry | null {
+    const found = this.requests.find((r) => r.id === id);
+    return found ? { ...found } : null;
+  }
+
+  /** Empty the app's data: its database goes and the sample rows come back. False when the dev server is not running. */
+  resetData(): boolean {
+    const child = this.child;
+    if (this.status !== 'ready' || !child?.stdin || child.stdin.destroyed) return false;
+    child.stdin.write(`${JSON.stringify({ reset: true })}\n`);
+    return true;
   }
 
   /** Pick the port the app will use. Done once, before the workspace page is first served. */
@@ -116,16 +178,34 @@ export class Preview extends EventEmitter {
    * Called when building begins. Puts the template in place at once (so the Worker can build on
    * its files right away) and starts the rest in the background. Returns the files it added.
    */
-  begin(): string[] {
+  begin(options: { backend?: boolean } = {}): string[] {
     let copied: string[] = [];
     try {
       copied = this.copyTemplate();
+      if (options.backend) copied = [...copied, ...this.addBackend()];
     } catch (err) {
       this.fail('start', `Could not copy the app template: ${message(err)}`);
       return [];
     }
     this.start();
-    return copied;
+    return copied.sort();
+  }
+
+  /**
+   * The app needs a server: put the backend's starting files in place (once; files that are
+   * there already are kept). Only in a project made from the template, whose packages include
+   * the server's, and on a Node that can run it (22.13 or later). Returns the files it added.
+   * The dev server notices them and starts the server.
+   */
+  addBackend(): string[] {
+    const { projectDir, backendTemplateDir } = this.opts;
+    if (!backendTemplateDir || fs.existsSync(path.join(projectDir, 'backend', 'main.ts'))) return [];
+    // An older Node could only say the server is down, and no agent could do anything about it.
+    const [major = 0, minor = 0] = (this.opts.nodeVersion ?? process.versions.node).split('.').map(Number);
+    if (major < 22 || (major === 22 && minor < 13)) return [];
+    const pkg = readJson(path.join(projectDir, 'package.json'));
+    if (!pkg || !dependsOn(pkg, 'hono') || !dependsOn(pkg, '@hono/node-server')) return [];
+    return copyTree(backendTemplateDir, projectDir);
   }
 
   /** Install if needed and bring the dev server up. Does nothing while that is already under way or done. */
@@ -167,6 +247,9 @@ export class Preview extends EventEmitter {
         } else child.kill();
       });
     }
+    this.api = null;
+    if (this.changeTimer) clearTimeout(this.changeTimer);
+    this.changeTimer = null;
     if (this.status !== 'off') this.set('off', null);
   }
 
@@ -183,25 +266,8 @@ export class Preview extends EventEmitter {
     const { projectDir, templateDir } = this.opts;
     // A folder that already has a project keeps it as it is.
     if (fs.existsSync(path.join(projectDir, 'package.json'))) return [];
-    const copied: string[] = [];
-    const walk = (dir: string): void => {
-      for (const entry of fs.readdirSync(path.join(templateDir, dir), { withFileTypes: true })) {
-        const rel = path.join(dir, entry.name);
-        if (entry.isDirectory()) {
-          walk(rel);
-          continue;
-        }
-        // Kept under a plain name in the plugin so it does not act on the plugin's own files.
-        const target = path.join(projectDir, rel === 'gitignore' ? '.gitignore' : rel);
-        if (fs.existsSync(target)) continue;
-        fs.mkdirSync(path.dirname(target), { recursive: true });
-        fs.copyFileSync(path.join(templateDir, rel), target);
-        copied.push(path.relative(projectDir, target).split(path.sep).join('/'));
-      }
-    };
     this.set('copying', null);
-    walk('');
-    return copied.sort();
+    return copyTree(templateDir, projectDir);
   }
 
   private async steps(run: number): Promise<void> {
@@ -295,6 +361,7 @@ export class Preview extends EventEmitter {
 
   private launch(run: number, port: number, workspace: string): Promise<{ ok: true } | { ok: false; kind: PreviewErrorKind; detail: string }> {
     return new Promise((resolve) => {
+      this.api = null;
       const child = spawn(process.execPath, [this.opts.runner, this.opts.projectDir, String(port), workspace], {
         cwd: this.opts.projectDir,
         stdio: ['pipe', 'pipe', 'pipe'],
@@ -324,9 +391,16 @@ export class Preview extends EventEmitter {
             ready?: boolean;
             error?: { code: string | null; message: string };
             build?: BuildWord;
+            api?: { status?: ApiStatus; reset?: boolean; error?: ApiError & { log?: string[] } };
+            apiError?: ApiError & { method: string | null; path: string | null };
+            request?: RequestEntry;
           };
           if (word.build && typeof word.build.file === 'string') {
             if (run === this.run) this.opts.onBuild?.(word.build);
+            return true;
+          }
+          if (word.api || word.apiError || word.request) {
+            if (run === this.run) this.heardApi(word);
             return true;
           }
           if (word.ready) {
@@ -362,6 +436,42 @@ export class Preview extends EventEmitter {
     });
   }
 
+  private heardApi(word: { api?: { status?: ApiStatus; error?: ApiError & { log?: string[] } }; apiError?: ApiError & { method: string | null; path: string | null }; request?: RequestEntry }): void {
+    const status = word.api?.status;
+    if (status === 'off' || status === 'starting' || status === 'up' || status === 'down') {
+      const error = status === 'down' && word.api?.error ? cleanError(word.api.error, true) : null;
+      if (status !== this.api?.status || error) this.api = { status, since: new Date(this.now()).toISOString(), error };
+      this.opts.onApi?.({ kind: 'status', status, error: error ? { message: error.message, file: error.file, line: error.line } : null });
+      this.emit('change');
+    }
+    if (word.apiError && typeof word.apiError.message === 'string') {
+      const e = cleanError(word.apiError, false);
+      this.opts.onApi?.({ kind: 'error', error: { ...e, method: str(word.apiError.method), path: str(word.apiError.path) } });
+    }
+    const r = word.request;
+    if (r && typeof r.path === 'string' && typeof r.method === 'string') {
+      const entry: RequestEntry = {
+        id: `q${++this.requestSeq}`,
+        at: typeof r.at === 'string' ? r.at : new Date(this.now()).toISOString(),
+        method: r.method.toUpperCase().slice(0, 10),
+        path: r.path.slice(0, 300),
+        status: Number.isInteger(r.status) ? r.status : 0,
+        ms: Number.isFinite(r.ms) ? Math.max(0, Math.round(r.ms)) : 0,
+        sent: typeof r.sent === 'string' ? r.sent.slice(0, 2100) : '',
+        got: typeof r.got === 'string' ? r.got.slice(0, 2100) : '',
+        ...(r.error && typeof r.error.message === 'string' ? { error: cleanError(r.error, false) } : {}),
+      };
+      this.requests.push(entry);
+      if (this.requests.length > REQUESTS_KEPT) this.requests.splice(0, this.requests.length - REQUESTS_KEPT);
+      this.opts.onApi?.({ kind: 'request', request: { ...entry } });
+      // An app that asks every second must not send the whole state to the workspace every second.
+      this.changeTimer ??= setTimeout(() => {
+        this.changeTimer = null;
+        this.emit('change');
+      }, 250);
+    }
+  }
+
   /** Keep the last lines a child printed, for showing next to a failure. */
   private collect(child: ChildProcess, own?: (line: string) => boolean): void {
     for (const stream of [child.stdout, child.stderr]) {
@@ -392,6 +502,41 @@ export class Preview extends EventEmitter {
   private fail(kind: PreviewErrorKind, detail: string): void {
     this.set('failed', { kind, detail, log: [...this.log] });
   }
+}
+
+/** Copy every file of a folder that is not there yet. Returns the files added, relative to the project. */
+function copyTree(from: string, projectDir: string): string[] {
+  const copied: string[] = [];
+  const walk = (dir: string): void => {
+    for (const entry of fs.readdirSync(path.join(from, dir), { withFileTypes: true })) {
+      const rel = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(rel);
+        continue;
+      }
+      // Kept under a plain name in the plugin so it does not act on the plugin's own files.
+      const target = path.join(projectDir, rel === 'gitignore' ? '.gitignore' : rel);
+      if (fs.existsSync(target)) continue;
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.copyFileSync(path.join(from, rel), target);
+      copied.push(path.relative(projectDir, target).split(path.sep).join('/'));
+    }
+  };
+  walk('');
+  return copied.sort();
+}
+
+const str = (v: unknown): string | null => (typeof v === 'string' && v ? v.slice(0, 300) : null);
+function cleanError(e: ApiError & { log?: unknown }, withLog: true): ApiError & { log?: string[] };
+function cleanError(e: ApiError, withLog: false): ApiError;
+function cleanError(e: ApiError & { log?: unknown }, withLog: boolean): ApiError & { log?: string[] } {
+  const out: ApiError & { log?: string[] } = {
+    message: String(e.message ?? '').slice(0, 300),
+    file: str(e.file),
+    line: Number.isInteger(e.line) && (e.line as number) > 0 ? (e.line as number) : null,
+  };
+  if (withLog && Array.isArray(e.log)) out.log = e.log.filter((l): l is string => typeof l === 'string').slice(-12).map((l) => l.slice(0, 300));
+  return out;
 }
 
 function freePort(): Promise<number> {

@@ -9,12 +9,18 @@
 // an agent's edit can be pointed at on the page. Nothing is written to the project for this,
 // so the app stays a plain Vite app that runs the same with `npm run dev`.
 //
+// When the app has a server of its own (backend/main.ts), the runner runs that too and sends
+// the page's /api requests to it (see "the app's server" below).
+//
 // One JSON line goes to stdout when the server is up ({ ready, port }) or could not start
-// ({ error }). The process ends when its stdin closes, so it never outlives the server that
-// started it.
+// ({ error }), and one for each thing the Matryoshka server is told: { build }, { api },
+// { apiError }, { request }. It reads JSON lines on stdin ({ reset } empties the app's data),
+// and ends when its stdin closes, so it never outlives the server that started it.
 
+import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import { createRequire } from 'node:module';
+import net from 'node:net';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -24,6 +30,7 @@ const port = Number(portArg);
 const say = (message) => process.stdout.write(`${JSON.stringify(message)}\n`);
 
 let server = null;
+let api = null;
 let stopping = false;
 async function stop(code) {
   if (stopping) return;
@@ -31,6 +38,7 @@ async function stop(code) {
   // A dev server that will not close must not keep the process alive.
   setTimeout(() => process.exit(code), 2000).unref();
   try {
+    await api?.stop();
     await server?.close();
   } finally {
     process.exit(code);
@@ -552,6 +560,311 @@ function styles() {
   };
 }
 
+// ---------------------------------------------------------------- the app's server
+//
+// An app with a server has backend/main.ts. The runner starts it with this Node, gives it a
+// free port, starts it again a moment after a file under backend/ (or src/api/) changes, and
+// sends the page's /api requests on to it. Each request is told to the Matryoshka server
+// (method, address, status, time, and the start of what was sent and answered), and so is
+// every error the app's server reports, with the file and line it came from.
+
+/** What may be shown of a body: passwords and keys are blanked, the rest cut short. */
+const BODY_KEPT = 2000;
+const SECRET_KEY = /pass(word)?|secret|token|api[-_]?key|authorization|credential/i;
+export function shown(text) {
+  if (typeof text !== 'string' || text === '') return '';
+  let out = text;
+  try {
+    const value = JSON.parse(text);
+    const blank = (v) => {
+      if (Array.isArray(v)) return v.map(blank);
+      if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SECRET_KEY.test(k) && x !== null && typeof x !== 'object' ? '•••' : blank(x)]));
+      return v;
+    };
+    out = JSON.stringify(blank(value));
+  } catch {
+    /* not JSON: as it is */
+  }
+  return out.length > BODY_KEPT ? `${out.slice(0, BODY_KEPT)}…` : out;
+}
+
+/** The first place in a stack that is the project's own file, as { file, line }. */
+export function placeIn(stack, root) {
+  const rootUrl = pathToFileURL(root).href;
+  for (const raw of String(stack || '').split('\n')) {
+    const m = /((?:file:\/\/)?\/[^\s():]+\.[cm]?[jt]s):(\d+)/.exec(raw);
+    if (!m) continue;
+    let file = m[1];
+    if (file.startsWith('file://')) {
+      if (!file.startsWith(rootUrl)) continue;
+      file = file.slice(rootUrl.length + 1);
+    } else {
+      const rel = path.relative(root, file);
+      if (rel.startsWith('..') || path.isAbsolute(rel)) continue;
+      file = rel;
+    }
+    file = decodeURIComponent(file).split(path.sep).join('/');
+    if (file.startsWith('node_modules/') || file.includes('/node_modules/')) continue;
+    return { file, line: Number(m[2]) };
+  }
+  return { file: null, line: null };
+}
+
+/** Node 22.13+ has node:sqlite without a flag; before 22.18 TypeScript needs one. */
+export function nodeRunsBackend(version) {
+  const [major = 0, minor = 0] = String(version).split('.').map(Number);
+  if (major !== 22) return major > 22 ? { ok: true, flags: [] } : { ok: false };
+  if (minor < 13) return { ok: false };
+  return { ok: true, flags: minor < 18 ? ['--experimental-strip-types'] : [] };
+}
+
+function backend(root) {
+  const main = path.join(root, 'backend', 'main.ts');
+  let child = null;
+  let port = null;
+  let status = 'off';
+  let waiting = [];
+  let restartTimer = null;
+  let seq = 0;
+  let generation = 0;
+  // Errors of a request, told by the app's server on stderr, kept for the request's own line.
+  const errors = new Map();
+
+  const setStatus = (next, error = null) => {
+    status = next;
+    say({ api: { status: next, port: next === 'up' ? port : null, ...(error ? { error } : {}) } });
+    if (next !== 'starting') {
+      const list = waiting;
+      waiting = [];
+      for (const done of list) done();
+    }
+  };
+
+  process.on('exit', () => child?.kill());
+
+  const stopChild = () =>
+    new Promise((resolve) => {
+      const was = child;
+      child = null;
+      if (!was || was.exitCode !== null || was.signalCode !== null) return resolve();
+      const hard = setTimeout(() => was.kill('SIGKILL'), 1500);
+      was.once('exit', () => {
+        clearTimeout(hard);
+        resolve();
+      });
+      was.kill();
+    });
+
+  const start = async () => {
+    const gen = ++generation;
+    // Requests that come while it is replaced wait for the new one instead of reaching the old one as it goes.
+    if (fs.existsSync(main) && status !== 'starting') setStatus('starting');
+    await stopChild();
+    if (gen !== generation) return;
+    if (!fs.existsSync(main)) {
+      port = null;
+      if (status !== 'off') setStatus('off');
+      return;
+    }
+    const can = nodeRunsBackend(process.versions.node);
+    if (!can.ok) {
+      setStatus('down', { message: `Node ${process.versions.node}. The app's server needs Node 22.13 or later.`, file: null, line: null });
+      return;
+    }
+    port = await freePortNumber();
+    if (gen !== generation) return;
+    if (status !== 'starting') setStatus('starting');
+    const proc = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', ...can.flags, main], {
+      cwd: root,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      env: { ...process.env, PORT: String(port), FORCE_COLOR: '0', NO_COLOR: '1' },
+    });
+    child = proc;
+    const tail = [];
+    let up = false;
+    const lines = (stream, each) => {
+      let rest = '';
+      stream.setEncoding('utf8');
+      stream.on('data', (chunk) => {
+        const parts = (rest + chunk).split(/\r?\n/);
+        rest = parts.pop() ?? '';
+        for (const line of parts) if (line.trim()) each(line);
+      });
+    };
+    lines(proc.stdout, (line) => {
+      if (line.startsWith('{"mxApiReady"')) {
+        up = true;
+        if (child === proc) setStatus('up');
+        return;
+      }
+      tail.push(line.slice(0, 300));
+      if (tail.length > 40) tail.shift();
+    });
+    lines(proc.stderr, (line) => {
+      if (line.startsWith('{"mxApi')) {
+        try {
+          const word = JSON.parse(line);
+          const e = word.mxApiError ?? word.mxApiLoad;
+          if (e) {
+            const at = word.mxApiLoad ? { file: e.file, line: placeIn(e.stack, root).line } : placeIn(e.stack, root);
+            const error = { message: String(e.message ?? '').slice(0, 300), file: at.file, line: at.line, method: e.method ?? null, path: e.path ?? null };
+            if (e.id) errors.set(e.id, error);
+            if (errors.size > 100) errors.delete(errors.keys().next().value);
+            say({ apiError: error });
+            return;
+          }
+        } catch {
+          /* not ours */
+        }
+      }
+      tail.push(line.slice(0, 300));
+      if (tail.length > 40) tail.shift();
+    });
+    proc.once('exit', (code, signal) => {
+      if (child !== proc && child !== null) return;
+      if (child === proc) child = null;
+      if (signal === 'SIGTERM' || signal === 'SIGKILL') return;
+      // It ended by itself: the stack it printed says where.
+      const text = tail.join('\n');
+      const at = placeIn(text, root);
+      const said = tail.find((l) => /^\w*Error\b|^\w+Error:|\[ERR_/.test(l)) ?? tail[tail.length - 1] ?? `The app's server ended (code ${code ?? 'none'}).`;
+      setStatus('down', { message: said.slice(0, 300), file: at.file, line: at.line, log: tail.slice(-12) });
+    });
+    setTimeout(() => {
+      if (child === proc && !up && status === 'starting') setStatus('down', { message: "The app's server did not start in time.", file: null, line: null, log: tail.slice(-12) });
+    }, 15000).unref();
+  };
+
+  const restartSoon = () => {
+    clearTimeout(restartTimer);
+    restartTimer = setTimeout(() => void start(), 250);
+  };
+
+  /** Wait (a few seconds at most) while the server is starting. */
+  const ready = () =>
+    status === 'starting'
+      ? new Promise((resolve) => {
+          const t = setTimeout(resolve, 8000);
+          waiting.push(() => {
+            clearTimeout(t);
+            resolve();
+          });
+        })
+      : Promise.resolve();
+
+  const readBody = (req) =>
+    new Promise((resolve, reject) => {
+      const parts = [];
+      let size = 0;
+      req.on('data', (c) => {
+        size += c.length;
+        if (size > 5 * 1024 * 1024) {
+          reject(new Error('too large'));
+          req.destroy();
+        } else parts.push(c);
+      });
+      req.on('end', () => resolve(Buffer.concat(parts)));
+      req.on('error', reject);
+    });
+
+  const DROP = new Set(['host', 'connection', 'content-length', 'accept-encoding', 'keep-alive', 'transfer-encoding', 'upgrade']);
+  const handle = async (req, res) => {
+    const id = `r${++seq}`;
+    const started = Date.now();
+    const method = req.method ?? 'GET';
+    const address = req.originalUrl ?? req.url ?? '/';
+    let sent = '';
+    let got = '';
+    let code = 0;
+    const answer = (status, body, type = 'application/json; charset=utf-8') => {
+      code = status;
+      got = body;
+      res.statusCode = status;
+      res.setHeader('content-type', type);
+      res.end(body);
+    };
+    try {
+      const body = await readBody(req);
+      sent = (req.headers['content-type'] ?? '').includes('json') || body.length < 4000 ? body.toString('utf8') : `(${body.length} bytes)`;
+      await ready();
+      if (status !== 'up' || !port) {
+        answer(503, JSON.stringify({ error: status === 'starting' ? '서버가 다시 켜지는 중입니다.' : '서버가 꺼져 있습니다.' }));
+      } else {
+        const headers = {};
+        for (const [k, v] of Object.entries(req.headers)) if (!DROP.has(k) && typeof v === 'string') headers[k] = v;
+        headers['x-mx-request'] = id;
+        const reply = await fetch(`http://127.0.0.1:${port}${address}`, {
+          method,
+          headers,
+          body: method === 'GET' || method === 'HEAD' || body.length === 0 ? undefined : body,
+          redirect: 'manual',
+        });
+        const buf = Buffer.from(await reply.arrayBuffer());
+        const type = reply.headers.get('content-type') ?? '';
+        res.statusCode = reply.status;
+        for (const [k, v] of reply.headers) if (!DROP.has(k) && k !== 'content-encoding') res.setHeader(k, v);
+        code = reply.status;
+        got = /json|text/.test(type) ? buf.toString('utf8') : buf.length ? `(${buf.length} bytes)` : '';
+        res.end(buf);
+      }
+    } catch (err) {
+      if (!res.headersSent) answer(502, JSON.stringify({ error: '서버에 연결하지 못했습니다.' }));
+      else res.end();
+      code ||= 502;
+      got ||= String(err?.message ?? err);
+    }
+    // The error the app's server told for this request comes on its stderr, a moment apart.
+    setTimeout(() => {
+      const error = errors.get(id) ?? null;
+      errors.delete(id);
+      say({ request: { id, at: new Date(started).toISOString(), method, path: address.slice(0, 300), status: code, ms: Date.now() - started, sent: shown(sent), got: shown(got), ...(error ? { error } : {}) } });
+    }, code >= 500 ? 60 : 0);
+  };
+
+  /** Start again with no data: the database file goes, and the seed rows come back. */
+  const reset = async () => {
+    generation++;
+    if (status !== 'starting') setStatus('starting');
+    await stopChild();
+    for (const end of ['', '-wal', '-shm']) fs.rmSync(path.join(root, '.data', `app.db${end}`), { force: true });
+    say({ api: { reset: true } });
+    await start();
+  };
+
+  return {
+    name: 'matryoshka-backend',
+    apply: 'serve',
+    config: () => ({ server: { watch: { ignored: ['**/.data/**'] } } }),
+    configureServer(dev) {
+      const ours = (file) => {
+        const rel = path.relative(root, file).split(path.sep).join('/');
+        return rel.startsWith('backend/') || rel.startsWith('src/api/');
+      };
+      for (const event of ['add', 'change', 'unlink']) dev.watcher.on(event, (file) => ours(file) && restartSoon());
+      // Only an app that has a server: any other keeps its /api to itself (its own proxy, say).
+      dev.middlewares.use('/api', (req, res, next) => (fs.existsSync(main) ? void handle(req, res) : next()));
+      dev.httpServer?.once('close', () => void stopChild());
+      void start();
+    },
+    reset,
+    stop: () => {
+      generation++;
+      return stopChild();
+    },
+  };
+}
+
+function freePortNumber() {
+  return new Promise((resolve, reject) => {
+    const probe = net.createServer();
+    probe.once('error', reject);
+    probe.listen(0, '127.0.0.1', () => {
+      const port = probe.address().port;
+      probe.close(() => resolve(port));
+    });
+  });
+}
+
 if (isMain()) await run();
 
 function isMain() {
@@ -612,6 +925,22 @@ function watchBuilds(dev, root) {
   };
 }
 
+// Words from the Matryoshka server, one JSON line each.
+let heard = '';
+process.stdin.setEncoding('utf8');
+process.stdin.on('data', (chunk) => {
+  const parts = (heard + chunk).split('\n');
+  heard = parts.pop() ?? '';
+  for (const line of parts) {
+    let word = null;
+    try {
+      word = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    if (word?.reset) void api?.reset();
+  }
+});
 process.stdin.on('close', () => void stop(0));
 process.stdin.on('error', () => void stop(0));
 process.stdin.resume();
@@ -619,6 +948,9 @@ for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, () => void stop(0
 try {
   if (!Number.isInteger(port) || port <= 0) throw new Error('No port given.');
   process.chdir(root);
+  // The app's own vite.config leaves its server to us (see the template's vite.config.ts).
+  process.env.MATRYOSHKA_RUNNER = '1';
+  api = backend(root);
   const require = createRequire(path.join(root, 'package.json'));
   const vite = await import(pathToFileURL(require.resolve('vite')).href);
   // Vite's own parser (it comes with Vite, wherever npm put it).
@@ -630,7 +962,7 @@ try {
     root,
     clearScreen: false,
     server: { host: '127.0.0.1', port, strictPort: true, open: false },
-    plugins: [bridge(workspace), styles(), sources(root, parser)],
+    plugins: [bridge(workspace), styles(), sources(root, parser), api],
   });
   watchBuilds(server, root);
   await server.listen();

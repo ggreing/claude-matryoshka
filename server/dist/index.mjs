@@ -101,7 +101,7 @@ var require_code = __commonJS({
     }
     exports._ = _;
     var plus = new _Code("+");
-    function str(strs, ...args) {
+    function str2(strs, ...args) {
       const expr = [safeStringify(strs[0])];
       let i = 0;
       while (i < args.length) {
@@ -112,7 +112,7 @@ var require_code = __commonJS({
       optimize(expr);
       return new _Code(expr);
     }
-    exports.str = str;
+    exports.str = str2;
     function addCodeArg(code, arg) {
       if (arg instanceof _Code)
         code.push(...arg._items);
@@ -155,7 +155,7 @@ var require_code = __commonJS({
       return;
     }
     function strConcat(c1, c2) {
-      return c2.emptyStr() ? c1 : c1.emptyStr() ? c2 : str`${c1}${c2}`;
+      return c2.emptyStr() ? c1 : c1.emptyStr() ? c2 : str2`${c1}${c2}`;
     }
     exports.strConcat = strConcat;
     function interpolate(x) {
@@ -1117,22 +1117,22 @@ var require_util = __commonJS({
       return (0, codegen_1._)`${topSchemaRef}${schemaPath}${(0, codegen_1.getProperty)(keyword)}`;
     }
     exports.schemaRefOrVal = schemaRefOrVal;
-    function unescapeFragment(str) {
-      return unescapeJsonPointer(decodeURIComponent(str));
+    function unescapeFragment(str2) {
+      return unescapeJsonPointer(decodeURIComponent(str2));
     }
     exports.unescapeFragment = unescapeFragment;
-    function escapeFragment(str) {
-      return encodeURIComponent(escapeJsonPointer(str));
+    function escapeFragment(str2) {
+      return encodeURIComponent(escapeJsonPointer(str2));
     }
     exports.escapeFragment = escapeFragment;
-    function escapeJsonPointer(str) {
-      if (typeof str == "number")
-        return `${str}`;
-      return str.replace(/~/g, "~0").replace(/\//g, "~1");
+    function escapeJsonPointer(str2) {
+      if (typeof str2 == "number")
+        return `${str2}`;
+      return str2.replace(/~/g, "~0").replace(/\//g, "~1");
     }
     exports.escapeJsonPointer = escapeJsonPointer;
-    function unescapeJsonPointer(str) {
-      return str.replace(/~1/g, "/").replace(/~0/g, "~");
+    function unescapeJsonPointer(str2) {
+      return str2.replace(/~1/g, "/").replace(/~0/g, "~");
     }
     exports.unescapeJsonPointer = unescapeJsonPointer;
     function eachItem(xs, f) {
@@ -2157,8 +2157,8 @@ var require_json_schema_traverse = __commonJS({
         post(schema, jsonPtr, rootSchema, parentJsonPtr, parentKeyword, parentSchema, keyIndex);
       }
     }
-    function escapeJsonPtr(str) {
-      return str.replace(/~/g, "~0").replace(/\//g, "~1");
+    function escapeJsonPtr(str2) {
+      return str2.replace(/~/g, "~0").replace(/\//g, "~1");
     }
   }
 });
@@ -3255,15 +3255,15 @@ var require_utils = __commonJS({
         isIPV6: true
       };
     }
-    function findToken(str, token) {
+    function findToken(str2, token) {
       let ind = 0;
-      for (let i = 0; i < str.length; i++) {
-        if (str[i] === token) ind++;
+      for (let i = 0; i < str2.length; i++) {
+        if (str2[i] === token) ind++;
       }
       return ind;
     }
-    function removeDotSegments(path7) {
-      let input2 = path7;
+    function removeDotSegments(path8) {
+      let input2 = path8;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3337,11 +3337,11 @@ var require_utils = __commonJS({
       }
       return output2.join("");
     }
-    function removeDotSegmentsRelative(path7) {
-      if (path7 === "" || path7[0] === "/") {
-        return removeDotSegments(path7);
+    function removeDotSegmentsRelative(path8) {
+      if (path8 === "" || path8[0] === "/") {
+        return removeDotSegments(path8);
       }
-      const segments = path7.split("/");
+      const segments = path8.split("/");
       const last = segments.length - 1;
       const output2 = [];
       let trailingDirectory = false;
@@ -3704,8 +3704,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path7 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path7 && path7 !== "/" ? path7 : void 0;
+        const path8 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path8 && path8 !== "/" ? path8 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -4328,7 +4328,7 @@ var require_core = __commonJS({
     var util_1 = require_util();
     var $dataRefSchema = require_data();
     var uri_1 = require_uri();
-    var defaultRegExp = (str, flags) => new RegExp(str, flags);
+    var defaultRegExp = (str2, flags) => new RegExp(str2, flags);
     defaultRegExp.code = "new RegExp";
     var META_IGNORE_OPTIONS = ["removeAdditional", "useDefaults", "coerceTypes"];
     var EXT_SCOPE_NAMES = /* @__PURE__ */ new Set([
@@ -5123,16 +5123,16 @@ var require_ucs2length = __commonJS({
   "node_modules/ajv/dist/runtime/ucs2length.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
-    function ucs2length(str) {
-      const len = str.length;
+    function ucs2length(str2) {
+      const len = str2.length;
       let length = 0;
       let pos = 0;
       let value;
       while (pos < len) {
         length++;
-        value = str.charCodeAt(pos++);
+        value = str2.charCodeAt(pos++);
         if (value >= 55296 && value <= 56319 && pos < len) {
-          value = str.charCodeAt(pos);
+          value = str2.charCodeAt(pos);
           if ((value & 64512) === 56320)
             pos++;
         }
@@ -7015,8 +7015,8 @@ var require_formats = __commonJS({
     }
     var DATE = /^(\d\d\d\d)-(\d\d)-(\d\d)$/;
     var DAYS = [0, 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    function date5(str) {
-      const matches = DATE.exec(str);
+    function date5(str2) {
+      const matches = DATE.exec(str2);
       if (!matches)
         return false;
       const year = +matches[1];
@@ -7035,8 +7035,8 @@ var require_formats = __commonJS({
     }
     var TIME = /^(\d\d):(\d\d):(\d\d(?:\.\d+)?)(z|([+-])(\d\d)(?::?(\d\d))?)?$/i;
     function getTime(strictTimeZone) {
-      return function time3(str) {
-        const matches = TIME.exec(str);
+      return function time3(str2) {
+        const matches = TIME.exec(str2);
         if (!matches)
           return false;
         const hr = +matches[1];
@@ -7082,8 +7082,8 @@ var require_formats = __commonJS({
     var DATE_TIME_SEPARATOR = /t|\s/i;
     function getDateTime(strictTimeZone) {
       const time3 = getTime(strictTimeZone);
-      return function date_time(str) {
-        const dateTime = str.split(DATE_TIME_SEPARATOR);
+      return function date_time(str2) {
+        const dateTime = str2.split(DATE_TIME_SEPARATOR);
         return dateTime.length === 2 && date5(dateTime[0]) && time3(dateTime[1]);
       };
     }
@@ -7108,13 +7108,13 @@ var require_formats = __commonJS({
     }
     var NOT_URI_FRAGMENT = /\/|:/;
     var URI = /^(?:[a-z][a-z0-9+\-.]*:)(?:\/?\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:]|%[0-9a-f]{2})*@)?(?:\[(?:(?:(?:(?:[0-9a-f]{1,4}:){6}|::(?:[0-9a-f]{1,4}:){5}|(?:[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){4}|(?:(?:[0-9a-f]{1,4}:){0,1}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){3}|(?:(?:[0-9a-f]{1,4}:){0,2}[0-9a-f]{1,4})?::(?:[0-9a-f]{1,4}:){2}|(?:(?:[0-9a-f]{1,4}:){0,3}[0-9a-f]{1,4})?::[0-9a-f]{1,4}:|(?:(?:[0-9a-f]{1,4}:){0,4}[0-9a-f]{1,4})?::)(?:[0-9a-f]{1,4}:[0-9a-f]{1,4}|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?))|(?:(?:[0-9a-f]{1,4}:){0,5}[0-9a-f]{1,4})?::[0-9a-f]{1,4}|(?:(?:[0-9a-f]{1,4}:){0,6}[0-9a-f]{1,4})?::)|[Vv][0-9a-f]+\.[a-z0-9\-._~!$&'()*+,;=:]+)\]|(?:(?:25[0-5]|2[0-4]\d|[01]?\d\d?)\.){3}(?:25[0-5]|2[0-4]\d|[01]?\d\d?)|(?:[a-z0-9\-._~!$&'()*+,;=]|%[0-9a-f]{2})*)(?::\d*)?(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*|\/(?:(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)?|(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})+(?:\/(?:[a-z0-9\-._~!$&'()*+,;=:@]|%[0-9a-f]{2})*)*)(?:\?(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?(?:#(?:[a-z0-9\-._~!$&'()*+,;=:@/?]|%[0-9a-f]{2})*)?$/i;
-    function uri(str) {
-      return NOT_URI_FRAGMENT.test(str) && URI.test(str);
+    function uri(str2) {
+      return NOT_URI_FRAGMENT.test(str2) && URI.test(str2);
     }
     var BYTE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/gm;
-    function byte(str) {
+    function byte(str2) {
       BYTE.lastIndex = 0;
-      return BYTE.test(str);
+      return BYTE.test(str2);
     }
     var MIN_INT32 = -(2 ** 31);
     var MAX_INT32 = 2 ** 31 - 1;
@@ -7128,11 +7128,11 @@ var require_formats = __commonJS({
       return true;
     }
     var Z_ANCHOR = /[^\\]\\Z/;
-    function regex(str) {
-      if (Z_ANCHOR.test(str))
+    function regex(str2) {
+      if (Z_ANCHOR.test(str2))
         return false;
       try {
-        new RegExp(str);
+        new RegExp(str2);
         return true;
       } catch (e) {
         return false;
@@ -7242,12 +7242,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs7, exportName) {
+    function addFormats(ajv, list, fs8, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs7[f]);
+        ajv.addFormat(f, fs8[f]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -7256,8 +7256,8 @@ var require_dist = __commonJS({
 });
 
 // server/src/index.ts
-import fs6 from "node:fs";
-import path6 from "node:path";
+import fs7 from "node:fs";
+import path7 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // node_modules/zod/v3/helpers/util.js
@@ -7634,8 +7634,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path7, errorMaps, issueData } = params;
-  const fullPath = [...path7, ...issueData.path || []];
+  const { data, path: path8, errorMaps, issueData } = params;
+  const fullPath = [...path8, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -7750,11 +7750,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path7, key) {
+  constructor(parent, value, path8, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path7;
+    this._path = path8;
     this._key = key;
   }
   get path() {
@@ -11709,10 +11709,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path7) {
-  if (!path7)
+function getElementAtPath(obj, path8) {
+  if (!path8)
     return obj;
-  return path7.reduce((acc, key) => acc?.[key], obj);
+  return path8.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -11727,14 +11727,14 @@ function promiseAllObject(promisesObj) {
 }
 function randomString(length = 10) {
   const chars = "abcdefghijklmnopqrstuvwxyz";
-  let str = "";
+  let str2 = "";
   for (let i = 0; i < length; i++) {
-    str += chars[Math.floor(Math.random() * chars.length)];
+    str2 += chars[Math.floor(Math.random() * chars.length)];
   }
-  return str;
+  return str2;
 }
-function esc(str) {
-  return JSON.stringify(str);
+function esc(str2) {
+  return JSON.stringify(str2);
 }
 function slugify(input2) {
   return input2.toLowerCase().trim().replace(/[^\w\s-]/g, "").replace(/[\s_-]+/g, "-").replace(/^-+|-+$/g, "");
@@ -11848,8 +11848,8 @@ var primitiveTypes = /* @__PURE__ */ new Set([
   "symbol",
   "undefined"
 ]);
-function escapeRegex(str) {
-  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+function escapeRegex(str2) {
+  return str2.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 function clone(inst, def, params) {
   const cl = new inst._zod.constr(def ?? inst._zod.def);
@@ -12052,11 +12052,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path7, issues) {
+function prefixIssues(path8, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path7);
+    iss.path.unshift(path8);
     return iss;
   });
 }
@@ -12115,13 +12115,13 @@ function getSizableOrigin(input2) {
   return "unknown";
 }
 var highSurrogate = /[\uD800-\uDBFF]/;
-function codePointLength(str) {
-  const units = str.length;
-  if (!highSurrogate.test(str))
+function codePointLength(str2) {
+  const units = str2.length;
+  if (!highSurrogate.test(str2))
     return units;
   let count = units;
   for (let i = 0; i < units - 1; i++) {
-    if ((str.charCodeAt(i) & 64512) === 55296 && (str.charCodeAt(i + 1) & 64512) === 56320) {
+    if ((str2.charCodeAt(i) & 64512) === 55296 && (str2.charCodeAt(i + 1) & 64512) === 56320) {
       count--;
       i++;
     }
@@ -12518,16 +12518,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path7 = []) => {
+  const processError = (error63, path8 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path7, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path8, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path8, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path8, ...issue2.path]);
       } else {
-        const fullpath = [...path7, ...issue2.path];
+        const fullpath = [...path8, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -12566,17 +12566,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path7 = []) => {
+  const processError = (error63, path8 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path7, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path8, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path8, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path7, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path8, ...issue2.path]);
       } else {
-        const fullpath = [...path7, ...issue2.path];
+        const fullpath = [...path8, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -12615,8 +12615,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path7 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path7) {
+  const path8 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path8) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -28167,11 +28167,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path7) {
-  if (path7.length === 0) {
+function getDotPath(path8) {
+  if (path8.length === 0) {
     return "object root";
   }
-  return path7.reduce((acc, seg, index) => {
+  return path8.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -30398,13 +30398,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path7 = ref.slice(1).split("/").filter(Boolean);
-  if (path7.length === 0) {
+  const path8 = ref.slice(1).split("/").filter(Boolean);
+  if (path8.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path7[0] === defsKey) {
-    const key = path7[1] === void 0 ? void 0 : decodeJSONPointerSegment(path7[1]);
+  if (path8[0] === defsKey) {
+    const key = path8[1] === void 0 ? void 0 : decodeJSONPointerSegment(path8[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -36718,6 +36718,7 @@ import path2 from "node:path";
 var MIN_AGENTS = 1;
 var MAX_AGENTS = 20;
 var DEFAULT_AGENTS = 10;
+var WORKER_FILES = ["src/api/contract.ts", "src/api/client.ts", "src/api/http.ts", "backend/main.ts", "backend/db.ts", "backend/schema.sql", "backend/seed.ts"];
 
 // server/src/record.ts
 var IDLE_GAP_MS = 2 * 6e4;
@@ -36913,6 +36914,12 @@ var CHECK_TRIES = 3;
 var CHECK_TRIES_FILE = 6;
 var CHECKS_OPEN = 5;
 var PROBLEMS_KEPT = 40;
+var WORKER_FILE_SET = new Set(WORKER_FILES);
+var isWorkerFile = (rel) => rel !== null && WORKER_FILE_SET.has(rel);
+function routeFileFor(requestPath) {
+  const m = /^\/api\/([A-Za-z0-9_-]+)(?:[/?#]|$)/.exec(requestPath);
+  return m ? `backend/routes/${m[1]}.ts` : null;
+}
 var ProjectError = class extends Error {
 };
 var PROFILE_LABELS = {
@@ -37086,7 +37093,13 @@ var Project = class extends EventEmitter {
       if (!piece) throw new ProjectError("Unknown piece.");
     }
     const sourceFile = anchor2?.source ? this.rel(anchor2.source.replace(/(:\d+){1,2}$/, "")) : null;
-    const file2 = piece?.file ?? sourceFile;
+    let requestFile = null;
+    if (anchor2?.request) {
+      const named2 = routeFileFor(anchor2.request.path);
+      const known = (f) => f !== null && (s.pieces.some((p) => p.file === f) || fs2.existsSync(path2.join(this.dir, f)));
+      requestFile = named2 && known(named2) ? named2 : null;
+    }
+    const file2 = piece?.file ?? sourceFile ?? requestFile;
     piece ??= file2 ? this.latestPieceFor(file2) ?? null : null;
     const task = this.newTask({
       kind: "memo",
@@ -37095,8 +37108,9 @@ var Project = class extends EventEmitter {
       file: file2,
       piece: piece?.id ?? null,
       decision: null,
-      // Before any piece exists the memo is about the plan, which the Worker writes.
-      for: s.stage === "start" || s.stage === "planning" ? "worker" : "agent"
+      // Before any piece exists the memo is about the plan, which the Worker writes. So is one
+      // about a request no route file answers yet, and one about a file only the Worker edits.
+      for: s.stage === "start" || s.stage === "planning" || anchor2?.request && !file2 || isWorkerFile(file2) ? "worker" : "agent"
     });
     this.say("user", "memo", { task: task.id });
     this.commit({ type: "memo_added", id: task.id, file: file2 });
@@ -37426,7 +37440,7 @@ ${this.memoLine(t)}`).join("")
     if (!message2) return;
     let file2 = input2.file ? this.rel(input2.file) : null;
     if (file2 && (file2.startsWith("node_modules/") || file2.startsWith(".matryoshka/"))) file2 = null;
-    const source = input2.source === "build" ? "build" : "runtime";
+    const source = input2.source === "build" || input2.source === "backend" ? input2.source : "runtime";
     const line = Number.isInteger(input2.line) && input2.line > 0 ? input2.line : null;
     const key = `${source}|${file2 ?? ""}|${message2.slice(0, 120)}`;
     const list = s.problems ??= [];
@@ -37455,6 +37469,26 @@ ${this.memoLine(t)}`).join("")
     if (gone.length === 0) return;
     for (const p of gone) this.dropProblem(p);
     this.commit({ type: "problem_gone", source, file: rel });
+  }
+  /** What the app's server did: failing to start, or failing while answering, is watched like a build error. */
+  apiSaid(word) {
+    if (word.kind === "request") return;
+    if (word.kind === "status") {
+      if (word.status === "starting") this.clearBackendProblems();
+      if (word.status === "down" && word.error) this.reportProblem({ source: "backend", file: word.error.file, message: word.error.message, line: word.error.line });
+      return;
+    }
+    const e = word.error;
+    const where = e.method && e.path ? ` (${e.method} ${e.path.split("?")[0].replace(/\/\d+(?=\/|$)/g, "/:id")})` : "";
+    this.reportProblem({ source: "backend", file: e.file, message: `${e.message}${where}`, line: e.line });
+  }
+  /** The app's server starts again (a file of it changed, or the data was emptied): what it reported before is over. */
+  clearBackendProblems() {
+    const s = this.state;
+    const gone = s?.problems?.filter((p) => p.source === "backend") ?? [];
+    if (gone.length === 0) return;
+    for (const p of gone) this.dropProblem(p);
+    this.commit({ type: "problem_gone", source: "backend", file: null });
   }
   /**
    * Turn errors that have stayed into check tasks. Called every couple of seconds by the server.
@@ -37491,7 +37525,8 @@ ${this.memoLine(t)}`).join("")
         file: p.file,
         piece: piece?.id ?? null,
         decision: null,
-        for: "agent"
+        // The server's shared files are the Worker's, and so is a server failure no file is named for.
+        for: isWorkerFile(p.file) || p.source === "backend" && !p.file ? "worker" : "agent"
       });
       task.check = { source: p.source, line: p.line };
       p.task = task.id;
@@ -37531,6 +37566,19 @@ ${this.memoLine(t)}`).join("")
     if (task.status !== "working" || task.agent !== n) throw new ProjectError(`Task ${id} is not yours. Call next_task.`);
     const rel = this.rel(path2.resolve(this.dir, file2));
     if (!rel) throw new ProjectError(`${file2} is not a file of this project.`);
+    if (isWorkerFile(rel)) {
+      task.file = rel;
+      task.for = "worker";
+      task.status = "waiting";
+      task.agent = null;
+      task.takenAt = null;
+      task.stepsDone = 0;
+      task.note = note.trim().slice(0, 300) || null;
+      this.agent(n).lastSeenAt = this.iso();
+      this.say("agent", "task_passed", { task: id, to: 0, file: rel }, n);
+      this.commit({ type: "task_passed", agent: n, id, to: 0, file: rel });
+      return { to: 0 };
+    }
     const owner = this.fileOwner(rel);
     if (owner === null || owner === n) {
       throw new ProjectError(`Nobody else is editing ${rel} right now. Make the change yourself, then call resolve_task.`);
@@ -37686,6 +37734,12 @@ ${this.memoLine(t)}`).join("")
     if (!a) return {};
     if (!a.live) {
       return { deny: "You hold no work right now. Call next_task before editing anything." };
+    }
+    if (isWorkerFile(rel)) {
+      const memo2 = s.tasks.find((t) => t.status === "working" && t.agent === a.n);
+      return {
+        deny: `${rel} is shared by every screen and route, so only the Worker edits it. Leave it as it is. ` + (memo2 ? `If ${memo2.id} needs a change in it, do not resolve it: call pass_task with id "${memo2.id}" and file "${rel}", and the Worker gets it.` : "Build your piece with what it has now. If something your piece needs is missing from it, say exactly what in your finish_piece summary.")
+      };
     }
     const owner = this.fileOwner(rel);
     if (owner !== null && owner !== a.n) {
@@ -37942,6 +37996,7 @@ ${this.memoLine(t)}`).join("")
     const s = this.require();
     if (p.stage !== stage || p.status !== "done") return false;
     if (p.polish >= POLISH_PASSES[s.profile?.pace ?? "auto"]) return false;
+    if (p.file.startsWith("backend/")) return false;
     if (s.pieces.some((x) => x.stage === stage && x.status === "waiting")) return false;
     return !s.tasks.some((t) => t.status !== "done" && t.file === p.file);
   }
@@ -38248,6 +38303,12 @@ data: ${JSON.stringify(payload())}
     const route = `${method} ${url2.pathname}`;
     if (route === "GET /api/state") return json2(res, 200, payload());
     if (route === "GET /api/record") return json2(res, 200, project2.exists ? { record: project2.record() } : { record: null });
+    const asked = /^\/api\/backend\/requests\/(q\d{1,9})$/.exec(url2.pathname);
+    if (method === "GET" && asked?.[1]) {
+      const entry = preview2?.request?.(asked[1]) ?? null;
+      if (!entry) throw new HttpError(404, "That request is no longer kept.");
+      return json2(res, 200, { request: entry });
+    }
     if (route === "GET /api/events") {
       res.writeHead(200, { "content-type": "text/event-stream", "cache-control": "no-store", connection: "keep-alive" });
       res.write(frame());
@@ -38302,6 +38363,27 @@ data: ${JSON.stringify(payload())}
     }
     if (route === "POST /api/pause") {
       project2.setPaused(body.on === true);
+      return json2(res, 200, { ok: true });
+    }
+    if (route === "POST /api/backend/replay") {
+      const entry = preview2?.request?.(String(body.id ?? "")) ?? null;
+      if (!entry) throw new HttpError(404, "That request is no longer kept.");
+      const origin = preview2?.snapshot().status === "ready" ? preview2.snapshot().origin : null;
+      if (!origin) throw new HttpError(409, "The app is not running.");
+      const bodyless = entry.method === "GET" || entry.method === "HEAD";
+      if (!bodyless && (entry.sent.endsWith("\u2026") || entry.sent.includes("\u2022\u2022\u2022"))) {
+        throw new HttpError(400, "What was sent is not kept in full, so it cannot be sent again.");
+      }
+      const answer = await fetch(`${origin}${entry.path}`, {
+        method: entry.method,
+        ...bodyless || !entry.sent ? {} : { headers: { "content-type": "application/json" }, body: entry.sent },
+        signal: AbortSignal.timeout(15e3)
+      });
+      await answer.arrayBuffer();
+      return json2(res, 200, { ok: true, status: answer.status });
+    }
+    if (route === "POST /api/backend/reset") {
+      if (!preview2?.resetData?.()) throw new HttpError(409, "The app is not running.");
       return json2(res, 200, { ok: true });
     }
     if (route === "POST /api/preview/retry") {
@@ -38437,6 +38519,21 @@ function parseAnchor(value) {
   if (relative) anchor2.relative = { x: within(relative[0], 1), y: within(relative[1], 1) };
   const viewport = pair(v.viewport, "w", "h");
   if (viewport) anchor2.viewport = { w: Math.round(within(viewport[0], 2e4)), h: Math.round(within(viewport[1], 2e5)) };
+  const r = v.request !== null && typeof v.request === "object" && !Array.isArray(v.request) ? v.request : null;
+  if (r && typeof r.method === "string" && /^[A-Z]{3,7}$/.test(r.method) && typeof r.path === "string" && /^\/api(\/|\?|$)/.test(r.path) && r.path.length <= 300) {
+    const text = (x, most) => typeof x === "string" && x ? x.slice(0, most) : void 0;
+    const error62 = text(r.error, 300);
+    const sent = text(r.sent, 2100);
+    const got = text(r.got, 2100);
+    anchor2.request = {
+      method: r.method,
+      path: r.path,
+      status: Number.isInteger(r.status) && r.status >= 0 && r.status < 600 ? r.status : 0,
+      ...error62 ? { error: error62 } : {},
+      ...sent ? { sent } : {},
+      ...got ? { got } : {}
+    };
+  }
   return Object.keys(anchor2).length > 0 ? anchor2 : null;
 }
 function parseProfile(body) {
@@ -38509,6 +38606,8 @@ import net from "node:net";
 import path5 from "node:path";
 var LOG_LINES = 30;
 var META = ".matryoshka";
+var REQUESTS_KEPT = 200;
+var REQUESTS_SHOWN = 60;
 var Preview = class extends EventEmitter2 {
   constructor(opts) {
     super();
@@ -38530,13 +38629,32 @@ var Preview = class extends EventEmitter2 {
   run = 0;
   log = [];
   now;
+  api = null;
+  requests = [];
+  requestSeq = 0;
+  changeTimer = null;
   snapshot() {
     return {
       status: this.status,
       origin: this.port ? `http://127.0.0.1:${this.port}` : null,
       since: new Date(this.since).toISOString(),
-      error: this.error ? { ...this.error, log: [...this.error.log] } : null
+      error: this.error ? { ...this.error, log: [...this.error.log] } : null,
+      api: this.api ? { ...this.api, error: this.api.error ? { ...this.api.error } : null } : null,
+      requests: this.requests.slice(-REQUESTS_SHOWN).map(({ sent: _s, got: _g, ...summary }) => summary)
     };
+  }
+  /** One request with what was sent and answered. */
+  request(id) {
+    const found = this.requests.find((r) => r.id === id);
+    return found ? { ...found } : null;
+  }
+  /** Empty the app's data: its database goes and the sample rows come back. False when the dev server is not running. */
+  resetData() {
+    const child = this.child;
+    if (this.status !== "ready" || !child?.stdin || child.stdin.destroyed) return false;
+    child.stdin.write(`${JSON.stringify({ reset: true })}
+`);
+    return true;
   }
   /** Pick the port the app will use. Done once, before the workspace page is first served. */
   reserve() {
@@ -38553,16 +38671,32 @@ var Preview = class extends EventEmitter2 {
    * Called when building begins. Puts the template in place at once (so the Worker can build on
    * its files right away) and starts the rest in the background. Returns the files it added.
    */
-  begin() {
+  begin(options = {}) {
     let copied = [];
     try {
       copied = this.copyTemplate();
+      if (options.backend) copied = [...copied, ...this.addBackend()];
     } catch (err) {
       this.fail("start", `Could not copy the app template: ${message(err)}`);
       return [];
     }
     this.start();
-    return copied;
+    return copied.sort();
+  }
+  /**
+   * The app needs a server: put the backend's starting files in place (once; files that are
+   * there already are kept). Only in a project made from the template, whose packages include
+   * the server's, and on a Node that can run it (22.13 or later). Returns the files it added.
+   * The dev server notices them and starts the server.
+   */
+  addBackend() {
+    const { projectDir: projectDir2, backendTemplateDir } = this.opts;
+    if (!backendTemplateDir || fs5.existsSync(path5.join(projectDir2, "backend", "main.ts"))) return [];
+    const [major = 0, minor = 0] = (this.opts.nodeVersion ?? process.versions.node).split(".").map(Number);
+    if (major < 22 || major === 22 && minor < 13) return [];
+    const pkg = readJson2(path5.join(projectDir2, "package.json"));
+    if (!pkg || !dependsOn(pkg, "hono") || !dependsOn(pkg, "@hono/node-server")) return [];
+    return copyTree(backendTemplateDir, projectDir2);
   }
   /** Install if needed and bring the dev server up. Does nothing while that is already under way or done. */
   start() {
@@ -38600,6 +38734,9 @@ var Preview = class extends EventEmitter2 {
         } else child.kill();
       });
     }
+    this.api = null;
+    if (this.changeTimer) clearTimeout(this.changeTimer);
+    this.changeTimer = null;
     if (this.status !== "off") this.set("off", null);
   }
   /** Last resort when the process is going down without time to wait. */
@@ -38612,24 +38749,8 @@ var Preview = class extends EventEmitter2 {
   copyTemplate() {
     const { projectDir: projectDir2, templateDir } = this.opts;
     if (fs5.existsSync(path5.join(projectDir2, "package.json"))) return [];
-    const copied = [];
-    const walk = (dir) => {
-      for (const entry of fs5.readdirSync(path5.join(templateDir, dir), { withFileTypes: true })) {
-        const rel = path5.join(dir, entry.name);
-        if (entry.isDirectory()) {
-          walk(rel);
-          continue;
-        }
-        const target = path5.join(projectDir2, rel === "gitignore" ? ".gitignore" : rel);
-        if (fs5.existsSync(target)) continue;
-        fs5.mkdirSync(path5.dirname(target), { recursive: true });
-        fs5.copyFileSync(path5.join(templateDir, rel), target);
-        copied.push(path5.relative(projectDir2, target).split(path5.sep).join("/"));
-      }
-    };
     this.set("copying", null);
-    walk("");
-    return copied.sort();
+    return copyTree(templateDir, projectDir2);
   }
   async steps(run2) {
     const { projectDir: projectDir2, templateDir } = this.opts;
@@ -38714,6 +38835,7 @@ var Preview = class extends EventEmitter2 {
   }
   launch(run2, port, workspace) {
     return new Promise((resolve) => {
+      this.api = null;
       const child = spawn2(process.execPath, [this.opts.runner, this.opts.projectDir, String(port), workspace], {
         cwd: this.opts.projectDir,
         stdio: ["pipe", "pipe", "pipe"],
@@ -38741,6 +38863,10 @@ var Preview = class extends EventEmitter2 {
           const word = JSON.parse(line);
           if (word.build && typeof word.build.file === "string") {
             if (run2 === this.run) this.opts.onBuild?.(word.build);
+            return true;
+          }
+          if (word.api || word.apiError || word.request) {
+            if (run2 === this.run) this.heardApi(word);
             return true;
           }
           if (word.ready) {
@@ -38771,6 +38897,40 @@ var Preview = class extends EventEmitter2 {
       });
     });
   }
+  heardApi(word) {
+    const status = word.api?.status;
+    if (status === "off" || status === "starting" || status === "up" || status === "down") {
+      const error62 = status === "down" && word.api?.error ? cleanError(word.api.error, true) : null;
+      if (status !== this.api?.status || error62) this.api = { status, since: new Date(this.now()).toISOString(), error: error62 };
+      this.opts.onApi?.({ kind: "status", status, error: error62 ? { message: error62.message, file: error62.file, line: error62.line } : null });
+      this.emit("change");
+    }
+    if (word.apiError && typeof word.apiError.message === "string") {
+      const e = cleanError(word.apiError, false);
+      this.opts.onApi?.({ kind: "error", error: { ...e, method: str(word.apiError.method), path: str(word.apiError.path) } });
+    }
+    const r = word.request;
+    if (r && typeof r.path === "string" && typeof r.method === "string") {
+      const entry = {
+        id: `q${++this.requestSeq}`,
+        at: typeof r.at === "string" ? r.at : new Date(this.now()).toISOString(),
+        method: r.method.toUpperCase().slice(0, 10),
+        path: r.path.slice(0, 300),
+        status: Number.isInteger(r.status) ? r.status : 0,
+        ms: Number.isFinite(r.ms) ? Math.max(0, Math.round(r.ms)) : 0,
+        sent: typeof r.sent === "string" ? r.sent.slice(0, 2100) : "",
+        got: typeof r.got === "string" ? r.got.slice(0, 2100) : "",
+        ...r.error && typeof r.error.message === "string" ? { error: cleanError(r.error, false) } : {}
+      };
+      this.requests.push(entry);
+      if (this.requests.length > REQUESTS_KEPT) this.requests.splice(0, this.requests.length - REQUESTS_KEPT);
+      this.opts.onApi?.({ kind: "request", request: { ...entry } });
+      this.changeTimer ??= setTimeout(() => {
+        this.changeTimer = null;
+        this.emit("change");
+      }, 250);
+    }
+  }
   /** Keep the last lines a child printed, for showing next to a failure. */
   collect(child, own2) {
     for (const stream of [child.stdout, child.stderr]) {
@@ -38799,6 +38959,35 @@ var Preview = class extends EventEmitter2 {
     this.set("failed", { kind, detail, log: [...this.log] });
   }
 };
+function copyTree(from, projectDir2) {
+  const copied = [];
+  const walk = (dir) => {
+    for (const entry of fs5.readdirSync(path5.join(from, dir), { withFileTypes: true })) {
+      const rel = path5.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(rel);
+        continue;
+      }
+      const target = path5.join(projectDir2, rel === "gitignore" ? ".gitignore" : rel);
+      if (fs5.existsSync(target)) continue;
+      fs5.mkdirSync(path5.dirname(target), { recursive: true });
+      fs5.copyFileSync(path5.join(from, rel), target);
+      copied.push(path5.relative(projectDir2, target).split(path5.sep).join("/"));
+    }
+  };
+  walk("");
+  return copied.sort();
+}
+var str = (v) => typeof v === "string" && v ? v.slice(0, 300) : null;
+function cleanError(e, withLog) {
+  const out = {
+    message: String(e.message ?? "").slice(0, 300),
+    file: str(e.file),
+    line: Number.isInteger(e.line) && e.line > 0 ? e.line : null
+  };
+  if (withLog && Array.isArray(e.log)) out.log = e.log.filter((l) => typeof l === "string").slice(-12).map((l) => l.slice(0, 300));
+  return out;
+}
 function freePort() {
   return new Promise((resolve, reject) => {
     const probe = net.createServer();
@@ -38840,6 +39029,9 @@ function sameDependencies(a, b) {
 var message = (err) => err instanceof Error ? err.message : String(err);
 
 // server/src/tools.ts
+import fs6 from "node:fs";
+import path6 from "node:path";
+var BACKEND_NOTE = "The plan has an API, so the app's server is in place too: backend/main.ts (serves each backend/routes/<name>.ts at /api/<name>), backend/db.ts (SQLite in .data/app.db), backend/schema.sql, backend/seed.ts, and src/api/http.ts for the screens. Before add_pieces, write the shared files yourself: src/api/contract.ts, src/api/client.ts, schema.sql, seed.ts, and one route file per group of the API answering 501 for now. Only you may edit src/api/ and backend/main.ts, db.ts, schema.sql, seed.ts. The dev server runs the app's server and starts it again when its files change: do not run it yourself.";
 var agentNo = external_exports.number().int().min(1).max(MAX_AGENTS).describe("Your agent number, as given in the message that started you.");
 var timeoutSec = external_exports.number().int().min(1).optional().describe("How long this call may block. Default and maximum: 100.");
 function ok(value) {
@@ -38871,6 +39063,11 @@ function pressed(t) {
   if (!lines) return null;
   return { tag: t.anchor?.tag ?? null, reads: t.anchor?.text ?? null, first: Number(lines[1]), last: Number(lines[2]), nth: t.anchor?.nth ?? 0, of: t.anchor?.of ?? 1 };
 }
+var CHECK_WHERE = {
+  build: "the dev server could not build the file",
+  runtime: "the page, while running",
+  backend: "the app's server (it did not start, or failed while answering a request)"
+};
 function taskView(t) {
   const el = pressed(t);
   return {
@@ -38888,7 +39085,16 @@ function taskView(t) {
         ...el.of > 1 ? { those_lines_drew: el.of, it_was_number: el.nth + 1 } : {}
       }
     } : {},
-    ...t.check ? { error_seen: { where: t.check.source === "build" ? "the dev server could not build the file" : "the page, while running", line: t.check.line } } : {},
+    ...t.check ? { error_seen: { where: CHECK_WHERE[t.check.source], line: t.check.line } } : {},
+    ...t.anchor?.request ? {
+      request_the_user_pointed_at: {
+        request: `${t.anchor.request.method} ${t.anchor.request.path}`,
+        answered: t.anchor.request.status,
+        ...t.anchor.request.error ? { server_error: t.anchor.request.error } : {},
+        ...t.anchor.request.sent ? { sent: t.anchor.request.sent } : {},
+        ...t.anchor.request.got ? { answer: t.anchor.request.got } : {}
+      }
+    } : {},
     ...t.note ? { note_from_the_agent_that_passed_it_on: t.note } : {}
   };
 }
@@ -38930,7 +39136,7 @@ function workView(work) {
         piece: work.piece ? pieceView(work.piece) : null,
         ...work.places.length > 0 ? { where_things_are: work.places } : {},
         decision: work.decision ? forAsker(work.decision) : null,
-        instructions: (work.again ? "You have not finished this task yet. " : "") + (work.task.kind === "redo" ? "The user changed this decision. Redo only the part that depended on it, to match the new choice. " : work.task.kind === "check" ? `The app being built reported this error and it did not go away: task.text is the error as ${work.task.check?.source === "build" ? "the dev server gave it (the file does not build)" : "the page threw it while running"}. Nobody asked for a change here: find the cause and fix it, and change nothing else. If the cause is in another file, fix it there, or call pass_task when another agent is editing that file. ` : "The user left this memo while watching the work. Apply it. ") + (work.task.file ? work.task.kind === "check" ? `The error was reported for ${work.task.file}${work.task.check?.line ? `, line ${work.task.check.line}` : ""}: read that file first. ` : `It is about ${work.task.file}: change that file. ${pressedWords(work.task)}` : `It names no file: where_things_are lists the parts ${work.task.anchor?.screen ? "of the screen the user was looking at" : "of the app"} and their files, so find the part it is about there and read that file yourself. Prefer one change in a shared file (tokens, global styles) over many small ones. If the change belongs in a file another agent is editing, your edit is refused: do not work around it and do not resolve the memo with nothing changed. Call pass_task with id "${work.task.id}" and that file, and the memo goes to that agent. `) + `Then call resolve_task with your number as agent, id "${work.task.id}" and a one-sentence summary of what changed, then next_task.`
+        instructions: (work.again ? "You have not finished this task yet. " : "") + (work.task.kind === "redo" ? "The user changed this decision. Redo only the part that depended on it, to match the new choice. " : work.task.kind === "check" ? `The app being built reported this error and it did not go away: task.text is the error as ${work.task.check?.source === "build" ? "the dev server gave it (the file does not build)" : work.task.check?.source === "backend" ? "the app's server gave it (you cannot run the server: read the file and the error, and fix the cause)" : "the page threw it while running"}. Nobody asked for a change here: find the cause and fix it, and change nothing else. If the cause is in another file, fix it there, or call pass_task when another agent is editing that file. ` : "The user left this memo while watching the work. Apply it. ") + (work.task.file ? work.task.kind === "check" ? `The error was reported for ${work.task.file}${work.task.check?.line ? `, line ${work.task.check.line}` : ""}: read that file first. ` : `It is about ${work.task.file}: change that file. ${pressedWords(work.task)}` : `It names no file: where_things_are lists the parts ${work.task.anchor?.screen ? "of the screen the user was looking at" : "of the app"} and their files, so find the part it is about there and read that file yourself. Prefer one change in a shared file (tokens, global styles) over many small ones. If the change belongs in a file another agent is editing, your edit is refused: do not work around it and do not resolve the memo with nothing changed. Call pass_task with id "${work.task.id}" and that file, and the memo goes to that agent. `) + `Then call resolve_task with your number as agent, id "${work.task.id}" and a one-sentence summary of what changed, then next_task.`
       };
     case "none":
       return {
@@ -39031,10 +39237,25 @@ function registerTools(plain, ctx) {
         summary: external_exports.string().describe("The service in one sentence."),
         screens: external_exports.array(external_exports.string()).describe("Screen names, in the order a user moves through them."),
         features: external_exports.array(external_exports.object({ label: external_exports.string(), status: external_exports.enum(["must", "excluded"]) })),
-        checks: external_exports.array(external_exports.object({ quote: external_exports.string(), reflectedAs: external_exports.string() })).describe("For each requirement in the user's request: the user's words, and how the plan reflects them.")
+        checks: external_exports.array(external_exports.object({ quote: external_exports.string(), reflectedAs: external_exports.string() })).describe("For each requirement in the user's request: the user's words, and how the plan reflects them."),
+        data: external_exports.array(external_exports.string().max(200)).max(20).optional().describe('Only when the app must keep data on a server (see the planning skill): what it keeps, in plain words, one line per kind of thing ("\uC608\uC57D: \uC774\uB984, \uB0A0\uC9DC, \uBE75 \uC885\uB958").'),
+        api: external_exports.array(
+          external_exports.object({
+            method: external_exports.enum(["GET", "POST", "PUT", "PATCH", "DELETE"]),
+            path: external_exports.string().regex(/^\/api\/[A-Za-z0-9_-]+(\/[A-Za-z0-9_:.-]+)*$/, "Starts with /api/, like /api/bookings/:id."),
+            what: external_exports.string().max(200).describe("What it does, in the user's language."),
+            screens: external_exports.array(external_exports.string()).optional().describe("The screens that use it.")
+          })
+        ).max(40).optional().describe("Only when the app has a server: each endpoint. Leave it out for an app that keeps everything in the browser.")
       }
     },
-    (plan) => run(() => (project2.setPlan(plan), { ok: true }))
+    (plan) => run(() => {
+      project2.setPlan(plan);
+      const stage = project2.snapshot().stage;
+      if (!plan.api?.length || !ctx.addBackend || !(stage === "design" || stage === "develop" || stage === "done")) return { ok: true };
+      const added = ctx.addBackend();
+      return added.length > 0 ? { ok: true, app: { added, note: BACKEND_NOTE } } : { ok: true };
+    })
   );
   server2.registerTool(
     "set_stage",
@@ -39054,12 +39275,15 @@ function registerTools(plain, ctx) {
         };
       }
       if (stage !== "design" && stage !== "develop" || !ctx.beginPreview) return { ok: true };
-      const added = ctx.beginPreview();
+      const backend = (project2.snapshot().plan?.api?.length ?? 0) > 0;
+      const added = ctx.beginPreview({ backend });
+      const withServer = added.some((f) => f.startsWith("backend/"));
+      const noServer = backend && !withServer && !fs6.existsSync(path6.join(project2.dir, "backend", "main.ts"));
       return {
         ok: true,
         app: {
           added,
-          note: added.length > 0 ? "The app template is now in the project folder (React, Vite, Tailwind). Build on these files. The server installs the packages and runs the dev server for the preview: do not run npm or a dev server, and do not add dependencies." : "Nothing was added: the project folder already has an app, which is used as it is. The server runs its dev server for the preview: do not run npm or a dev server."
+          note: (added.length > 0 ? "The app template is now in the project folder (React, Vite, Tailwind). Build on these files. The server installs the packages and runs the dev server for the preview: do not run npm or a dev server, and do not add dependencies." : "Nothing was added: the project folder already has an app, which is used as it is. The server runs its dev server for the preview: do not run npm or a dev server.") + (withServer ? ` ${BACKEND_NOTE}` : "") + (noServer ? " The plan has an API, but no server was set up (this project's packages do not include the server's, or Node is older than 22.13): build the app without one, keeping its data in the browser (localStorage), and say so in the plan." : "")
         }
       };
     })
@@ -39107,7 +39331,7 @@ function registerTools(plain, ctx) {
             return {
               status: "tasks_for_you",
               tasks: work2.tasks.map(taskView),
-              instructions: "The user asked for these while you were working. Apply each one (to the plan: call save_plan), then call resolve_task with agent 0 for each, then wait_for_work again."
+              instructions: "These are yours to do: memos the user left about the plan, and changes to your shared files (src/api/, backend/main.ts, db.ts, schema.sql, seed.ts) that an agent passed on or a check found. Apply each one (to the plan: call save_plan; to a shared file: edit it), then call resolve_task with agent 0 for each, then wait_for_work again."
             };
           case "stage_done":
             return {
@@ -39306,8 +39530,8 @@ function registerTools(plain, ctx) {
 
 // server/src/index.ts
 var projectDir = process.env.MATRYOSHKA_PROJECT_DIR ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
-var here = path6.dirname(fileURLToPath(import.meta.url));
-var uiDir = path6.resolve(here, "../ui");
+var here = path7.dirname(fileURLToPath(import.meta.url));
+var uiDir = path7.resolve(here, "../ui");
 var maxWaitSec = Math.min(110, Math.max(1, Number(process.env.MATRYOSHKA_MAX_WAIT_SEC) || 100));
 var restAfterSec = Math.max(1, Number(process.env.MATRYOSHKA_REST_AFTER_SEC) || 900);
 var checkAfterMs = Math.max(100, Number(process.env.MATRYOSHKA_CHECK_AFTER_MS) || 6e3);
@@ -39317,8 +39541,9 @@ var ui = null;
 var startUi = () => ui ??= startHttp(project, { uiDir, port: Number(process.env.MATRYOSHKA_PORT) || void 0, ...preview ? { preview } : {}, ...trace ? { trace } : {} });
 var preview = process.env.MATRYOSHKA_PREVIEW === "off" ? null : new Preview({
   projectDir,
-  templateDir: path6.resolve(here, "../../template"),
-  runner: path6.resolve(here, "../preview/runner.mjs"),
+  templateDir: path7.resolve(here, "../../template"),
+  backendTemplateDir: path7.resolve(here, "../../template-backend"),
+  runner: path7.resolve(here, "../preview/runner.mjs"),
   workspace: async () => new URL((await startUi()).url).origin,
   // A file that does not build is watched; it becomes a check task if it stays that way.
   onBuild: (word) => {
@@ -39327,6 +39552,16 @@ var preview = process.env.MATRYOSHKA_PREVIEW === "off" ? null : new Preview({
     if (word.saved) project.fileSaved(word.file);
     else if (word.ok) project.clearProblems("build", word.file);
     else project.reportProblem({ source: "build", file: word.file, message: word.message ?? "The file does not build.", line: word.line ?? null });
+  },
+  // The app's own server: when it fails to start, or fails while answering, that is watched like a build error.
+  onApi: (word) => {
+    if (word.kind === "request") {
+      const r = word.request;
+      trace?.({ via: "app", request: `${r.method} ${r.path}`, status: r.status, ms: r.ms, ...r.error ? { error: r.error.message, file: r.error.file } : {} });
+      return;
+    }
+    if (word.kind === "status") trace?.({ via: "app", api: word.status, ...word.error ? { error: word.error.message, file: word.error.file } : {} });
+    if (project.exists) project.apiSaid(word);
   },
   ...Number(process.env.MATRYOSHKA_PREVIEW_PORT) ? { port: Number(process.env.MATRYOSHKA_PREVIEW_PORT) } : {}
 });
@@ -39342,7 +39577,7 @@ registerTools(server, {
   project,
   ensureUi: async () => (await startUi()).url,
   openBrowser: (url2) => openWorkspace(url2),
-  ...preview ? { beginPreview: () => preview.begin() } : {},
+  ...preview ? { beginPreview: (options) => preview.begin(options), addBackend: () => preview.addBackend() } : {},
   ...trace ? { trace } : {},
   uiClients: async () => ui ? (await ui).clients() : 0,
   maxWaitSec,
@@ -39364,7 +39599,7 @@ await server.connect(new StdioServerTransport());
 console.error(`[matryoshka] ready (project: ${projectDir})`);
 process.on("exit", () => {
   preview?.killNow();
-  if (ui) fs6.rmSync(path6.join(projectDir, ".matryoshka", "server.json"), { force: true });
+  if (ui) fs7.rmSync(path7.join(projectDir, ".matryoshka", "server.json"), { force: true });
 });
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, () => {

@@ -6,6 +6,8 @@ const token = new URLSearchParams(location.search).get('t') ?? '';
 const $ = (id) => document.getElementById(id);
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+/** What kind of error a check is about. */
+const sourceWord = (source) => (source === 'build' ? '빌드 오류' : source === 'backend' ? '서버 오류' : '실행 오류');
 
 /** Replace an element's content only when it changed, so focus, hover and scroll survive frequent updates. */
 const lastHtml = new WeakMap();
@@ -64,8 +66,10 @@ const ui = {
   sawApp: false,
   boardStage: null,
   boardStageChosen: false,
-  /** Where the next memo goes: null for the whole thing, or { piece } / { label }. */
+  /** Where the next memo goes: null for the whole thing, or { piece } / { label } / { label, request }. */
   target: null,
+  /** The API tab: the request opened, and what was sent and answered for those asked for. */
+  api: { open: null, detail: {} },
   answers: { pace: 'auto', mood: 'auto', scope: 'auto' },
   allDecisions: false,
   window: 300,
@@ -164,7 +168,8 @@ const buildStage = () => (state.stage === 'design' || state.stage === 'develop' 
 function whereOf(task) {
   const piece = task.piece ? pieceById(task.piece) : null;
   // A memo left by pressing the page also says which element: "홈 › 메인 소개 › 버튼 · 예약하기".
-  const el = task.anchor?.source && task.anchor.tag && task.anchor.label ? task.anchor.label : null;
+  // And one left on a request in the API tab, which request: "API › 빵 목록 API › GET /api/breads · 500".
+  const el = (task.anchor?.source && task.anchor.tag) || task.anchor?.request ? (task.anchor.label ?? null) : null;
   if (piece) return `${piece.screen} › ${piece.name}${el && el !== piece.name ? ` › ${el}` : ''}`;
   if (el && task.anchor.screen) return `${task.anchor.screen} › ${el}`;
   return task.anchor?.label ?? '전체';
@@ -172,7 +177,7 @@ function whereOf(task) {
 /** What a task is called on the timeline and in the lists. */
 /** Where a check's error was seen: "빌드 오류 · src/components/Hero.tsx 12줄". */
 function checkWhere(t) {
-  const kind = t.check?.source === 'build' ? '빌드 오류' : '실행 오류';
+  const kind = sourceWord(t.check?.source);
   const at = t.file ? ` · ${t.file}${t.check?.line ? ` ${t.check.line}줄` : ''}` : t.anchor?.screen ? ` · ${t.anchor.screen} 화면` : '';
   return kind + at;
 }
@@ -288,6 +293,8 @@ function tabsFor() {
   if (!state.profile && !state.finished) list.push('start');
   list.push('plan', 'pieces');
   if (preview) list.push('app');
+  // The app's server, once the plan has one.
+  if (state.plan?.api?.length) list.push('api');
   // What was made, by whom: once there is something to tell.
   if (state.pieces.length > 0) list.push('record');
   return list;
@@ -320,7 +327,7 @@ function renderPreview(numbers) {
     ui.tabChosen = false;
   }
 
-  const label = { start: '시작 질문', plan: '기획서', pieces: '조각', record: '기록' };
+  const label = { start: '시작 질문', plan: '기획서', pieces: '조각', api: 'API', record: '기록' };
   setHtml($('tabs'), tabs
     .flatMap((id) => {
       if (id === 'app') {
@@ -336,7 +343,13 @@ function renderPreview(numbers) {
         });
       }
       const off = id === 'pieces' && !hasPieces;
-      const n = id === 'pieces' && hasPieces ? `<span class="tn">${state.pieces.filter((p) => p.stage === boardStage()).length}</span>` : '';
+      const failing = id === 'api' ? failingNow() : 0;
+      const n =
+        id === 'pieces' && hasPieces
+          ? `<span class="tn">${state.pieces.filter((p) => p.stage === boardStage()).length}</span>`
+          : id === 'api' && (failing || preview?.api?.status === 'down')
+            ? `<span class="tn bad">${preview?.api?.status === 'down' ? '멈춤' : `오류 ${failing}`}</span>`
+            : '';
       return [`<button type="button" role="tab" class="tab${id === 'record' ? ' rtab' : ''}" data-tab="${id}" aria-controls="body" aria-selected="${ui.tab === id}" tabindex="${ui.tab === id ? 0 : -1}"${off ? ' disabled title="디자인 단계에서 조각을 나누면 열립니다"' : ''}>${label[id]}${n}</button>`];
     })
     .join(''));
@@ -371,7 +384,7 @@ function renderPreview(numbers) {
     if (!ui.record.data && !ui.record.loading) loadRecord();
     else refreshRecord();
   }
-  setHtml(body, ui.tab === 'start' ? startSheet() : ui.tab === 'plan' ? planSheet(numbers) : ui.tab === 'record' ? recordSheet() : boardSheet(numbers, stage));
+  setHtml(body, ui.tab === 'start' ? startSheet() : ui.tab === 'plan' ? planSheet(numbers) : ui.tab === 'record' ? recordSheet() : ui.tab === 'api' ? apiSheet() : boardSheet(numbers, stage));
   if (changedTab) body.scrollTop = 0;
 }
 
@@ -419,6 +432,7 @@ function planSheet(numbers) {
   return `<div class="doc">
     <section class="sec"><h3>한 줄 정의</h3><div>${plan.summary ? `<p class="sum">${esc(plan.summary)}</p>` : writing}</div></section>
     ${list('화면', '화면', plan.screens)}${list('넣을 것', '넣을 것', must)}${list('이번에는 뺄 것', '이번에는 뺄 것', out, ' out')}
+    ${list('저장하는 것', '저장하는 것', plan.data ?? [])}${list('API', 'API', (plan.api ?? []).map((r) => `${r.method} ${r.path} · ${r.what}`), ' api')}
     ${checks || writing ? `<section class="sec"><h3>요청 대조<small>요청의 말 → 기획</small></h3><div>${checks ? `<dl class="chk">${checks}</dl>` : ''}${checks ? '' : writing}</div></section>` : ''}
     ${checks && writing ? `<section class="sec"><h3></h3><div>${writing}</div></section>` : ''}</div>`;
 }
@@ -452,6 +466,96 @@ function boardSheet(numbers, stage) {
       })
       .join('')}
     <p class="pb-foot">${STAGE_NAMES[stage]} 단계의 조각입니다. 한 파일은 한 조각만 고칩니다. 화면에 보이지 않는 조각에도 여기에서 메모를 남길 수 있습니다.</p></div>`;
+}
+
+// ---- the app's server: its API as planned, and the requests the app sent it
+
+/** The route file that answers an address, as the app's server mounts them. */
+const routeFile = (p) => {
+  const m = /^\/api\/([A-Za-z0-9_-]+)(?:[/?#]|$)/.exec(p);
+  return m ? `backend/routes/${m[1]}.ts` : null;
+};
+/** Does an address fit a planned path ("/api/bookings/:id")? */
+const fits = (pattern, p) => {
+  const re = new RegExp(`^${pattern.split('/').map((part) => (part.startsWith(':') ? '[^/]+' : part.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'))).join('/')}$`);
+  return re.test(p.split('?')[0]);
+};
+// Amber only for what needs looking at (a server error); a refused request is the app doing its job, 501 is not built yet.
+const codeClass = (status) => (status === 501 ? 'dim' : status >= 500 || status === 0 ? 'bad' : status >= 400 ? '' : 'ok');
+const hms = (iso) => {
+  const d = new Date(iso);
+  return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
+};
+const API_STATUS = { off: '서버 없음', starting: '서버를 켜는 중', up: '서버 켜짐', down: '서버 멈춤' };
+/** Requests that failed since the app's server last started: a fix starts it again, and they no longer count. */
+const failingNow = () => {
+  const since = preview?.api?.since ?? '';
+  return (preview?.requests ?? []).filter((r) => r.status >= 500 && r.at >= since).length;
+};
+
+function apiSheet() {
+  const routes = state.plan?.api ?? [];
+  const api = preview?.api ?? null;
+  const requests = [...(preview?.requests ?? [])].reverse();
+  const failing = failingNow();
+  const where = (e) => (e?.file ? `${e.file}${e.line ? `:${e.line}` : ''}` : '');
+  const status = !appLive() && preview?.status !== 'ready' ? '앱이 아직 뜨지 않았습니다' : API_STATUS[api?.status ?? 'off'];
+  const head = `<div class="api-st"><span class="dot ${api?.status ?? 'off'}" aria-hidden="true"></span><b>${status}</b>${requests.length ? `<span>요청 ${requests.length}${failing ? ` · <em class="bad">오류 ${failing}</em>` : ''}</span>` : ''}
+    <button type="button" class="tb" id="api-reset" ${api?.status === 'up' ? '' : 'disabled'} title="데이터베이스를 지우고 처음 넣는 예시 데이터로 되돌립니다">데이터 비우기</button></div>
+    ${api?.status === 'down' && api.error ? `<div class="api-down"><p><b>${esc(api.error.message)}</b>${where(api.error) ? ` <span class="mono">${esc(where(api.error))}</span>` : ''}</p>${api.error.log?.length ? `<pre>${esc(api.error.log.join('\n'))}</pre>` : ''}</div>` : ''}`;
+
+  const routeRow = (r) => {
+    const file = routeFile(r.path);
+    const piece = file ? [...state.pieces].reverse().find((p) => p.file === file) : null;
+    const last = requests.find((q) => q.method === r.method && fits(r.path, q.path));
+    const active = piece && (piece.status === 'building' || piece.status === 'polishing');
+    const editing = active && state.agents.some((a) => a.n === piece.agent && a.editing && a.file === file);
+    return `<div class="ar${active && piece.agent ? ` a${piece.agent}` : ''}${editing ? ' editing' : ''}"><span class="vb m-${r.method}">${r.method}</span><span class="pa mono"><bdi>${esc(r.path)}</bdi></span><span class="wh">${esc(r.what)}${r.screens?.length ? `<small>${esc(r.screens.join(' · '))}</small>` : ''}</span><span class="fl mono" title="${esc(file ?? '')}">${esc(file ? file.replace('backend/routes/', '') : '')}</span><span class="sx">${piece ? `${piece.agent && active ? av(piece.agent) : ''}${PIECE_STATUS[piece.status]}` : '<span class="dim">조각 없음</span>'}</span><span class="lc">${last ? `<b class="${codeClass(last.status)}">${last.status || '—'}</b> <span>${last.ms}ms</span>` : '<span class="dim">요청 없음</span>'}</span></div>`;
+  };
+
+  const open = ui.api.open;
+  const reqRow = (q) => {
+    const on = open === q.id;
+    const d = on ? ui.api.detail[q.id] : null;
+    const detail = on
+      ? `<div class="aq-d">${
+          d
+            ? `${q.error ? `<p class="aq-e"><b>서버 오류</b> ${esc(q.error.message)}${where(q.error) ? ` <span class="mono">${esc(where(q.error))}</span>` : ''}</p>` : ''}
+              <div class="aq-b"><div><h4>보낸 것</h4><pre>${esc(d.sent || '(없음)')}</pre></div><div><h4>받은 것</h4><pre>${esc(d.got || '(없음)')}</pre></div></div>
+              <div class="aq-x"><button type="button" class="tb" data-replay="${esc(q.id)}">다시 보내기</button><button type="button" class="tb" data-req-memo="${esc(q.id)}">이 요청에 메모</button></div>`
+            : '<p class="dim">불러오는 중</p>'
+        }</div>`
+      : '';
+    return `<div class="aq${on ? ' open' : ''}${q.error ? ' fail' : ''}"><button type="button" class="aq-r" data-req="${esc(q.id)}" aria-expanded="${on}"><span class="tm">${hms(q.at)}</span><span class="vb m-${esc(q.method)}">${esc(q.method)}</span><span class="pa mono"><bdi>${esc(q.path)}</bdi></span><b class="cd ${codeClass(q.status)}">${q.status || '—'}</b><span class="aq-ms">${q.ms}ms</span><span class="er mono" title="${esc(where(q.error))}">${q.error ? esc(where(q.error).split('/').pop() || '서버 오류') : ''}</span></button>${detail}</div>`;
+  };
+
+  return `<div class="pb apis">${head}
+    <div class="pg-h"><b>API</b><span>기획서의 ${routes.length}개 · 파일은 backend/routes/</span></div>
+    <div class="ar ar-top"><span>방식</span><span>주소</span><span>하는 일</span><span>파일</span><span>조각</span><span>마지막 응답</span></div>
+    ${routes.map(routeRow).join('')}
+    <div class="pg-h"><b>요청</b><span>${requests.length ? '앱이 보낸 순서, 새것이 위 · 누르면 보낸 것과 받은 것' : '앱에서 화면을 쓰면 여기에 쌓입니다'}</span></div>
+    ${requests.map(reqRow).join('')}
+    <p class="pb-foot">요청은 미리보기의 개발 서버를 거쳐 앱의 서버로 갑니다. 비밀번호와 키 같은 값은 가려서 보여 줍니다. 오류가 남아 있으면 그 파일을 맡은 에이전트에게 점검으로 갑니다.</p></div>`;
+}
+
+/** Open or close one request, and fetch what was sent and answered the first time. */
+function toggleRequest(id) {
+  ui.api.open = ui.api.open === id ? null : id;
+  if (ui.api.open && !ui.api.detail[id]) {
+    fetch(`/api/backend/requests/${encodeURIComponent(id)}`, { headers: { 'x-mx-token': token } })
+      .then((res) => (res.ok ? res.json() : Promise.reject(new Error(String(res.status)))))
+      .then(
+        (body) => {
+          ui.api.detail[id] = body.request;
+          render();
+        },
+        () => {
+          ui.api.detail[id] = { sent: '(더 이상 남아 있지 않습니다)', got: '' };
+          render();
+        },
+      );
+  }
+  render();
 }
 
 // ---- what is waiting on me
@@ -767,7 +871,7 @@ function feedWords(item, numbers) {
       if (task?.kind === 'memo') return { line: `${name}를 맡았습니다.` };
       return { line: task?.kind === 'check' ? '점검에서 나온 오류를 고칩니다.' : '바뀐 결정에 맞춰 그 부분을 다시 만듭니다.', sub: task?.text };
     case 'check':
-      return { head: '점검', line: `${d.source === 'build' ? '빌드 오류' : '실행 오류'}가 남아 있어 에이전트에게 맡깁니다.`, sub: task ? `${d.file ? `${d.file} · ` : ''}${task.text}` : '' };
+      return { head: '점검', line: `${sourceWord(d.source)}가 남아 있어 ${task?.for === 'worker' ? '작업자' : '에이전트'}에게 맡깁니다.`, sub: task ? `${d.file ? `${d.file} · ` : ''}${task.text}` : '' };
     case 'task_passed':
       return { line: `${name}를 에이전트 ${nn(d.to)}에게 넘겼습니다.`, sub: '고칠 파일을 그 에이전트가 만드는 중이라, 이어서 고칩니다.' };
     case 'task_done':
@@ -1628,7 +1732,7 @@ function recordSheet() {
     ? `<section class="sec"><h3>점검<small>앱이 알린 오류 ${r.checks.length}건</small></h3><ul class="rec-l">${r.checks
         .map(
           (t) =>
-            `<li><span class="rec-a"><span class="no ck${t.status === 'done' ? ' done' : ''}">!</span></span><span class="rec-b"><b class="mono">${esc(t.text)}</b><span class="rec-d">${t.source === 'build' ? '빌드 오류' : '실행 오류'}${t.file ? ` · ${esc(t.file)}` : ''}</span>${t.summary ? `<span class="rec-x">${esc(t.summary)}</span>` : ''}</span><span class="rec-c">${result(t)}</span></li>`,
+            `<li><span class="rec-a"><span class="no ck${t.status === 'done' ? ' done' : ''}">!</span></span><span class="rec-b"><b class="mono">${esc(t.text)}</b><span class="rec-d">${sourceWord(t.source)}${t.file ? ` · ${esc(t.file)}` : ''}</span>${t.summary ? `<span class="rec-x">${esc(t.summary)}</span>` : ''}</span><span class="rec-c">${result(t)}</span></li>`,
         )
         .join('')}</ul></section>`
     : '';
@@ -2111,6 +2215,23 @@ document.addEventListener('click', (event) => {
   } else if (d.win) {
     ui.window = d.win === 'all' ? 'all' : Number(d.win);
     render();
+  } else if (d.req) {
+    toggleRequest(d.req);
+  } else if (d.replay) {
+    act(post('/api/backend/replay', { id: d.replay }));
+  } else if (d.reqMemo) {
+    const q = (preview?.requests ?? []).find((r) => r.id === d.reqMemo);
+    const full = ui.api.detail[d.reqMemo];
+    if (!q) return;
+    ui.target = {
+      label: `${q.method} ${q.path.split('?')[0]} · ${q.status}`,
+      request: { method: q.method, path: q.path, status: q.status, ...(q.error ? { error: q.error.message } : {}), ...(full?.sent ? { sent: full.sent } : {}), ...(full?.got ? { got: full.got } : {}) },
+    };
+    render();
+    $('whole').focus();
+  } else if (el.id === 'api-reset') {
+    if (!confirm('앱의 데이터를 비울까요? 저장된 것이 지워지고 처음의 예시 데이터로 돌아갑니다.')) return;
+    act(post('/api/backend/reset'));
   } else if (d.memoPiece || d.memoLabel) {
     ui.target = d.memoPiece ? { piece: d.memoPiece } : { label: d.memoLabel, ...(d.memoScreen ? { screen: d.memoScreen } : {}) };
     render();

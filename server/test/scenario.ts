@@ -26,11 +26,23 @@ export interface Scene {
 const root = path.resolve(import.meta.dirname, '../..');
 export const templateDir = path.join(root, 'template');
 export const runner = path.join(root, 'server/preview/runner.mjs');
+export const backendTemplateDir = path.join(root, 'template-backend');
+
+/** The bakery's server, as the plan says it (with `backend`). */
+export const BACKEND_PLAN = {
+  data: ['빵: 이름, 값, 품절 여부', '예약: 이름, 전화번호, 받을 날, 빵과 개수'],
+  api: [
+    { method: 'GET' as const, path: '/api/breads', what: '빵 목록', screens: ['예약'] },
+    { method: 'GET' as const, path: '/api/bookings', what: '예약 목록', screens: ['내 예약', '관리'] },
+    { method: 'POST' as const, path: '/api/bookings', what: '예약하기', screens: ['예약'] },
+    { method: 'DELETE' as const, path: '/api/bookings/:id', what: '예약 취소', screens: ['내 예약'] },
+  ],
+};
 
 /** A preview that is whatever the test says it is: for the states that are slow or hard to cause for real. */
 export class FakePreview extends EventEmitter implements PreviewLike {
   retried = 0;
-  private now: PreviewSnapshot = { status: 'off', origin: 'http://127.0.0.1:9', since: new Date().toISOString(), error: null };
+  private now: PreviewSnapshot = { status: 'off', origin: 'http://127.0.0.1:9', since: new Date().toISOString(), error: null, api: null, requests: [] };
   snapshot(): PreviewSnapshot {
     return this.now;
   }
@@ -83,6 +95,8 @@ export async function scene(
     modules?: string;
     /** Send agents to the app's errors, as the server does, once an error has stayed this long (ms). */
     checks?: number;
+    /** With a real app: the app has a server (the plan has an API), and it is built already. */
+    backend?: boolean;
   } = {},
 ): Promise<Scene> {
   const agents = opts.agents ?? 10;
@@ -133,6 +147,7 @@ export async function scene(
         { quote: '손님이 빵을 미리 예약하고', reflectedAs: '예약 화면: 날짜, 빵, 수량, 연락처' },
         { quote: '사장님이 품절을 표시', reflectedAs: '관리 화면: 품절 처리' },
       ],
+      ...(opts.backend ? BACKEND_PLAN : {}),
     });
     at(52);
     const memo = project.addMemo('예약 마감 시간도 보여 주세요', { label: '기획서 › 넣을 것 › 날짜와 빵을 골라 예약하기' });
@@ -252,15 +267,19 @@ export async function scene(
             else project.reportProblem({ source: 'build', file: word.file, message: word.message ?? 'The file does not build.', line: word.line ?? null });
           },
           ...(opts.modules ? { install: linkModules(opts.modules) } : {}),
+          backendTemplateDir,
+          onApi: (word) => project.apiSaid(word),
         })
       : opts.app === 'fake'
         ? new FakePreview()
         : null;
   http = await startHttp(project, { uiDir: path.resolve(import.meta.dirname, '../ui'), ...(preview ? { preview } : {}) });
   if (preview instanceof Preview) {
-    preview.begin();
+    preview.begin({ backend: opts.backend === true });
     // What the Worker and the agents would have written by now: four screens of a small app.
     fs.cpSync(path.join(import.meta.dirname, 'fixtures/bakery'), path.join(dir, 'src'), { recursive: true });
+    // And its server: the shared files, two routes, and the screens that use them.
+    if (opts.backend) fs.cpSync(path.join(import.meta.dirname, 'fixtures/bakery-server'), dir, { recursive: true });
   }
   const handle = http;
   const checking = opts.checks ? setInterval(() => project.checkProblems(), Math.min(500, opts.checks)) : null;

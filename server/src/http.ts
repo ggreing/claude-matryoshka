@@ -2,7 +2,7 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import type { PreviewSnapshot } from './preview.js';
+import type { PreviewSnapshot, RequestEntry } from './preview.js';
 import { gist, type Trace } from './trace.js';
 import { Project, ProjectError } from './store.js';
 import type { Anchor, EditAt, Profile } from './types.js';
@@ -37,6 +37,10 @@ export interface PreviewLike {
   snapshot(): PreviewSnapshot;
   reserve(): Promise<number>;
   retry(): void;
+  /** One request to the app's server, with what was sent and answered. */
+  request?(id: string): RequestEntry | null;
+  /** Empty the app's data. False when the app is not running. */
+  resetData?(): boolean;
   on(event: 'change', listener: () => void): unknown;
   off(event: 'change', listener: () => void): unknown;
 }
@@ -137,6 +141,12 @@ export async function startHttp(project: Project, opts: { uiDir: string; port?: 
     const route = `${method} ${url.pathname}`;
     if (route === 'GET /api/state') return json(res, 200, payload());
     if (route === 'GET /api/record') return json(res, 200, project.exists ? { record: project.record() } : { record: null });
+    const asked = /^\/api\/backend\/requests\/(q\d{1,9})$/.exec(url.pathname);
+    if (method === 'GET' && asked?.[1]) {
+      const entry = preview?.request?.(asked[1]) ?? null;
+      if (!entry) throw new HttpError(404, 'That request is no longer kept.');
+      return json(res, 200, { request: entry });
+    }
 
     if (route === 'GET /api/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-store', connection: 'keep-alive' });
@@ -196,6 +206,28 @@ export async function startHttp(project: Project, opts: { uiDir: string; port?: 
     }
     if (route === 'POST /api/pause') {
       project.setPaused(body.on === true);
+      return json(res, 200, { ok: true });
+    }
+    if (route === 'POST /api/backend/replay') {
+      // Sent again through the app's own dev server, so it is kept and shown like any other.
+      const entry = preview?.request?.(String(body.id ?? '')) ?? null;
+      if (!entry) throw new HttpError(404, 'That request is no longer kept.');
+      const origin = preview?.snapshot().status === 'ready' ? preview.snapshot().origin : null;
+      if (!origin) throw new HttpError(409, 'The app is not running.');
+      const bodyless = entry.method === 'GET' || entry.method === 'HEAD';
+      if (!bodyless && (entry.sent.endsWith('…') || entry.sent.includes('•••'))) {
+        throw new HttpError(400, 'What was sent is not kept in full, so it cannot be sent again.');
+      }
+      const answer = await fetch(`${origin}${entry.path}`, {
+        method: entry.method,
+        ...(bodyless || !entry.sent ? {} : { headers: { 'content-type': 'application/json' }, body: entry.sent }),
+        signal: AbortSignal.timeout(15_000),
+      });
+      await answer.arrayBuffer();
+      return json(res, 200, { ok: true, status: answer.status });
+    }
+    if (route === 'POST /api/backend/reset') {
+      if (!preview?.resetData?.()) throw new HttpError(409, 'The app is not running.');
       return json(res, 200, { ok: true });
     }
     if (route === 'POST /api/preview/retry') {
@@ -354,6 +386,21 @@ function parseAnchor(value: unknown): Anchor | null {
   if (relative) anchor.relative = { x: within(relative[0], 1), y: within(relative[1], 1) };
   const viewport = pair(v.viewport, 'w', 'h');
   if (viewport) anchor.viewport = { w: Math.round(within(viewport[0], 20_000)), h: Math.round(within(viewport[1], 200_000)) };
+  const r = v.request !== null && typeof v.request === 'object' && !Array.isArray(v.request) ? (v.request as Record<string, unknown>) : null;
+  if (r && typeof r.method === 'string' && /^[A-Z]{3,7}$/.test(r.method) && typeof r.path === 'string' && /^\/api(\/|\?|$)/.test(r.path) && r.path.length <= 300) {
+    const text = (x: unknown, most: number) => (typeof x === 'string' && x ? x.slice(0, most) : undefined);
+    const error = text(r.error, 300);
+    const sent = text(r.sent, 2100);
+    const got = text(r.got, 2100);
+    anchor.request = {
+      method: r.method,
+      path: r.path,
+      status: Number.isInteger(r.status) && (r.status as number) >= 0 && (r.status as number) < 600 ? (r.status as number) : 0,
+      ...(error ? { error } : {}),
+      ...(sent ? { sent } : {}),
+      ...(got ? { got } : {}),
+    };
+  }
   return Object.keys(anchor).length > 0 ? anchor : null;
 }
 

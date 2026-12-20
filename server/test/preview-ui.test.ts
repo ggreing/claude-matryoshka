@@ -870,4 +870,80 @@ describe.skipIf(!playwright)('the app in the workspace', () => {
     await shot(page, 'app-760');
     expect(problems).toEqual([]);
   }, 120_000);
+  it("shows the app's server: its API, every request the app sends, a failing one with its file and line, and a memo on it", async (ctx) => {
+    const sc = await real(ctx, { agents: 3, checks: 1500, backend: true });
+    const page = await open();
+    page.on('dialog', (d: any) => d.accept());
+    await page.waitForSelector('.tab.scr[data-path="/book"]', { timeout: 60_000 });
+    // The plan says what the app keeps and its API.
+    await page.click('.tab[data-tab="plan"]');
+    const heads = await page.$$eval('.doc .sec h3', (list: Element[]) => list.map((h) => h.firstChild!.textContent));
+    expect(heads).toEqual(expect.arrayContaining(['저장하는 것', 'API']));
+    expect(await page.textContent('.rows.api')).toContain('POST /api/bookings · 예약하기');
+
+    // The app uses its server: the booking screen asks for the breads, and booking sends one.
+    await page.click('.tab.scr[data-path="/book"]');
+    await page.click('[data-press="use"]');
+    await expect.poll(() => app(page).locator('li b').first().textContent(), { timeout: 20_000 }).toBe('소금빵');
+    await app(page).locator('input[aria-label="이름"]').fill('박하늘');
+    await app(page).locator('input[aria-label="전화번호"]').fill('010-2222-3333');
+    await app(page).locator('button', { hasText: '받기로 예약' }).click();
+    await expect.poll(() => app(page).locator('h1').textContent(), { timeout: 15_000 }).toBe('내 예약');
+    await expect.poll(() => app(page).locator('li').count()).toBe(2);
+
+    await page.click('.tab[data-tab="api"]');
+    await page.waitForSelector('.apis');
+    expect(await page.textContent('.api-st b')).toBe('서버 켜짐');
+    const rows = () => page.$$eval('.aq-r', (list: Element[]) => list.map((r) => `${r.querySelector('.vb')!.textContent} ${r.querySelector('.pa')!.textContent} ${r.querySelector('.cd')!.textContent}`));
+    // Newest first. In development React runs each screen's first load twice, so each GET is there twice.
+    await expect.poll(rows).toEqual(['GET /api/bookings 200', 'GET /api/bookings 200', 'POST /api/bookings 201', 'GET /api/breads 200', 'GET /api/breads 200']);
+    const routes = await page.$$eval('.ar:not(.ar-top)', (list: Element[]) => list.map((r) => [r.querySelector('.vb')!.textContent, r.querySelector('.pa')!.textContent, r.querySelector('.lc')!.textContent!.trim()]));
+    expect(routes.map((r: (string | null)[]) => `${r[0]} ${r[1]}`)).toEqual(['GET /api/breads', 'GET /api/bookings', 'POST /api/bookings', 'DELETE /api/bookings/:id']);
+    expect(routes[2]![2]).toMatch(/^201 \d+ms$/);
+    expect(routes[3]![2]).toBe('요청 없음');
+    // What was sent and answered, on asking.
+    await page.click('.aq-r >> nth=2');
+    await page.waitForSelector('.aq-b');
+    expect(await page.textContent('.aq-b')).toContain('"name":"박하늘"');
+    expect(await page.textContent('.aq-b')).toContain('"id":2');
+    await page.click('.aq-r >> nth=2');
+    expect(await page.$('.aq-b')).toBeNull();
+
+    // A route breaks: the request says so, with the file and the line, and the tab says how many.
+    const file = path.join(sc.dir, 'backend/routes/breads.ts');
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('FROM breads', 'FROM bread'));
+    await expect.poll(() => sc.preview!.snapshot().api?.status, { timeout: 15_000 }).toBe('starting');
+    await expect.poll(() => sc.preview!.snapshot().api?.status, { timeout: 15_000 }).toBe('up');
+    await fetch(`${sc.preview!.snapshot().origin}/api/breads`);
+    await page.waitForSelector('.aq.fail');
+    expect(await page.textContent('.tab[data-tab="api"]')).toBe('API오류 1');
+    expect(await page.textContent('.aq.fail .er')).toBe('breads.ts:7');
+    await page.click('.aq.fail .aq-r');
+    await page.waitForSelector('.aq-e');
+    expect(await page.textContent('.aq-e')).toBe('서버 오류 no such table: bread backend/routes/breads.ts:7');
+    await shot(page, 'api');
+
+    // A memo on it reaches the route file's piece, with the request.
+    await page.click('[data-req-memo]');
+    expect(await page.textContent('#target')).toContain('GET /api/breads · 500에 남깁니다');
+    await page.fill('#whole', '빵 목록이 안 나와요');
+    await page.press('#whole', 'Enter');
+    await expect.poll(() => sc.project.snapshot().tasks.find((t) => t.text === '빵 목록이 안 나와요')?.anchor?.request?.status).toBe(500);
+    const memo = sc.project.snapshot().tasks.find((t) => t.text === '빵 목록이 안 나와요')!;
+    expect(memo).toMatchObject({ kind: 'memo', for: 'agent', anchor: { request: { method: 'GET', path: '/api/breads', error: 'no such table: bread' } } });
+    expect(memo.file).toBe('backend/routes/breads.ts');
+
+    // It stays: an agent is sent, and the check says it is the server's.
+    await page.waitForSelector('#checks .memo.ck', { timeout: 20_000 });
+    expect(await page.textContent('#checks .memo.ck .mw')).toBe('서버 오류 · backend/routes/breads.ts 7줄');
+
+    // Fixed: the server starts again and the error is forgotten. Emptying the data brings the samples back.
+    fs.writeFileSync(file, fs.readFileSync(file, 'utf8').replace('FROM bread ', 'FROM breads '));
+    await expect.poll(() => sc.project.snapshot().problems, { timeout: 15_000 }).toEqual([]);
+    await expect.poll(() => page.textContent('.api-st b'), { timeout: 15_000 }).toBe('서버 켜짐');
+    await page.click('#api-reset');
+    await expect.poll(async () => ((await (await fetch(`${sc.preview!.snapshot().origin}/api/bookings`)).json()) as unknown[]).length, { timeout: 15_000 }).toBe(1);
+    expect(await wide(page)).toBe(false);
+    expect(problems).toEqual([]);
+  }, 120_000);
 });

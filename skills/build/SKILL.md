@@ -8,7 +8,8 @@ user-invocable: false
 All tools named below belong to this plugin's `mx` MCP server. Both stages work the same way: you prepare what is shared, split the work into pieces, and the agents build the pieces at the same time. You do not build pieces yourself.
 
 - **design**: what each screen looks like. Static components with real content, no behaviour.
-- **develop**: making it work. State, navigation, input checks, saving to localStorage or mocks.
+- **develop**: making it work. State, navigation, input checks, and saving: through the app's server when the plan has an `api`, otherwise in the browser (localStorage).
+- **The app's server** (only when the plan has an `api`): its routes are pieces of the develop stage, built at the same time as the screens that call them. See "An app with a server" below.
 
 ## 1. Prepare what several pieces share
 
@@ -26,6 +27,22 @@ Write these yourself, **with the Write and Edit tools, not with shell commands**
 - develop stage, once: shared state or storage helpers, shared types. A shared file is written before anything imports it. Screens are reached with `Link` and `navigate` from `src/router.tsx` (`<Link to="/book">`); do not add a routing library.
 
 Nothing is sized to the height of the window (`h-screen`, `min-h-screen`, `100vh`): the workspace shows every page at its full height, and such a part would stretch with it. Say so in the shared instructions.
+
+### An app with a server
+
+When the plan has an `api`, `set_stage` also puts the server's base in place (its `note` says so): `backend/main.ts` (answers each `backend/routes/<group>.ts` at `/api/<group>`), `backend/db.ts` (`db`, a SQLite database in `.data/app.db`), `backend/schema.sql`, `backend/seed.ts`, and `src/api/http.ts` (`api(method, path, body)` for the screens). The dev server runs the server beside the app, sends `/api` to it, and starts it again whenever one of its files changes. The user sees every request in the workspace's API tab. Do not run it yourself.
+
+In the design stage the screens show sample content and call nothing. In the develop stage, before `add_pieces`, write the shared part of the server yourself, in this order:
+
+1. `backend/schema.sql`: the tables for the plan's `data`, written so they can run every time (`CREATE TABLE IF NOT EXISTS`). When it changes, the data starts again from the seed.
+2. `backend/seed.ts`: sample rows, so every screen has something to show from the start.
+3. `src/api/contract.ts`: the types the screens and the server agree on: each thing kept, and what each endpoint takes and returns.
+4. `src/api/client.ts`: one function per endpoint of the plan, using `api` from `./http` (`export const listBookings = () => api<Booking[]>('GET', '/api/bookings')`). The screens call these and nothing else.
+5. one file per group, `backend/routes/<group>.ts`, whose handlers answer `c.json({ error: '준비 중' }, 501)` for now. The screens show 501 as "아직 준비 중".
+
+These files are yours: an agent's edit to `src/api/` or to `backend/main.ts`, `db.ts`, `schema.sql`, `seed.ts` is refused, so one agent cannot change what every other one builds against. An agent that needs a change there passes its memo to you, and it reaches you through `wait_for_work`.
+
+Then add one piece per route file, with `screen` set to `API`, and a brief that names its endpoints and the rules each must keep (what is required, what is answered when something is wrong, with which status). Register the screens' develop pieces too: their briefs name the client functions they call. In the shared instructions, say how a route file is written (the builder's rules have the rest): import `db` from `../db.ts`, `?` placeholders in every query, JSON in and out, `{ error }` with a 4xx status for a wrong request.
 
 ## 2. Split each screen into pieces
 
@@ -56,6 +73,7 @@ You do not hand out pieces, memos or redo work. The agents take them from the se
 ## If something goes wrong
 
 - An agent reports in its summary that something shared is missing: add it to the shared file yourself. Agents cannot.
+- A task reaches you about a file under `src/api/` or `backend/` (a memo passed on, or a check: the app's server did not start, or failed while answering): it is one of your shared files. Fix it there, then `resolve_task` with `agent: 0`.
 - The workspace says the app could not be installed or started: that is the user's to see and retry there. Building goes on regardless; do not try to install or start anything yourself.
 - `start_agents` keeps returning the same numbers: those agents did not start. Start them again. If starting background subagents fails altogether, start them in the foreground, still all in one message.
 - The user lowers the number of agents: nothing to do. Agents above the number stop after their current piece.

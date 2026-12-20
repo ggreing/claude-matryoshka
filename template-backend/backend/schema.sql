@@ -1,0 +1,7 @@
+-- The app's tables. Written so it can run every time the server starts:
+--   CREATE TABLE IF NOT EXISTS bookings (
+--     id INTEGER PRIMARY KEY AUTOINCREMENT,
+--     name TEXT NOT NULL,
+--     day TEXT NOT NULL,
+--     created_at TEXT NOT NULL DEFAULT (datetime('now'))
+--   );

@@ -36,6 +36,7 @@ const preview =
     : new Preview({
         projectDir,
         templateDir: path.resolve(here, '../../template'),
+        backendTemplateDir: path.resolve(here, '../../template-backend'),
         runner: path.resolve(here, '../preview/runner.mjs'),
         workspace: async () => new URL((await startUi()).url).origin,
         // A file that does not build is watched; it becomes a check task if it stays that way.
@@ -45,6 +46,16 @@ const preview =
           if (word.saved) project.fileSaved(word.file);
           else if (word.ok) project.clearProblems('build', word.file);
           else project.reportProblem({ source: 'build', file: word.file, message: word.message ?? 'The file does not build.', line: word.line ?? null });
+        },
+        // The app's own server: when it fails to start, or fails while answering, that is watched like a build error.
+        onApi: (word) => {
+          if (word.kind === 'request') {
+            const r = word.request;
+            trace?.({ via: 'app', request: `${r.method} ${r.path}`, status: r.status, ms: r.ms, ...(r.error ? { error: r.error.message, file: r.error.file } : {}) });
+            return;
+          }
+          if (word.kind === 'status') trace?.({ via: 'app', api: word.status, ...(word.error ? { error: word.error.message, file: word.error.file } : {}) });
+          if (project.exists) project.apiSaid(word);
         },
         ...(Number(process.env.MATRYOSHKA_PREVIEW_PORT) ? { port: Number(process.env.MATRYOSHKA_PREVIEW_PORT) } : {}),
       });
@@ -63,7 +74,7 @@ registerTools(server, {
   project,
   ensureUi: async () => (await startUi()).url,
   openBrowser: (url) => openWorkspace(url),
-  ...(preview ? { beginPreview: () => preview.begin() } : {}),
+  ...(preview ? { beginPreview: (options: { backend: boolean }) => preview.begin(options), addBackend: () => preview.addBackend() } : {}),
   ...(trace ? { trace } : {}),
   uiClients: async () => (ui ? (await ui).clients() : 0),
   maxWaitSec,

@@ -1,3 +1,4 @@
+import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -86,11 +87,37 @@ describe('from an empty folder to a running app', () => {
     expect(next.app.added).toEqual([]);
     expect((await status()).status).toBe('ready');
 
+    // The plan gets an API: the server's files are put in place, and the dev server runs it and passes /api on.
+    const planned = await call('save_plan', {
+      summary: 'a small page',
+      screens: ['Home'],
+      features: [],
+      checks: [],
+      data: ['notes: text'],
+      api: [{ method: 'GET', path: '/api/health', what: 'is it up' }],
+    });
+    expect(planned.app.added).toEqual(expect.arrayContaining(['backend/main.ts', 'backend/db.ts', 'backend/routes/health.ts', 'src/api/http.ts']));
+    expect(planned.app.note).toContain('Only you may edit');
+    await expect.poll(async () => (await status()).api?.status, { timeout: 30_000 }).toBe('up');
+    expect(await (await fetch(`${up.origin}/api/health`)).json()).toEqual({ ok: true });
+    await expect.poll(async () => (await status()).requests.map((r: { method: string; path: string; status: number }) => `${r.method} ${r.path} ${r.status}`)).toEqual(['GET /api/health 200']);
+    expect((await call('save_plan', { summary: 'a small page', screens: ['Home'], features: [], checks: [], api: [{ method: 'GET', path: '/api/health', what: 'is it up' }] })).app).toBeUndefined();
+    const serving = () => {
+      try {
+        return execFileSync('pgrep', ['-f', path.join(dir, 'backend/main.ts')], { encoding: 'utf8' }).trim() !== '';
+      } catch {
+        return false;
+      }
+    };
+    expect(serving()).toBe(true);
+
     // When Claude Code closes the server, the dev server goes with it.
     const port = Number(new URL(up.origin).port);
     expect(await reachable(port)).toBe(true);
     await client.close();
     client = null;
     await expect.poll(() => reachable(port), { timeout: 10_000 }).toBe(false);
+    // And the app's server with it.
+    await expect.poll(serving, { timeout: 10_000 }).toBe(false);
   }, 240_000);
 });

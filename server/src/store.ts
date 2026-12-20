@@ -26,7 +26,9 @@ import {
   type Task,
   type Problem,
   type ProblemSource,
+  WORKER_FILES,
 } from './types.js';
+import type { ApiWord } from './preview.js';
 import { type ActivityLine, buildRecord, type ProjectRecord } from './record.js';
 import { CALL_CAP, judge, POLISH_PASSES } from './verdict.js';
 
@@ -39,6 +41,14 @@ const CHECK_TRIES = 3;
 const CHECK_TRIES_FILE = 6;
 const CHECKS_OPEN = 5;
 const PROBLEMS_KEPT = 40;
+const WORKER_FILE_SET: ReadonlySet<string> = new Set(WORKER_FILES);
+/** A shared file of an app with a server, which only the Worker edits. */
+export const isWorkerFile = (rel: string | null): boolean => rel !== null && WORKER_FILE_SET.has(rel);
+/** The route file that answers a request: /api/bookings/3 is answered by backend/routes/bookings.ts. */
+export function routeFileFor(requestPath: string): string | null {
+  const m = /^\/api\/([A-Za-z0-9_-]+)(?:[/?#]|$)/.exec(requestPath);
+  return m ? `backend/routes/${m[1]}.ts` : null;
+}
 
 export class ProjectError extends Error {}
 
@@ -297,7 +307,15 @@ export class Project extends EventEmitter {
       if (!piece) throw new ProjectError('Unknown piece.');
     }
     const sourceFile = anchor?.source ? this.rel(anchor.source.replace(/(:\d+){1,2}$/, '')) : null;
-    const file = piece?.file ?? sourceFile;
+    // A memo on a request is about the route file that answers it, when there is one: the file
+    // the server's error came from, else the file named after the address.
+    let requestFile: string | null = null;
+    if (anchor?.request) {
+      const named = routeFileFor(anchor.request.path);
+      const known = (f: string | null) => f !== null && (s.pieces.some((p) => p.file === f) || fs.existsSync(path.join(this.dir, f)));
+      requestFile = named && known(named) ? named : null;
+    }
+    const file = piece?.file ?? sourceFile ?? requestFile;
     piece ??= file ? (this.latestPieceFor(file) ?? null) : null;
     const task = this.newTask({
       kind: 'memo',
@@ -306,8 +324,9 @@ export class Project extends EventEmitter {
       file,
       piece: piece?.id ?? null,
       decision: null,
-      // Before any piece exists the memo is about the plan, which the Worker writes.
-      for: s.stage === 'start' || s.stage === 'planning' ? 'worker' : 'agent',
+      // Before any piece exists the memo is about the plan, which the Worker writes. So is one
+      // about a request no route file answers yet, and one about a file only the Worker edits.
+      for: s.stage === 'start' || s.stage === 'planning' || (anchor?.request && !file) || isWorkerFile(file) ? 'worker' : 'agent',
     });
     this.say('user', 'memo', { task: task.id });
     this.commit({ type: 'memo_added', id: task.id, file });
@@ -693,7 +712,7 @@ export class Project extends EventEmitter {
     if (!message) return;
     let file = input.file ? this.rel(input.file) : null;
     if (file && (file.startsWith('node_modules/') || file.startsWith('.matryoshka/'))) file = null;
-    const source: ProblemSource = input.source === 'build' ? 'build' : 'runtime';
+    const source: ProblemSource = input.source === 'build' || input.source === 'backend' ? input.source : 'runtime';
     const line = Number.isInteger(input.line) && (input.line as number) > 0 ? (input.line as number) : null;
     const key = `${source}|${file ?? ''}|${message.slice(0, 120)}`;
     const list = (s.problems ??= []);
@@ -724,6 +743,30 @@ export class Project extends EventEmitter {
     if (gone.length === 0) return;
     for (const p of gone) this.dropProblem(p);
     this.commit({ type: 'problem_gone', source, file: rel });
+  }
+
+  /** What the app's server did: failing to start, or failing while answering, is watched like a build error. */
+  apiSaid(word: ApiWord): void {
+    if (word.kind === 'request') return;
+    if (word.kind === 'status') {
+      // Starting again: a file of it changed, or its data was emptied. What it said before is over.
+      if (word.status === 'starting') this.clearBackendProblems();
+      if (word.status === 'down' && word.error) this.reportProblem({ source: 'backend', file: word.error.file, message: word.error.message, line: word.error.line });
+      return;
+    }
+    const e = word.error;
+    // The same mistake on /api/bookings/3 and /api/bookings/4 is one error.
+    const where = e.method && e.path ? ` (${e.method} ${e.path.split('?')[0]!.replace(/\/\d+(?=\/|$)/g, '/:id')})` : '';
+    this.reportProblem({ source: 'backend', file: e.file, message: `${e.message}${where}`, line: e.line });
+  }
+
+  /** The app's server starts again (a file of it changed, or the data was emptied): what it reported before is over. */
+  clearBackendProblems(): void {
+    const s = this.state;
+    const gone = s?.problems?.filter((p) => p.source === 'backend') ?? [];
+    if (gone.length === 0) return;
+    for (const p of gone) this.dropProblem(p);
+    this.commit({ type: 'problem_gone', source: 'backend', file: null });
   }
 
   /**
@@ -762,7 +805,8 @@ export class Project extends EventEmitter {
         file: p.file,
         piece: piece?.id ?? null,
         decision: null,
-        for: 'agent',
+        // The server's shared files are the Worker's, and so is a server failure no file is named for.
+        for: isWorkerFile(p.file) || (p.source === 'backend' && !p.file) ? 'worker' : 'agent',
       });
       task.check = { source: p.source, line: p.line };
       p.task = task.id;
@@ -805,6 +849,20 @@ export class Project extends EventEmitter {
     if (task.status !== 'working' || task.agent !== n) throw new ProjectError(`Task ${id} is not yours. Call next_task.`);
     const rel = this.rel(path.resolve(this.dir, file));
     if (!rel) throw new ProjectError(`${file} is not a file of this project.`);
+    if (isWorkerFile(rel)) {
+      // A shared file of the app's server: the Worker gets it, through wait_for_work.
+      task.file = rel;
+      task.for = 'worker';
+      task.status = 'waiting';
+      task.agent = null;
+      task.takenAt = null;
+      task.stepsDone = 0;
+      task.note = note.trim().slice(0, 300) || null;
+      this.agent(n).lastSeenAt = this.iso();
+      this.say('agent', 'task_passed', { task: id, to: 0, file: rel }, n);
+      this.commit({ type: 'task_passed', agent: n, id, to: 0, file: rel });
+      return { to: 0 };
+    }
     const owner = this.fileOwner(rel);
     if (owner === null || owner === n) {
       throw new ProjectError(`Nobody else is editing ${rel} right now. Make the change yourself, then call resolve_task.`);
@@ -975,6 +1033,16 @@ export class Project extends EventEmitter {
     if (!a.live) {
       // Let go (told there is no work, or silent too long): what it held may be someone else's now.
       return { deny: 'You hold no work right now. Call next_task before editing anything.' };
+    }
+    if (isWorkerFile(rel)) {
+      const memo = s.tasks.find((t) => t.status === 'working' && t.agent === a.n);
+      return {
+        deny:
+          `${rel} is shared by every screen and route, so only the Worker edits it. Leave it as it is. ` +
+          (memo
+            ? `If ${memo.id} needs a change in it, do not resolve it: call pass_task with id "${memo.id}" and file "${rel}", and the Worker gets it.`
+            : 'Build your piece with what it has now. If something your piece needs is missing from it, say exactly what in your finish_piece summary.'),
+      };
     }
     const owner = this.fileOwner(rel);
     if (owner !== null && owner !== a.n) {
@@ -1271,6 +1339,8 @@ export class Project extends EventEmitter {
     const s = this.require();
     if (p.stage !== stage || p.status !== 'done') return false;
     if (p.polish >= POLISH_PASSES[s.profile?.pace ?? 'auto']) return false;
+    // A route of the app's server has nothing to look better: it is checked by its requests.
+    if (p.file.startsWith('backend/')) return false;
     // Wait until every piece of the stage is taken, and stay out of files with open tasks.
     if (s.pieces.some((x) => x.stage === stage && x.status === 'waiting')) return false;
     return !s.tasks.some((t) => t.status !== 'done' && t.file === p.file);

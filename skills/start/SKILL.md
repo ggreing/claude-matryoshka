@@ -35,7 +35,7 @@ All tools named below belong to this plugin's `mx` MCP server.
 | status | what to do |
 |---|---|
 | `start_agents` | Start one `matryoshka:builder` subagent per number in `agents`, **all in one message** so they run at the same time, in the background. Each prompt is exactly `You are agent <number>.` Then call `wait_for_work` again. |
-| `tasks_for_you` | The user left a memo about the plan or changed a planning decision. Apply each, call `save_plan` if the plan changed, call `resolve_task` with `agent: 0` for each, then `wait_for_work` again. |
+| `tasks_for_you` | Work only you can do: a memo about the plan, a changed planning decision, or (with an app server) a memo or a check about one of your shared files in `src/api/` or `backend/`, or about a request no route file answers yet. Apply each (a memo about the plan: `save_plan`; a shared file: edit it), call `resolve_task` with `agent: 0` for each, then `wait_for_work` again. |
 | `stage_done` | Every piece of the stage is built. Go on to the next stage without asking. |
 | `waiting` | Nothing yet. Call `wait_for_work` again, at once and without a timeout. Never answer `waiting` by ending your turn. |
 | `finished`, `rest` | See step 6. |

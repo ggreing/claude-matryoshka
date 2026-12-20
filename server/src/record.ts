@@ -1,4 +1,4 @@
-import type { ProjectState, Task } from './types.js';
+import type { ProblemSource, ProjectState, Task } from './types.js';
 
 /**
  * The record of a project: who built what, how long it took, what was decided, what the user
@@ -46,7 +46,7 @@ export interface RecordTask {
   text: string;
   where: string | null;
   file: string | null;
-  source: 'build' | 'runtime' | null;
+  source: ProblemSource | null;
   agent: number | null;
   status: Task['status'];
   /** From the moment it was left to the moment it was done. */

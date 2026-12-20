@@ -1201,3 +1201,98 @@ describe('the record of a project', () => {
     expect(bare.screens[0]!.pieces[0]).toMatchObject({ builtBy: 1, ms: 0 });
   });
 });
+
+describe('an app with a server (M4)', () => {
+  const api = [
+    { method: 'GET' as const, path: '/api/bookings', what: '예약 목록', screens: ['예약 내역'] },
+    { method: 'POST' as const, path: '/api/bookings', what: '예약하기', screens: ['예약'] },
+  ];
+  /** The design is built; the develop stage has one screen piece and one route piece. */
+  const withServer = () => {
+    p.init('동네 빵집 예약 사이트');
+    p.setSettings({ agents: 3 });
+    p.setPlan({ summary: '빵 예약', screens: ['예약', '예약 내역'], features: [], checks: [], data: ['예약: 이름, 날짜, 빵'], api });
+    p.setStage('develop');
+    const [screen] = p.addPieces('develop', '예약', [{ name: '예약 폼', file: 'src/screens/Booking.tsx', brief: 'form' }]);
+    const [route] = p.addPieces('develop', 'API', [{ name: '예약 API', file: 'backend/routes/bookings.ts', brief: 'GET and POST' }]);
+    return { screen: screen!, route: route! };
+  };
+
+  it('keeps what the app stores and its API in the plan', () => {
+    withServer();
+    expect(p.snapshot().plan).toMatchObject({ data: ['예약: 이름, 날짜, 빵'], api });
+  });
+
+  it('keeps the shared files to the Worker, and hands a memo about one to the Worker', () => {
+    const { route } = withServer();
+    start(1);
+    start(2);
+    const mine = pieceOf(p.nextTask(1));
+    expect(p.hookPreEdit('id-1', abs('src/api/contract.ts')).deny).toMatch(/only the Worker edits it.*finish_piece summary/);
+    expect(p.hookPreEdit('id-1', abs('backend/schema.sql')).deny).toMatch(/only the Worker/);
+    // The agent's own route file is its own; the Worker may edit the shared ones.
+    expect(p.hookPreEdit('id-1', abs(mine.file)).deny).toBeUndefined();
+    expect(p.hookPreEdit(null, abs('src/api/contract.ts')).deny).toBeUndefined();
+
+    const memo = p.addMemo('예약 목록에 전화번호도 보여 주세요', { label: '예약 내역' });
+    const w = p.nextTask(2);
+    expect(w).toMatchObject({ kind: 'task', task: { id: memo.id } });
+    expect(p.hookPreEdit('id-2', abs('src/api/contract.ts')).deny).toMatch(new RegExp(`pass_task with id "${memo.id}" and file "src/api/contract.ts"`));
+    expect(p.passTask(2, memo.id, 'src/api/contract.ts', '계약에 phone 필드가 없습니다')).toEqual({ to: 0 });
+    expect(p.snapshot().tasks.find((t) => t.id === memo.id)).toMatchObject({ for: 'worker', status: 'waiting', file: 'src/api/contract.ts', note: '계약에 phone 필드가 없습니다' });
+    const work = p.workerWork();
+    expect(work).toMatchObject({ status: 'tasks', tasks: [{ id: memo.id }] });
+    p.resolveTask(0, memo.id, '계약에 전화번호를 넣었습니다');
+    expect(route.file).toBe('backend/routes/bookings.ts');
+  });
+
+  it('ties a memo on a request to the route file that answers it', () => {
+    const { route } = withServer();
+    const memo = p.addMemo('같은 날 두 번 예약되면 안 돼요', {
+      label: 'POST /api/bookings',
+      request: { method: 'POST', path: '/api/bookings', status: 201, sent: '{"name":"김"}', got: '{"id":3}' },
+    });
+    expect(memo).toMatchObject({ file: 'backend/routes/bookings.ts', piece: route.id, for: 'agent' });
+    // No route file answers this address yet: the Worker decides where it goes.
+    const other = p.addMemo('리뷰도 남길 수 있게', { request: { method: 'GET', path: '/api/reviews?day=1', status: 404 } });
+    expect(other).toMatchObject({ file: null, for: 'worker' });
+  });
+
+  it('turns a lasting error of the app server into a check, for the Worker when it is in a shared file', () => {
+    const { route } = withServer();
+    p.reportProblem({ source: 'backend', file: abs(route.file), message: "Cannot read properties of undefined (reading 'name') (POST /api/bookings)", line: 14 });
+    p.reportProblem({ source: 'backend', file: abs('backend/db.ts'), message: 'near "TABL": syntax error', line: 22 });
+    p.reportProblem({ source: 'backend', file: null, message: "The app's server did not start in time.", line: null });
+    now += 7000;
+    p.checkProblems();
+    const checks = p.snapshot().tasks.filter((t) => t.kind === 'check');
+    expect(checks).toHaveLength(3);
+    expect(checks.find((t) => t.file === null)).toMatchObject({ for: 'worker', check: { source: 'backend', line: null } });
+    expect(checks.find((t) => t.file === route.file)).toMatchObject({ for: 'agent', piece: route.id, check: { source: 'backend', line: 14 } });
+    expect(checks.find((t) => t.file === 'backend/db.ts')).toMatchObject({ for: 'worker', check: { source: 'backend', line: 22 } });
+    // The server starts again (a file changed): what it said before is forgotten, and checks nobody took go with it.
+    p.reportProblem({ source: 'backend', file: abs(route.file), message: 'other', line: 1 });
+    p.clearBackendProblems();
+    expect(p.snapshot().problems).toEqual([]);
+    expect(p.snapshot().tasks.filter((t) => t.kind === 'check' && t.status === 'waiting' && t.for === 'agent')).toEqual([]);
+  });
+
+  it('does not polish a route', () => {
+    const { route } = withServer();
+    start(1);
+    const first = pieceOf(p.nextTask(1));
+    p.finishPiece(1, first.id, 'done');
+    const second = pieceOf(p.nextTask(1));
+    p.finishPiece(1, second.id, 'done');
+    const kinds: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      const w = p.nextTask(1);
+      if (w.kind === 'polish') {
+        kinds.push(w.piece.file);
+        p.finishPiece(1, w.piece.id, 'polished');
+      } else break;
+    }
+    expect(kinds).toEqual(['src/screens/Booking.tsx']);
+    expect(kinds).not.toContain(route.file);
+  });
+});

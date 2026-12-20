@@ -16,17 +16,29 @@ Work out from the user's request:
 - a one-sentence summary of the service,
 - the screens, in the order a user moves through them (five at most for a first version),
 - the features, each marked `must` or `excluded`. List notable things you are leaving out as `excluded` so the user can see them,
-- for each requirement in the user's request, how the plan reflects it (`checks`).
+- for each requirement in the user's request, how the plan reflects it (`checks`),
+- only when the app needs a server (below): what it keeps (`data`) and its API (`api`).
 
 Call `save_plan` as soon as you have the summary and the screens, and again each time you add to it. The user watches the plan appear, so an early partial plan is better than a late complete one.
 
-The app will be a React front end (Vite, Tailwind) with no backend. Anything that needs a server (payments, accounts, shared data) is mocked or stored in the browser. Plan within that.
+The app is a React front end (Vite, Tailwind). It gets a small server of its own only when the request needs data that outlives one browser or is shared between people: bookings the owner sees, posts others read, an order list. Then add to the plan:
+
+- `data`: what it keeps, one line per kind of thing, in the user's words ("예약: 이름, 전화번호, 받을 날, 빵과 개수").
+- `api`: each endpoint the screens call, `{ method, path, what, screens }`. Paths start with `/api/`, and the first part after it names the group (`/api/bookings`, `/api/bookings/:id`): each group becomes one file the agents build. Keep it to what the screens need; a first version rarely needs more than eight.
+
+The server runs on the user's computer only, with a SQLite file. So:
+
+- **Login is pretend**: a name or a phone number typed in, kept in the browser and sent along. No passwords, no real accounts. Say so in `excluded` ("실제 로그인과 비밀번호").
+- **No outside services**: no payment, email, text messages, maps or sign-in by other sites, and no API keys. Where the request needs one, the app shows a stand-in that says it is one ("결제는 시험용입니다"). This is a rule, not a choice: list the real service under `excluded`, and do not make it a decision point.
+- No deployment: the app runs with `npm run dev` on the user's computer.
+
+An app that only keeps one person's things on one device (a to-do list, a calculator, a diary) needs no server: leave `data` and `api` out, and it stores what it needs in the browser.
 
 ## 2. Let the proxy settle the decision points
 
 A decision point is a place where reasonable users would choose differently and the choice changes what gets built. Four at most.
 
-Good: whether booking needs a login, whether payment is included, how a menu is laid out.
+Good: whether booking needs a login, whether there is a payment step, how a menu is laid out. (With a server, a login is the pretend one and a payment step is a stand-in, as above: the question is whether to have it at all, never whether to make it real.)
 Not decision points: anything with one sensible answer, and anything technical (libraries, state management, file layout). Decide those yourself.
 
 Do not settle such a point silently. When you are about to list something under `excluded` that people often expect in this kind of product (a login, payment, a screen for the owner), that is a decision point: put it to the proxy instead of deciding it yourself. The user sees every decision in the workspace and can change it with one click; a choice you made alone they never see. A plan with no decision point at all is rare. If you found none, look again at what you left out.

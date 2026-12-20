@@ -192,7 +192,7 @@ describe('the app preview', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(templateDir, 'package.json'), 'utf8'));
     const lock = JSON.parse(fs.readFileSync(path.join(templateDir, 'package-lock.json'), 'utf8'));
     const all = { ...pkg.dependencies, ...pkg.devDependencies } as Record<string, string>;
-    expect(Object.keys(all).sort()).toEqual(['@tailwindcss/vite', '@types/react', '@types/react-dom', '@vitejs/plugin-react', 'react', 'react-dom', 'tailwindcss', 'typescript', 'vite']);
+    expect(Object.keys(all).sort()).toEqual(['@hono/node-server', '@tailwindcss/vite', '@types/react', '@types/react-dom', '@vitejs/plugin-react', 'hono', 'react', 'react-dom', 'tailwindcss', 'typescript', 'vite']);
     for (const [name, version] of Object.entries(all)) {
       expect(version, name).toMatch(/^\d+\.\d+\.\d+$/);
       expect(lock.packages[`node_modules/${name}`].version, name).toBe(version);

@@ -86,7 +86,28 @@ export interface Plan {
   features: { label: string; status: 'must' | 'excluded' }[];
   /** How each requirement in the user's request is reflected in the plan. */
   checks: { quote: string; reflectedAs: string }[];
+  /** What the app keeps on its server, in plain words ("예약: 이름, 날짜, 빵"). Empty: nothing, the app has no server. */
+  data?: string[];
+  /** The app's server API. Empty or missing: the app has no server. */
+  api?: ApiRoute[];
 }
+
+export interface ApiRoute {
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+  /** Starts with /api/: "/api/bookings/:id". */
+  path: string;
+  /** What it does, in the user's language. */
+  what: string;
+  /** The screens that use it. */
+  screens?: string[];
+}
+
+/**
+ * The shared files of an app with a server: what the screens and the server agree on, and how
+ * the server keeps its data. Only the Worker edits them, so one agent cannot change what all
+ * the others build against.
+ */
+export const WORKER_FILES = ['src/api/contract.ts', 'src/api/client.ts', 'src/api/http.ts', 'backend/main.ts', 'backend/db.ts', 'backend/schema.sql', 'backend/seed.ts'] as const;
 
 export type PieceStatus = 'waiting' | 'building' | 'done' | 'polishing';
 
@@ -135,6 +156,19 @@ export interface Anchor {
   /** Where in the element the press was, 0 to 1: the memo's number is drawn there. */
   relative?: { x: number; y: number };
   viewport?: { w: number; h: number };
+  /** A memo on a request to the app's server, left in the API tab. */
+  request?: AnchorRequest;
+}
+
+export interface AnchorRequest {
+  method: string;
+  path: string;
+  status: number;
+  /** What the app's server said went wrong, and where. */
+  error?: string;
+  /** The start of what was sent and answered. */
+  sent?: string;
+  got?: string;
 }
 
 export type TaskKind = 'memo' | 'redo' | 'check';
@@ -167,8 +201,11 @@ export interface Task {
   doneAt: string | null;
 }
 
-/** Where an error in the app being built was seen: the dev server failed to build a file, or the page threw while running. */
-export type ProblemSource = 'build' | 'runtime';
+/**
+ * Where an error in the app being built was seen: the dev server failed to build a file, the
+ * page threw while running, or the app's server failed (it did not start, or a request failed).
+ */
+export type ProblemSource = 'build' | 'runtime' | 'backend';
 
 /**
  * An error the running app reported. Agents break files for a moment all the time (one edit of
