@@ -400,10 +400,222 @@ if (window.parent !== window && ALLOWED.length > 0) {
     return { files, at, marks, unseen, ...(hover === undefined ? {} : { hover }), w: document.documentElement.scrollWidth, h: height() };
   };
 
+  // ---- drawing what was saved
+  //
+  // A save swaps a piece from empty to finished in one frame, which looks like nothing at work.
+  // So what one save added appears an element at a time, in the order it is written, with its
+  // words typed out, and the workspace moves the pointer of whoever saved from one to the next.
+  // Only the elements of the saved files are drawn this way: a screen remounting around them
+  // is not redrawn. Nothing of the app changes; at the end every element is as React made it.
+  const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
+  const drawStyle = document.createElement('style');
+  drawStyle.textContent =
+    '[data-mx-wait]{opacity:0 !important}' +
+    '[data-mx-in]{animation:mx-in .3s ease-out both}' +
+    '@keyframes mx-in{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}';
+  const NO_TYPE = ['SCRIPT', 'STYLE', 'TEXTAREA', 'OPTION', 'TITLE'];
+  const DRAW_MOST = 320;
+  let updating = null;
+  let fresh = [];
+  let touched = [];
+  // What is still to be drawn, of every save that came: one save does not cut another short.
+  let queue = [];
+  let pace = { every: 140, per: 1 };
+  // What the saved files showed just before the save, by what each element looked like. One section
+  // put in above others makes React make those again, and what was already there is not drawn again.
+  let before = new Set();
+  const looks = (el) => el.tagName + '|' + (el.getAttribute('class') || '') + '|' + el.childElementCount + '|' + (el.textContent || '').slice(0, 300);
+  const remember = (files) => {
+    const all = document.querySelectorAll('[data-mx]');
+    for (let i = 0; i < all.length && before.size < 4000; i++) if (files.includes(fileOfEl(all[i]))) before.add(looks(all[i]));
+  };
+  const texts = new Map();
+  let drawTimer = 0;
+  let typeTimer = 0;
+  let watchdog = 0;
+  let startTimer = 0;
+  let giveUp = 0;
+  // React draws the update a little after Vite has applied it: drawing starts once it is quiet,
+  // or a quarter of a second after it began where something on the page never stops changing.
+  let soonSince = 0;
+  const soon = () => {
+    const now = performance.now();
+    if (!startTimer) soonSince = now;
+    clearTimeout(startTimer);
+    startTimer = setTimeout(() => {
+      startTimer = 0;
+      startDrawing();
+    }, now - soonSince > 250 ? 0 : 70);
+  };
+  const fileOfEl = (el) => {
+    const m = /^(.*):([0-9]+):([0-9]+)$/.exec(el.getAttribute('data-mx') || '');
+    return m ? m[1] : null;
+  };
+  const ours = (el) => Boolean(updating) && updating.has(fileOfEl(el));
+  const hideText = (node) => {
+    if (texts.has(node) || !node.parentElement || NO_TYPE.includes(node.parentElement.tagName)) return;
+    const full = node.data;
+    if (!full.trim()) return;
+    texts.set(node, { full, shown: '', on: false });
+    node.data = '';
+  };
+  const seeNew = new MutationObserver((records) => {
+    if (!updating || calm.matches) return;
+    for (const r of records) {
+      if (r.type === 'characterData') {
+        const el = r.target.parentElement && r.target.parentElement.closest('[data-mx]');
+        if (el && ours(el)) {
+          hideText(r.target);
+          if (!touched.includes(el)) touched.push(el);
+          soon();
+        }
+        continue;
+      }
+      for (const node of r.addedNodes) {
+        if (node.nodeType === 3) {
+          const el = node.parentElement && node.parentElement.closest('[data-mx]');
+          if (el && ours(el)) {
+            hideText(node);
+            if (!el.hasAttribute('data-mx-wait') && !touched.includes(el)) touched.push(el);
+            soon();
+          }
+          continue;
+        }
+        if (node.nodeType !== 1) continue;
+        const list = [node, ...node.querySelectorAll('[data-mx]')];
+        const same = [];
+        for (const el of list) {
+          if (!el.hasAttribute || !el.hasAttribute('data-mx') || !ours(el)) continue;
+          if (same.some((s) => s.contains(el))) continue;
+          if (before.has(looks(el))) {
+            same.push(el);
+            continue;
+          }
+          if (fresh.length >= DRAW_MOST) break;
+          el.setAttribute('data-mx-wait', '');
+          fresh.push(el);
+          for (const child of el.childNodes) if (child.nodeType === 3) hideText(child);
+          soon();
+        }
+      }
+    }
+  });
+  seeNew.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+
+  // Its words, a few letters at a time; left alone as soon as React writes something else there.
+  const typeOn = (el) => {
+    for (const [node, t] of texts) if (!t.on && el.contains(node)) t.on = true;
+    if (!typeTimer) typeTimer = setInterval(typeStep, 28);
+  };
+  const typeStep = () => {
+    let left = false;
+    for (const [node, t] of texts) {
+      // Taken away by React before its turn came: nothing left to type.
+      if (!node.isConnected) {
+        texts.delete(node);
+        continue;
+      }
+      if (!t.on) {
+        left = true;
+        continue;
+      }
+      if (node.data !== t.shown) {
+        texts.delete(node);
+        continue;
+      }
+      t.shown = t.full.slice(0, t.shown.length + Math.max(2, Math.ceil(t.full.length / 14)));
+      node.data = t.shown;
+      if (t.shown.length >= t.full.length) texts.delete(node);
+      else left = true;
+    }
+    if (!left && texts.size === 0) {
+      clearInterval(typeTimer);
+      typeTimer = 0;
+    }
+  };
+  const finishDrawing = () => {
+    clearTimeout(drawTimer);
+    clearTimeout(watchdog);
+    clearTimeout(startTimer);
+    clearTimeout(giveUp);
+    clearInterval(typeTimer);
+    startTimer = 0;
+    updating = null;
+    drawTimer = 0;
+    typeTimer = 0;
+    for (const el of [...fresh, ...queue]) el.removeAttribute('data-mx-wait');
+    for (const [node, t] of texts) if (node.data === t.shown) node.data = t.full;
+    texts.clear();
+    fresh = [];
+    touched = [];
+    queue = [];
+    before = new Set();
+  };
+  const step = () => {
+    drawTimer = 0;
+    queue = queue.filter((el) => el.isConnected);
+    if (queue.length === 0) {
+      clearTimeout(watchdog);
+      return;
+    }
+    const now = queue.splice(0, pace.per);
+    for (const el of now) {
+      if (el.hasAttribute('data-mx-wait')) {
+        el.removeAttribute('data-mx-wait');
+        el.setAttribute('data-mx-in', '');
+        setTimeout(() => el.removeAttribute('data-mx-in'), 400);
+      }
+      typeOn(el);
+    }
+    const el = now[now.length - 1];
+    const file = fileOfEl(el);
+    // Done: nothing more of that file to draw, whatever other saves still have. Where it is, once its
+    // first letters are there: with none, a line of text has no height yet.
+    const done = !queue.some((q) => fileOfEl(q) === file);
+    if (file) setTimeout(() => el.isConnected && el.getClientRects().length > 0 && post({ type: 'drawing', file, box: boxOf(el), done }), 60);
+    if (queue.length > 0) drawTimer = setTimeout(step, pace.every);
+    else clearTimeout(watchdog);
+  };
+  const startDrawing = () => {
+    const order = (a, b) => (a.compareDocumentPosition(b) & 4 ? -1 : 1);
+    const steps = [...fresh, ...touched.filter((el) => !fresh.includes(el))].filter((el) => el.isConnected).sort(order);
+    updating = null;
+    fresh = [];
+    touched = [];
+    before = new Set();
+    clearTimeout(giveUp);
+    if (steps.length === 0) return;
+    queue.push(...steps.filter((el) => !queue.includes(el)));
+    // About two seconds for a whole piece, quicker for a small change; several at a time when there are many.
+    pace = { every: Math.max(45, Math.min(140, Math.round(2200 / queue.length))), per: Math.max(1, Math.ceil(queue.length / 40)) };
+    // Whatever happens, everything is shown within a few seconds of the last save.
+    clearTimeout(watchdog);
+    watchdog = setTimeout(finishDrawing, 6000);
+    if (!drawTimer) step();
+  };
+  const savedFiles = (payload) =>
+    ((payload && payload.updates) || [])
+      .map((u) => String(u.path || u.acceptedPath || '').split('?')[0].replace(/^[/]+/, ''))
+      .filter((f) => f && f.indexOf('node_modules') < 0 && !/[.]css$/.test(f));
+
   if (import.meta.hot) {
+    import.meta.hot.on('vite:beforeUpdate', (payload) => {
+      // The stylesheets are rebuilt after every save (see styles()): that is no new save.
+      const files = savedFiles(payload);
+      if (files.length === 0 || !workspace || calm.matches) return;
+      clearTimeout(giveUp);
+      updating = new Set([...(updating || []), ...files]);
+      before = new Set();
+      remember([...updating]);
+      if (!drawStyle.isConnected) document.head.appendChild(drawStyle);
+    });
     import.meta.hot.on('vite:afterUpdate', () => {
       post({ type: 'changed' });
       mended();
+      // A save that changed nothing drawn: stop watching for it.
+      if (updating) giveUp = setTimeout(() => {
+        if (!startTimer) updating = null;
+      }, 800);
     });
   }
 }

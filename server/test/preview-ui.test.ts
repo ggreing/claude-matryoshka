@@ -14,7 +14,7 @@ import { FakePreview, runner, scene, settled, templateDir, type Scene } from './
  * (which needs the network the first time), a small app of four screens is put on it, and the
  * real dev server serves it into the real page. Where npm cannot install, those checks are
  * skipped. As in ui.test.ts, the whole file is skipped where Playwright is not installed, and
- * MX_SHOTS keeps pictures.
+ * MX_SHOTS keeps pictures and MX_VIDEO keeps a recording of each page.
  */
 let playwright: any = null;
 try {
@@ -23,6 +23,7 @@ try {
   /* not installed: the suite is skipped */
 }
 const shots = process.env.MX_SHOTS ?? '';
+const videos = process.env.MX_VIDEO ?? '';
 
 describe.skipIf(!playwright)('the app in the workspace', () => {
   let browser: any;
@@ -54,7 +55,11 @@ describe.skipIf(!playwright)('the app in the workspace', () => {
   });
 
   async function open(width = 1440, height = 900) {
-    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: shots ? 2 : 1 });
+    const page = await browser.newPage({
+      viewport: { width, height },
+      deviceScaleFactor: shots ? 2 : 1,
+      ...(videos ? { recordVideo: { dir: videos, size: { width, height } } } : {}),
+    });
     pages.push(page);
     page.setDefaultTimeout(8000);
     const seen: string[] = (problems = []);
@@ -485,6 +490,87 @@ describe.skipIf(!playwright)('the app in the workspace', () => {
     expect(await wide(page)).toBe(false);
     expect(problems).toEqual([]);
   }, 120_000);
+
+  it('draws what a save added an element at a time, with the pointer of whoever saved it', async (ctx) => {
+    const sc = await real(ctx, { agents: 3, until: 'plan' });
+    const p = sc.project;
+    const abs = (file: string) => path.join(sc.dir, file);
+    p.setStage('design');
+    p.addPieces('design', '홈', [{ name: '홈 화면', file: 'src/bakery/Home.tsx', brief: 'x' }], { shared: 'x' });
+    p.bindAgent('id-1', 1);
+    p.join(1);
+    expect(p.nextTask(1)).toMatchObject({ kind: 'piece' });
+    const page = await open();
+    await page.waitForSelector('.tab.scr[data-path="/"][aria-selected="true"]', { timeout: 60_000 });
+    await expect.poll(() => app(page).locator('h1').textContent()).toBe('내일 아침 빵을 오늘 맡아 둡니다');
+    await page.waitForSelector('#ov .cur.a1.on');
+    // What the page tells the workspace while it draws, and what the frame looks like meanwhile.
+    await page.evaluate(() => {
+      (window as any).drawings = [];
+      addEventListener('message', (e) => e.data?.type === 'drawing' && (window as any).drawings.push({ ...e.data, t: performance.now() }));
+    });
+    const drawings = (): Promise<{ file: string; box: number[]; done: boolean; t: number }[]> => page.evaluate(() => (window as any).drawings);
+
+    // The agent saves a new list and a new heading.
+    const items = ['바게트', '크루아상', '깜파뉴', '식빵', '브리오슈'];
+    const before = fs.readFileSync(abs('src/bakery/Home.tsx'), 'utf8');
+    const added = `<section data-new="1" className="px-6 py-10"><h2 className="text-2xl font-bold">새로 구운 빵 다섯 가지</h2><ul>${items.map((b) => `<li className="py-1">${b}</li>`).join('')}</ul></section>`;
+    p.hookPreEdit('id-1', abs('src/bakery/Home.tsx'));
+    fs.writeFileSync(abs('src/bakery/Home.tsx'), before.replace('      <section className="border-t border-[#e6dccb] px-6 py-14 sm:px-10">', `      ${added}\n      <section className="border-t border-[#e6dccb] px-6 py-14 sm:px-10">`));
+    p.hookPostEdit('id-1', abs('src/bakery/Home.tsx'));
+    // Part-way, the pointer is on what was just drawn.
+    await expect.poll(async () => (await drawings()).length, { timeout: 10_000 }).toBeGreaterThan(1);
+    expect(await page.locator('#ov .cur.a1.on').count()).toBe(1);
+    await shot(page, 'drawing-a-save');
+    // At the end: every element as React made it, every word whole, and the last step says so.
+    await expect.poll(async () => (await drawings()).at(-1)?.done ?? false, { timeout: 10_000 }).toBe(true);
+    const all = await drawings();
+    expect(all.every((d) => d.file === 'src/bakery/Home.tsx')).toBe(true);
+    // Not at once: the heading, then each line, over more than half a second.
+    expect(all.length).toBeGreaterThanOrEqual(6);
+    expect(all.at(-1)!.t - all[0]!.t).toBeGreaterThan(500);
+    // What was there before and only moved down with the new section is not drawn again.
+    expect(all.length).toBeLessThanOrEqual(8);
+    expect(all.every((d) => (d.box[3] ?? 0) > 0)).toBe(true);
+    expect(new Set(all.map((d) => d.box.join(','))).size).toBeGreaterThan(2);
+    await expect.poll(() => app(page).locator('[data-mx-wait], [data-mx-in]').count()).toBe(0);
+    expect(await app(page).locator('[data-new] li').allTextContents()).toEqual(items);
+    expect(await app(page).locator('[data-new] h2').textContent()).toBe('새로 구운 빵 다섯 가지');
+    // What was there before was not drawn again.
+    expect(all.some((d) => (d.box[1] ?? 0) < 80)).toBe(false);
+
+    // Going to another screen and back draws nothing: only a save does.
+    const count = all.length;
+    await page.click('.tab.scr[data-path="/book"]');
+    await page.click('.tab.scr[data-path="/"]');
+    await expect.poll(() => app(page).locator('[data-new] li').count()).toBe(5);
+    await page.waitForTimeout(600);
+    expect((await drawings()).length).toBe(count);
+
+    // A save with something that never stops changing is still drawn, and soon, not hidden while it ticks.
+    const ticking = `import { useEffect, useState } from 'react';\nfunction Tick() {\n  const [n, setN] = useState(0);\n  useEffect(() => {\n    const t = setInterval(() => setN((v) => v + 1), 30);\n    return () => clearInterval(t);\n  }, []);\n  return <p data-tick="1">tick {n}</p>;\n}\n`;
+    const now = fs.readFileSync(abs('src/bakery/Home.tsx'), 'utf8');
+    p.hookPreEdit('id-1', abs('src/bakery/Home.tsx'));
+    const hours = ['7시', '9시', '11시', '1시', '3시'];
+    const withTick = ticking + now.replace('<ul>', `<Tick /><h3>오늘 구운 시각</h3><ol>${hours.map((h) => `<li>${h}</li>`).join('')}</ol><ul>`);
+    fs.writeFileSync(abs('src/bakery/Home.tsx'), withTick);
+    p.hookPostEdit('id-1', abs('src/bakery/Home.tsx'));
+    await expect.poll(async () => (await drawings()).length, { timeout: 10_000 }).toBeGreaterThan(count);
+    // Another save while that one is being drawn: the first is not cut short, the second follows it.
+    p.hookPreEdit('id-1', abs('src/bakery/Home.tsx'));
+    fs.writeFileSync(abs('src/bakery/Home.tsx'), withTick.replace('<h3>', '<h4>마지막 판은 오후 3시</h4><h3>'));
+    p.hookPostEdit('id-1', abs('src/bakery/Home.tsx'));
+    await expect.poll(() => app(page).locator('[data-new] h4').count()).toBe(1);
+    await expect.poll(async () => (await drawings()).at(-1)?.done ?? false, { timeout: 6000 }).toBe(true);
+    await expect.poll(() => app(page).locator('[data-mx-wait], [data-mx-in]').count()).toBe(0);
+    // The tick, the heading, the list and its five lines, and the new heading: each drawn in turn.
+    expect((await drawings()).length - count).toBeGreaterThanOrEqual(9);
+    expect(await app(page).locator('[data-new] h3').textContent()).toBe('오늘 구운 시각');
+    expect(await app(page).locator('[data-new] h4').textContent()).toBe('마지막 판은 오후 3시');
+    expect(await app(page).locator('[data-new] ol li').allTextContents()).toEqual(hours);
+    await expect.poll(() => app(page).locator('[data-tick]').textContent()).toMatch(/^tick [0-9]+$/);
+    expect(problems).toEqual([]);
+  });
 
   it('turns a press on the app into a memo on that element, and keeps its number on it while the files change', async (ctx) => {
     const sc = await real(ctx, { agents: 2, until: 'plan' });

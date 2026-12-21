@@ -1101,6 +1101,8 @@ addEventListener('message', (event) => {
     setTimeout(lookSoon, 700);
   } else if (m.type === 'look') {
     onLook(m);
+  } else if (m.type === 'drawing') {
+    onDrawing(m);
   }
   if (m.type === 'height' || m.type === 'screens') lookSoon();
 });
@@ -1243,6 +1245,8 @@ const calm = matchMedia('(prefers-reduced-motion: reduce)');
 /** How long the Worker's pointer stays after its last edit. */
 const WORKER_LINGER_MS = 20000;
 const DRAG_MS = 460;
+/** While a save is drawn, a new element comes every 45-140 ms: the pointer keeps up with it. */
+const DRAW_DRAG_MS = 220;
 const FLASH_MS = 1100;
 
 /** What the page last said about where things are: { files, at, w, h }, in the page's own pixels. */
@@ -1257,6 +1261,8 @@ const hands = new Map();
 let away = [];
 /** What was last seen of each agent's edits, on this screen or not: n -> { edits, editing }. */
 const editsSeen = new Map();
+/** The agent last seen working on each file: whose pointer draws what that file's save adds. */
+const fileHand = new Map();
 /** An edit happened while the agent's piece was not on the page yet: when. Shown once it appears. */
 const owed = new Map();
 const OWED_MS = 8000;
@@ -1348,6 +1354,7 @@ function syncHands() {
   away = [];
   const now = performance.now();
   for (const w of live ? whereabouts() : []) {
+    if (w.file) fileHand.set(w.file, w.n);
     const at = seen.at[String(w.n)] ?? null;
     const area = w.file ? (seen.files[w.file] ?? null) : null;
     const box = (w.line !== null && at) || area;
@@ -1364,6 +1371,8 @@ function syncHands() {
     }
     here.add(w.n);
     const h = hand(w.n);
+    // Drawing what it saved: the page leads the pointer, element by element.
+    if (h.draw && now < h.draw.until) continue;
     const spot = `${w.file}:${w.line ?? ''}`;
     const fresh = !h.on;
     h.on = true;
@@ -1387,6 +1396,10 @@ function syncHands() {
   }
   for (const [n, h] of hands) {
     if (here.has(n)) continue;
+    if (h.draw && now < h.draw.until) {
+      here.add(n);
+      continue;
+    }
     h.on = false;
     h.placed = false;
     h.phase = 'rest';
@@ -1399,6 +1412,41 @@ function syncHands() {
   if (here.size > 0) startFrames();
   else drawEdges();
 }
+
+/**
+ * The page is drawing what a save added, one element after another: the pointer of whoever
+ * saved that file goes to each, and drags its box open there. It stays a moment after the
+ * last, also when the agent has already finished its piece.
+ */
+function onDrawing(m) {
+  const box = Array.isArray(m.box) && m.box.length === 4 && m.box.every(Number.isFinite) ? m.box : null;
+  if (!box || typeof m.file !== 'string' || ui.tab !== 'app' || !appLive()) return;
+  const working = whereabouts().find((w) => w.file === m.file);
+  const n = working ? working.n : fileHand.get(m.file);
+  if (n === undefined) return;
+  const h = hand(n);
+  const now = performance.now();
+  const fresh = !h.on;
+  h.on = true;
+  h.box = box;
+  h.area = null;
+  h.spot = `${m.file}:draw`;
+  h.phase = 'drag';
+  h.t0 = now;
+  h.done = m.done === true;
+  h.draw = { until: now + (m.done ? 900 : 1600) };
+  if (fresh || !h.lb.textContent) {
+    const name = working?.name ?? pieceOfFile(m.file)?.name ?? '';
+    setHtml(h.lb, `${n ? nn(n) : '작업자'}${name && n ? `<span>${esc(name)}</span>` : ''}`);
+  }
+  clearTimeout(h.drawEnd);
+  h.drawEnd = setTimeout(() => {
+    h.draw = null;
+    syncHands();
+  }, (m.done ? 900 : 1600) + 30);
+  startFrames();
+}
+const pieceOfFile = (file) => state.pieces.findLast((p) => p.file === file) ?? null;
 
 let framing = 0;
 function startFrames() {
@@ -1419,7 +1467,8 @@ function frame(now) {
     any = true;
     const r = { x: h.box[0] * z, y: h.box[1] * z, w: Math.max(h.box[2] * z, 2), h: Math.max(h.box[3] * z, 2) };
     let prog = h.phase === 'rest' || h.phase === 'flash' ? 1 : 0;
-    if (h.phase === 'drag') prog = Math.min(1, (now - h.t0) / DRAG_MS);
+    const dragMs = h.draw ? DRAW_DRAG_MS : DRAG_MS;
+    if (h.phase === 'drag') prog = Math.min(1, (now - h.t0) / dragMs);
     // Where the pointer wants to be: along the lower part of the box, further right as the box is dragged open.
     // In a box as large as a whole screen it stays near the top left, where it can be seen.
     let tx = r.x + Math.min(Math.max(r.w - 4, 4), Math.max(8, Math.min(r.w, 460) * (0.22 + 0.66 * prog)));
@@ -1436,7 +1485,7 @@ function frame(now) {
       h.y = ty;
       h.placed = true;
     } else {
-      const f = 1 - Math.exp(-dt * 12.5);
+      const f = 1 - Math.exp(-dt * (h.draw ? 22 : 12.5));
       h.x += (tx - h.x) * f;
       h.y += (ty - h.y) * f;
     }
@@ -1457,7 +1506,7 @@ function frame(now) {
     h.sel.classList.toggle('on', open);
     h.sel.classList.toggle('fl', h.phase === 'flash');
     if (open) {
-      const grow = h.phase === 'flash' || still ? 1 : Math.min(1, (now - h.t0) / (DRAG_MS * 0.7));
+      const grow = h.phase === 'flash' || still ? 1 : Math.min(1, (now - h.t0) / (dragMs * 0.7));
       const s = h.sel.style;
       s.transform = `translate(${r.x.toFixed(1)}px,${r.y.toFixed(1)}px)`;
       s.width = `${(r.w * grow).toFixed(1)}px`;
