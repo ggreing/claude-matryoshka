@@ -583,6 +583,7 @@ function toggleRequest(id) {
 /** Why a waiting memo has not been picked up yet, and who will. */
 function waitReason(t) {
   if (state.finished) return '완료를 눌러 아무도 맡지 않습니다';
+  if (t.capturing) return '참고 사이트를 찍는 중입니다';
   if (state.resting) return '쉬던 작업자를 깨우는 중입니다';
   if (t.for === 'worker') return '작업자가 곧 봅니다';
   const owner = t.file ? state.pieces.find((p) => p.file === t.file && (p.status === 'building' || p.status === 'polishing'))?.agent : null;
@@ -680,7 +681,10 @@ function renderMine(numbers) {
           const where = onPage
             ? `<button type="button" class="mw mwb" data-show-memo="${esc(t.id)}" title="화면에서 보기">${esc(whereOf(t))}${gone}</button>`
             : `<span class="mw">${esc(whereOf(t))}</span>`;
-          return `<div class="memo${t.status === 'done' ? ' done' : ''}${ui.litMemo === t.id ? ' lit' : ''}" data-memo="${esc(t.id)}"><span class="no${t.status === 'done' ? ' done' : ''}">${t.status === 'done' ? CHECK : n}</span><span class="mb"><span class="mt">${esc(t.text)}</span>${where}</span>${st}</div>`;
+          // The sites the memo points at, and whether the agent was given a picture of them.
+          const shots = (t.refs ?? []).filter((r) => r.shot).length;
+          const refs = t.refs?.length ? `<span class="mw">참고 사이트 ${t.refs.length}곳 · ${shots ? `화면 ${shots}장을 찍어 넘김` : '화면을 찍지 못해 주소만 넘김'}</span>` : '';
+          return `<div class="memo${t.status === 'done' ? ' done' : ''}${ui.litMemo === t.id ? ' lit' : ''}" data-memo="${esc(t.id)}"><span class="no${t.status === 'done' ? ' done' : ''}">${t.status === 'done' ? CHECK : n}</span><span class="mb"><span class="mt">${esc(t.text)}</span>${where}${refs}</span>${st}</div>`;
         })
         .join('')
     : '<p class="empty">아직 남긴 메모가 없습니다. 미리보기에서 고칠 곳을 누르거나, 기획서의 항목이나 조각 옆의 “메모”를 누르거나, 아래에 적으면 작업을 멈추지 않고 반영합니다.</p>');

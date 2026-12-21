@@ -198,6 +198,10 @@ export interface Task {
   check?: { source: ProblemSource; line: number | null };
   /** A memo the Worker handed on: the id of the user's memo this is the part of, for this file. */
   from?: string;
+  /** A memo's reference sites, and the picture taken of each (an absolute path, or null when none could be taken). */
+  refs?: { url: string; shot: string | null }[];
+  /** The reference sites are still being pictured: the memo waits until they are. */
+  capturing?: boolean;
   /** For a sync: the shared files that changed, and the names in them the piece's file uses. */
   sync?: { files: string[]; names: string[] };
   summary: string | null;

@@ -4,7 +4,8 @@ import http from 'node:http';
 import path from 'node:path';
 import type { PreviewSnapshot, RequestEntry } from './preview.js';
 import { gist, type Trace } from './trace.js';
-import { Project, ProjectError } from './store.js';
+import { Project, ProjectError, referenceSites } from './store.js';
+import type { Capture } from './capture.js';
 import type { Anchor, EditAt, Profile } from './types.js';
 
 export interface HttpHandle {
@@ -62,7 +63,7 @@ const PROFILE_VALUES = {
  * must be a loopback name (protects against DNS rebinding). The hooks read the same token
  * from `.matryoshka/server.json`, which is written when the server starts.
  */
-export async function startHttp(project: Project, opts: { uiDir: string; port?: number; preview?: PreviewLike; trace?: Trace }): Promise<HttpHandle> {
+export async function startHttp(project: Project, opts: { uiDir: string; port?: number; preview?: PreviewLike; trace?: Trace; capture?: Capture }): Promise<HttpHandle> {
   const trace = opts.trace ?? null;
   const token = randomBytes(16).toString('hex');
   const sseClients = new Set<http.ServerResponse>();
@@ -205,7 +206,20 @@ export async function startHttp(project: Project, opts: { uiDir: string; port?: 
       return json(res, 200, { ok: true });
     }
     if (route === 'POST /api/memos') {
-      const task = project.addMemo(String(body.text ?? ''), parseAnchor(body.anchor));
+      const text = String(body.text ?? '');
+      const sites = opts.capture ? referenceSites(text) : [];
+      const task = project.addMemo(text, parseAnchor(body.anchor), { capturing: sites.length > 0 });
+      // Pictures of the sites the memo points at, for the agent that takes it.
+      if (opts.capture && sites.length > 0) {
+        const take = opts.capture;
+        void Promise.all(
+          sites.map(async (url, i) => {
+            const file = path.join(project.metaDir, 'refs', `${task.id}-${i + 1}.png`);
+            const ok = await take(url, file).catch(() => false);
+            return { url, shot: ok ? file : null };
+          }),
+        ).then((refs) => project.attachRefs(task.id, refs));
+      }
       return json(res, 200, { ok: true, id: task.id });
     }
     if (route === 'POST /api/problems') {

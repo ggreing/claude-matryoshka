@@ -20,7 +20,7 @@ All tools named below belong to this plugin's `mx` MCP server.
 
 ## Steps
 
-1. Call `start_project` with the user's request, in their words. If the text above is empty, ask what they want to build and stop.
+1. Call `start_project` with the user's request, in their words, or with an empty `request` if the text above is empty: a project already in this folder is then resumed. Only if it answers that there is nothing to resume, ask what they want to build and stop.
 2. Tell the user, in two or three short lines:
    - the workspace has opened in their browser (give the `workspace` address in case it did not),
    - to press Shift+Tab once so file edits are accepted without asking, and to choose "always allow" the first time a Matryoshka tool asks for permission. Without this, every agent's question lands in this terminal.

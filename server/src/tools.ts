@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
-import { Project, ProjectError, type NextWork } from './store.js';
+import { Project, ProjectError, referenceView, type NextWork } from './store.js';
 import { gist, type Trace } from './trace.js';
 import { MAX_AGENTS, type Decision, type Piece, type Task } from './types.js';
 
@@ -86,6 +86,7 @@ const CHECK_WHERE = {
 
 function taskView(t: Task) {
   const el = pressed(t);
+  const refs = referenceView(t);
   return {
     id: t.id,
     kind: t.kind,
@@ -103,6 +104,7 @@ function taskView(t: Task) {
           },
         }
       : {}),
+    ...(refs ? { reference_sites: refs } : {}),
     ...(t.check ? { error_seen: { where: CHECK_WHERE[t.check.source], line: t.check.line } } : {}),
     ...(t.anchor?.request
       ? {

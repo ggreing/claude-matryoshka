@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { Project, type NextWork } from '../src/store.js';
+import { Project, referenceSites, type NextWork } from '../src/store.js';
 import { type ActivityLine, buildRecord } from '../src/record.js';
 
 let dir: string;
@@ -416,6 +416,12 @@ describe('memo = task', () => {
     expect(p.workerWork()).toBeNull();
     p.resolveTask(0, memo.id, '결제를 뺌');
     expect(p.snapshot().tasks[0]!.status).toBe('done');
+  });
+
+  it('finds the web addresses a memo gives as references', () => {
+    expect(referenceSites('https://nodejs.org/en 사이트처럼, 그리고 http://a.kr/x?y=1.')).toEqual(['https://nodejs.org/en', 'http://a.kr/x?y=1']);
+    expect(referenceSites('(참고: https://b.com/c) https://b.com/c')).toEqual(['https://b.com/c']);
+    expect(referenceSites('주소 없음')).toEqual([]);
   });
 
   it('rejects empty and oversized memos and unknown places', () => {

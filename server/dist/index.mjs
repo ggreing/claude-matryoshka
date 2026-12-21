@@ -3262,8 +3262,8 @@ var require_utils = __commonJS({
       }
       return ind;
     }
-    function removeDotSegments(path8) {
-      let input2 = path8;
+    function removeDotSegments(path9) {
+      let input2 = path9;
       const output2 = [];
       let nextSlash = -1;
       let len = 0;
@@ -3337,11 +3337,11 @@ var require_utils = __commonJS({
       }
       return output2.join("");
     }
-    function removeDotSegmentsRelative(path8) {
-      if (path8 === "" || path8[0] === "/") {
-        return removeDotSegments(path8);
+    function removeDotSegmentsRelative(path9) {
+      if (path9 === "" || path9[0] === "/") {
+        return removeDotSegments(path9);
       }
-      const segments = path8.split("/");
+      const segments = path9.split("/");
       const last = segments.length - 1;
       const output2 = [];
       let trailingDirectory = false;
@@ -3704,8 +3704,8 @@ var require_schemes = __commonJS({
       }
       if (wsComponent.resourceName) {
         const queryIndex = wsComponent.resourceName.indexOf("?");
-        const path8 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
-        wsComponent.path = path8 && path8 !== "/" ? path8 : void 0;
+        const path9 = queryIndex === -1 ? wsComponent.resourceName : wsComponent.resourceName.slice(0, queryIndex);
+        wsComponent.path = path9 && path9 !== "/" ? path9 : void 0;
         wsComponent.query = queryIndex === -1 ? void 0 : wsComponent.resourceName.slice(queryIndex + 1);
         wsComponent.resourceName = void 0;
       }
@@ -7242,12 +7242,12 @@ var require_dist = __commonJS({
         throw new Error(`Unknown format "${name}"`);
       return f;
     };
-    function addFormats(ajv, list, fs8, exportName) {
+    function addFormats(ajv, list, fs9, exportName) {
       var _a3;
       var _b;
       (_a3 = (_b = ajv.opts.code).formats) !== null && _a3 !== void 0 ? _a3 : _b.formats = (0, codegen_1._)`require("ajv-formats/dist/formats").${exportName}`;
       for (const f of list)
-        ajv.addFormat(f, fs8[f]);
+        ajv.addFormat(f, fs9[f]);
     }
     module.exports = exports = formatsPlugin;
     Object.defineProperty(exports, "__esModule", { value: true });
@@ -7256,8 +7256,8 @@ var require_dist = __commonJS({
 });
 
 // server/src/index.ts
-import fs7 from "node:fs";
-import path7 from "node:path";
+import fs8 from "node:fs";
+import path8 from "node:path";
 import { fileURLToPath } from "node:url";
 
 // node_modules/zod/v3/helpers/util.js
@@ -7634,8 +7634,8 @@ function getErrorMap() {
 
 // node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
-  const { data, path: path8, errorMaps, issueData } = params;
-  const fullPath = [...path8, ...issueData.path || []];
+  const { data, path: path9, errorMaps, issueData } = params;
+  const fullPath = [...path9, ...issueData.path || []];
   const fullIssue = {
     ...issueData,
     path: fullPath
@@ -7750,11 +7750,11 @@ var errorUtil;
 
 // node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
-  constructor(parent, value, path8, key) {
+  constructor(parent, value, path9, key) {
     this._cachedPath = [];
     this.parent = parent;
     this.data = value;
-    this._path = path8;
+    this._path = path9;
     this._key = key;
   }
   get path() {
@@ -11709,10 +11709,10 @@ function mergeDefs(...defs) {
 function cloneDef(schema) {
   return mergeDefs(schema._zod.def);
 }
-function getElementAtPath(obj, path8) {
-  if (!path8)
+function getElementAtPath(obj, path9) {
+  if (!path9)
     return obj;
-  return path8.reduce((acc, key) => acc?.[key], obj);
+  return path9.reduce((acc, key) => acc?.[key], obj);
 }
 function promiseAllObject(promisesObj) {
   const keys = Object.keys(promisesObj);
@@ -12052,11 +12052,11 @@ function explicitlyAborted(x, startIndex = 0) {
   }
   return false;
 }
-function prefixIssues(path8, issues) {
+function prefixIssues(path9, issues) {
   return issues.map((iss) => {
     var _a3;
     (_a3 = iss).path ?? (_a3.path = []);
-    iss.path.unshift(path8);
+    iss.path.unshift(path9);
     return iss;
   });
 }
@@ -12518,16 +12518,16 @@ function flattenError(error62, mapper = (issue2) => issue2.message) {
 }
 function formatError(error62, mapper = (issue2) => issue2.message) {
   const fieldErrors = { _errors: [] };
-  const processError = (error63, path8 = []) => {
+  const processError = (error63, path9 = []) => {
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path8, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path9, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path8, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path9, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path8, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path9, ...issue2.path]);
       } else {
-        const fullpath = [...path8, ...issue2.path];
+        const fullpath = [...path9, ...issue2.path];
         if (fullpath.length === 0) {
           fieldErrors._errors.push(mapper(issue2));
         } else {
@@ -12566,17 +12566,17 @@ function formatError(error62, mapper = (issue2) => issue2.message) {
 }
 function treeifyError(error62, mapper = (issue2) => issue2.message) {
   const result = { errors: [] };
-  const processError = (error63, path8 = []) => {
+  const processError = (error63, path9 = []) => {
     var _a3;
     for (const issue2 of error63.issues) {
       if (issue2.code === "invalid_union" && issue2.errors.length) {
-        issue2.errors.map((issues) => processError({ issues }, [...path8, ...issue2.path]));
+        issue2.errors.map((issues) => processError({ issues }, [...path9, ...issue2.path]));
       } else if (issue2.code === "invalid_key") {
-        processError({ issues: issue2.issues }, [...path8, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path9, ...issue2.path]);
       } else if (issue2.code === "invalid_element") {
-        processError({ issues: issue2.issues }, [...path8, ...issue2.path]);
+        processError({ issues: issue2.issues }, [...path9, ...issue2.path]);
       } else {
-        const fullpath = [...path8, ...issue2.path];
+        const fullpath = [...path9, ...issue2.path];
         if (fullpath.length === 0) {
           result.errors.push(mapper(issue2));
           continue;
@@ -12615,8 +12615,8 @@ function treeifyError(error62, mapper = (issue2) => issue2.message) {
 }
 function toDotPath(_path) {
   const segs = [];
-  const path8 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
-  for (const seg of path8) {
+  const path9 = _path.map((seg) => typeof seg === "object" ? seg.key : seg);
+  for (const seg of path9) {
     if (typeof seg === "number")
       segs.push(`[${seg}]`);
     else if (typeof seg === "symbol")
@@ -28167,11 +28167,11 @@ function normalizeObjectSchema(schema) {
   }
   return void 0;
 }
-function getDotPath(path8) {
-  if (path8.length === 0) {
+function getDotPath(path9) {
+  if (path9.length === 0) {
     return "object root";
   }
-  return path8.reduce((acc, seg, index) => {
+  return path9.reduce((acc, seg, index) => {
     if (index === 0) {
       return String(seg);
     }
@@ -30398,13 +30398,13 @@ function resolveRef(ref, ctx) {
   if (!ref.startsWith("#")) {
     throw new Error("External $ref is not supported, only local refs (#/...) are allowed");
   }
-  const path8 = ref.slice(1).split("/").filter(Boolean);
-  if (path8.length === 0) {
+  const path9 = ref.slice(1).split("/").filter(Boolean);
+  if (path9.length === 0) {
     return ctx.rootSchema;
   }
   const defsKey = ctx.version === "draft-2020-12" ? "$defs" : "definitions";
-  if (path8[0] === defsKey) {
-    const key = path8[1] === void 0 ? void 0 : decodeJSONPointerSegment(path8[1]);
+  if (path9[0] === defsKey) {
+    const key = path9[1] === void 0 ? void 0 : decodeJSONPointerSegment(path9[1]);
     if (!key || !ctx.defs[key]) {
       throw new Error(`Reference not found: ${ref}`);
     }
@@ -36987,6 +36987,20 @@ var CHECKS_OPEN = 5;
 var PROBLEMS_KEPT = 40;
 var WORKER_FILE_SET = new Set(WORKER_FILES);
 var isWorkerFile = (rel) => rel !== null && WORKER_FILE_SET.has(rel);
+function referenceSites(text) {
+  const found = text.match(/https?:\/\/[^\s<>"'()]+/g) ?? [];
+  return [...new Set(found.map((u) => u.replace(/[.,;:!?。，]+$/, "")).filter((u) => u.length <= 300))].slice(0, 3);
+}
+function referenceFirst(shots) {
+  return (shots.length ? "First look at each screenshot with the Read tool: it is a picture of the site as it looks (reading it is allowed, although it is under .matryoshka/). Take from it what the memo is about: layout, colours, fonts, spacing. For the wording, open the address with WebFetch, which returns the page as text, not its look. " : "No picture of the site could be taken. Open each address with WebFetch and ask it for what the memo is about; it returns the page as text, not its look. ") + `WebFetch may be a deferred tool: then load it first with ToolSearch, query "select:WebFetch". Follow the site in this app's own content: copy no text, image or logo, and load nothing from the site. Say in your summary what you took from it, or that it could not be opened.`;
+}
+function referenceView(t) {
+  if (t.kind !== "memo") return null;
+  const addresses = t.refs ? t.refs.map((r) => r.url) : referenceSites(t.text);
+  if (addresses.length === 0) return null;
+  const screenshots = (t.refs ?? []).flatMap((r) => r.shot ? [r.shot] : []);
+  return { addresses, screenshots, do_this_first: referenceFirst(screenshots) };
+}
 function routeFileFor(requestPath) {
   const m = /^\/api\/([A-Za-z0-9_-]+)(?:[/?#]|$)/.exec(requestPath);
   return m ? `backend/routes/${m[1]}.ts` : null;
@@ -37057,6 +37071,7 @@ var Project = class extends EventEmitter {
         this.state.spans ??= [];
         for (const span of this.state.spans) span.to ??= this.state.updatedAt;
         for (const t of this.state.tasks) {
+          if (t.capturing) t.capturing = false;
           if (t.status === "working" && t.agent === 0) {
             t.status = "waiting";
             t.agent = null;
@@ -37168,8 +37183,11 @@ var Project = class extends EventEmitter {
     this.say("user", "finished", {});
     this.commit({ type: "finished" });
   }
-  /** A memo becomes a task at once. Work does not stop for it. */
-  addMemo(text, anchor2 = null) {
+  /**
+   * A memo becomes a task at once. Work does not stop for it. With `capturing`, its reference
+   * sites are being pictured: nobody takes it until `attachRefs` (or a restart) says they are.
+   */
+  addMemo(text, anchor2 = null, opts = {}) {
     const s = this.require();
     const trimmed = text.trim();
     if (!trimmed) throw new ProjectError("The memo is empty.");
@@ -37200,6 +37218,7 @@ var Project = class extends EventEmitter {
       // about a request no route file answers yet, and one about a file only the Worker edits.
       for: s.stage === "start" || s.stage === "planning" || anchor2?.request && !file2 || isWorkerFile(file2) ? "worker" : "agent"
     });
+    if (opts.capturing) task.capturing = true;
     this.say("user", "memo", { task: task.id });
     this.commit({ type: "memo_added", id: task.id, file: file2 });
     return structuredClone(task);
@@ -37345,7 +37364,7 @@ var Project = class extends EventEmitter {
       s.resting = false;
       this.commit(null);
     }
-    const mine = s.tasks.filter((t) => t.for === "worker" && t.status === "waiting");
+    const mine = s.tasks.filter((t) => t.for === "worker" && t.status === "waiting" && !t.capturing);
     if (mine.length > 0) {
       const now = this.iso();
       for (const t of mine) {
@@ -37357,8 +37376,8 @@ var Project = class extends EventEmitter {
       this.commit({ type: "tasks_taken", agent: 0, ids: mine.map((t) => t.id) });
       return { status: "tasks", tasks: structuredClone(mine) };
     }
-    const spawn3 = this.spawnNow();
-    if (spawn3) return { status: "spawn", ...spawn3 };
+    const spawn4 = this.spawnNow();
+    if (spawn4) return { status: "spawn", ...spawn4 };
     const stage = this.buildStage();
     if (stage && s.stageDoneTold !== stage && this.stageIsDone(stage)) {
       s.stageDoneTold = stage;
@@ -38091,6 +38110,14 @@ ${this.memoLine(t)}`).join("")
       block: (this.busy() ? "Matryoshka is still running: agents are working or work is waiting. " : "The workspace is still open and the user can leave a memo at any moment. ") + 'Do not end your turn and do not write a closing summary: call the wait_for_work tool, act on its result, and keep calling it until it returns "finished" or "rest". Only if the user told you in this conversation to stop, stop.'
     };
   }
+  /** The pictures of a memo's reference sites are taken (or could not be): the memo can be taken now. */
+  attachRefs(id, refs) {
+    const t = this.state?.tasks.find((x) => x.id === id);
+    if (!t) return;
+    t.refs = refs.slice(0, 3);
+    t.capturing = false;
+    this.commit({ type: "refs", task: id, shots: refs.filter((r) => r.shot).length });
+  }
   /** The main conversation is at work: the user wrote to it, or it used a tool the hooks see. */
   workerActive() {
     this.turnEnded = false;
@@ -38162,7 +38189,7 @@ ${this.memoLine(t)}`).join("")
   workerHasWork() {
     const s = this.require();
     if (s.finished) return true;
-    if (s.tasks.some((t) => t.for === "worker" && t.status === "waiting")) return true;
+    if (s.tasks.some((t) => t.for === "worker" && t.status === "waiting" && !t.capturing)) return true;
     if (this.agentsToSpawn().length > 0) return true;
     const stage = this.buildStage();
     return stage !== null && s.stageDoneTold !== stage && this.stageIsDone(stage);
@@ -38228,7 +38255,7 @@ ${this.memoLine(t)}`).join("")
   }
   /** A waiting task agent `n` may take (any agent when `n` is null). */
   takeable(t, n) {
-    if (t.status !== "waiting" || t.for !== "agent") return false;
+    if (t.status !== "waiting" || t.for !== "agent" || t.capturing) return false;
     if (t.file === null) return true;
     if (this.waitingPieceFor(t.file)) return false;
     const owner = this.fileOwner(t.file);
@@ -38288,12 +38315,14 @@ ${this.memoLine(t)}`).join("")
   memoLine(t) {
     const lines = t.anchor?.source ? /:(\d+):(\d+)$/.exec(t.anchor.source) : null;
     const on = lines ? ` [left on ${t.anchor?.tag ? `the <${t.anchor.tag}>` : "one element"}${t.anchor?.text ? ` that reads "${t.anchor.text}"` : ""}, at ${lines[1] === lines[2] ? `line ${lines[1]}` : `lines ${lines[1]} to ${lines[2]}`} of ${t.file ?? "its file"} when the memo was left${(t.anchor?.of ?? 1) > 1 ? `, number ${(t.anchor?.nth ?? 0) + 1} of the ${t.anchor?.of} those lines drew (a memo about how it looks is about all of them)` : ""}: the memo is about that element]` : "";
-    return `- ${t.id}: ${t.text}${on}${t.note ? ` (from the agent that looked into it: ${t.note})` : ""}`;
+    const refs = referenceView(t);
+    const sites = refs ? ` [reference sites: ${refs.addresses.join(", ")}${refs.screenshots.length ? `; screenshots: ${refs.screenshots.join(", ")}` : ""}. ${refs.do_this_first}]` : "";
+    return `- ${t.id}: ${t.text}${on}${t.note ? ` (from the agent that looked into it: ${t.note})` : ""}${sites}`;
   }
   /** Hand waiting tasks about a file to the agent that is editing that file. */
   deliverToOwner(n) {
     const s = this.require();
-    const mine = s.tasks.filter((t) => t.status === "waiting" && t.for === "agent" && t.file !== null && this.fileOwner(t.file) === n);
+    const mine = s.tasks.filter((t) => t.status === "waiting" && t.for === "agent" && !t.capturing && t.file !== null && this.fileOwner(t.file) === n);
     for (const t of mine) this.assign(t, n);
     return mine;
   }
@@ -38620,7 +38649,19 @@ data: ${JSON.stringify(payload())}
       return json2(res, 200, { ok: true });
     }
     if (route === "POST /api/memos") {
-      const task = project2.addMemo(String(body.text ?? ""), parseAnchor(body.anchor));
+      const text = String(body.text ?? "");
+      const sites = opts.capture ? referenceSites(text) : [];
+      const task = project2.addMemo(text, parseAnchor(body.anchor), { capturing: sites.length > 0 });
+      if (opts.capture && sites.length > 0) {
+        const take = opts.capture;
+        void Promise.all(
+          sites.map(async (url3, i) => {
+            const file2 = path3.join(project2.metaDir, "refs", `${task.id}-${i + 1}.png`);
+            const ok2 = await take(url3, file2).catch(() => false);
+            return { url: url3, shot: ok2 ? file2 : null };
+          })
+        ).then((refs) => project2.attachRefs(task.id, refs));
+      }
       return json2(res, 200, { ok: true, id: task.id });
     }
     if (route === "POST /api/problems") {
@@ -39304,9 +39345,71 @@ function sameDependencies(a, b) {
 }
 var message = (err) => err instanceof Error ? err.message : String(err);
 
-// server/src/tools.ts
+// server/src/capture.ts
+import { spawn as spawn3 } from "node:child_process";
 import fs6 from "node:fs";
+import os from "node:os";
 import path6 from "node:path";
+function captureBrowser(env = process.env, platform = process.platform) {
+  if (env.MATRYOSHKA_CAPTURE === "off") return null;
+  return env.MATRYOSHKA_CAPTURE_BROWSER || findAppBrowser(platform, env);
+}
+function captureArgs(url2, file2, profile, asRoot) {
+  return [
+    ...asRoot ? ["--no-sandbox"] : [],
+    "--headless=new",
+    "--disable-gpu",
+    "--hide-scrollbars",
+    "--mute-audio",
+    "--no-first-run",
+    "--no-default-browser-check",
+    "--disable-extensions",
+    `--user-data-dir=${profile}`,
+    "--window-size=1280,1600",
+    "--virtual-time-budget=8000",
+    `--screenshot=${file2}`,
+    url2
+  ];
+}
+function browserCapture(browser, timeoutMs = 3e4) {
+  return (url2, file2) => new Promise((resolve) => {
+    let parsed;
+    try {
+      parsed = new URL(url2);
+    } catch {
+      return resolve(false);
+    }
+    if (parsed.protocol !== "http:" && parsed.protocol !== "https:") return resolve(false);
+    fs6.mkdirSync(path6.dirname(file2), { recursive: true });
+    fs6.rmSync(file2, { force: true });
+    const profile = fs6.mkdtempSync(path6.join(os.tmpdir(), "mx-capture-"));
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(timer);
+      try {
+        fs6.rmSync(profile, { recursive: true, force: true });
+      } catch {
+      }
+      let ok2 = false;
+      try {
+        ok2 = fs6.statSync(file2).size > 0;
+      } catch {
+        ok2 = false;
+      }
+      resolve(ok2);
+    };
+    const child = spawn3(browser, captureArgs(parsed.href, file2, profile, process.getuid?.() === 0), { stdio: "ignore" });
+    const timer = setTimeout(() => child.kill("SIGKILL"), timeoutMs);
+    child.once("error", finish);
+    child.once("exit", finish);
+  });
+}
+
+// server/src/tools.ts
+import fs7 from "node:fs";
+import path7 from "node:path";
 var BACKEND_NOTE = "The plan has an API, so the app's server is in place too: backend/main.ts (serves each backend/routes/<name>.ts at /api/<name>), backend/db.ts (SQLite in .data/app.db), backend/schema.sql, backend/seed.ts, and src/api/http.ts for the screens. Before add_pieces, write the shared files yourself: src/api/contract.ts, src/api/client.ts, schema.sql, seed.ts, and one route file per group of the API answering 501 for now. Only you may edit src/api/ and backend/main.ts, db.ts, schema.sql, seed.ts. The dev server runs the app's server and starts it again when its files change: do not run it yourself.";
 var agentNo = external_exports.number().int().min(1).max(MAX_AGENTS).describe("Your agent number, as given in the message that started you.");
 var timeoutSec = external_exports.number().int().min(1).optional().describe("How long this call may block. Default and maximum: 100.");
@@ -39346,6 +39449,7 @@ var CHECK_WHERE = {
 };
 function taskView(t) {
   const el = pressed(t);
+  const refs = referenceView(t);
   return {
     id: t.id,
     kind: t.kind,
@@ -39361,6 +39465,7 @@ function taskView(t) {
         ...el.of > 1 ? { those_lines_drew: el.of, it_was_number: el.nth + 1 } : {}
       }
     } : {},
+    ...refs ? { reference_sites: refs } : {},
     ...t.check ? { error_seen: { where: CHECK_WHERE[t.check.source], line: t.check.line } } : {},
     ...t.anchor?.request ? {
       request_the_user_pointed_at: {
@@ -39554,7 +39659,7 @@ function registerTools(plain, ctx) {
       const backend = (project2.snapshot().plan?.api?.length ?? 0) > 0;
       const added = ctx.beginPreview({ backend });
       const withServer = added.some((f) => f.startsWith("backend/"));
-      const noServer = backend && !withServer && !fs6.existsSync(path6.join(project2.dir, "backend", "main.ts"));
+      const noServer = backend && !withServer && !fs7.existsSync(path7.join(project2.dir, "backend", "main.ts"));
       return {
         ok: true,
         app: {
@@ -39585,12 +39690,12 @@ function registerTools(plain, ctx) {
     ({ stage, screen, pieces, shared_instructions, note }) => run(() => {
       const created = project2.addPieces(stage, screen, pieces, { shared: shared_instructions, note });
       const list = created.map((p) => ({ id: p.id, name: p.name, file: p.file }));
-      const spawn3 = project2.spawnNow();
-      if (!spawn3) return { pieces: list, next: "Register the next screen of this stage with add_pieces, if there is one. When every screen is registered, call wait_for_work." };
+      const spawn4 = project2.spawnNow();
+      if (!spawn4) return { pieces: list, next: "Register the next screen of this stage with add_pieces, if there is one. When every screen is registered, call wait_for_work." };
       return {
         pieces: list,
         status: "start_agents",
-        agents: spawn3.agents,
+        agents: spawn4.agents,
         next: 'Start these agents now, before anything else: one matryoshka:builder subagent per number, all in a single message, in the background, each with the prompt exactly "You are agent <number>." and nothing else. They build this screen while you go on. Then register the next screen of this stage with add_pieces, if there is one. When every screen is registered, call wait_for_work.'
       };
     })
@@ -39815,20 +39920,22 @@ function registerTools(plain, ctx) {
 
 // server/src/index.ts
 var projectDir = process.env.MATRYOSHKA_PROJECT_DIR ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
-var here = path7.dirname(fileURLToPath(import.meta.url));
-var uiDir = path7.resolve(here, "../ui");
+var here = path8.dirname(fileURLToPath(import.meta.url));
+var uiDir = path8.resolve(here, "../ui");
 var maxWaitSec = Math.min(110, Math.max(1, Number(process.env.MATRYOSHKA_MAX_WAIT_SEC) || 100));
 var restAfterSec = Math.max(1, Number(process.env.MATRYOSHKA_REST_AFTER_SEC) || 180);
 var checkAfterMs = Math.max(100, Number(process.env.MATRYOSHKA_CHECK_AFTER_MS) || 6e3);
 var project = new Project(projectDir, { settleMs: checkAfterMs });
 var trace = /^(1|true|on)$/i.test(process.env.MATRYOSHKA_TRACE ?? "") ? fileTrace(project.metaDir) : void 0;
 var ui = null;
-var startUi = () => ui ??= startHttp(project, { uiDir, port: Number(process.env.MATRYOSHKA_PORT) || void 0, ...preview ? { preview } : {}, ...trace ? { trace } : {} });
+var captureWith = captureBrowser();
+var capture = captureWith ? browserCapture(captureWith) : void 0;
+var startUi = () => ui ??= startHttp(project, { uiDir, port: Number(process.env.MATRYOSHKA_PORT) || void 0, ...preview ? { preview } : {}, ...trace ? { trace } : {}, ...capture ? { capture } : {} });
 var preview = process.env.MATRYOSHKA_PREVIEW === "off" ? null : new Preview({
   projectDir,
-  templateDir: path7.resolve(here, "../../template"),
-  backendTemplateDir: path7.resolve(here, "../../template-backend"),
-  runner: path7.resolve(here, "../preview/runner.mjs"),
+  templateDir: path8.resolve(here, "../../template"),
+  backendTemplateDir: path8.resolve(here, "../../template-backend"),
+  runner: path8.resolve(here, "../preview/runner.mjs"),
   workspace: async () => new URL((await startUi()).url).origin,
   // A file that does not build is watched; it becomes a check task if it stays that way.
   onBuild: (word) => {
@@ -39883,7 +39990,7 @@ await server.connect(new StdioServerTransport());
 console.error(`[matryoshka] ready (project: ${projectDir})`);
 process.on("exit", () => {
   preview?.killNow();
-  if (ui) fs7.rmSync(path7.join(projectDir, ".matryoshka", "server.json"), { force: true });
+  if (ui) fs8.rmSync(path8.join(projectDir, ".matryoshka", "server.json"), { force: true });
 });
 for (const signal of ["SIGINT", "SIGTERM"]) {
   process.once(signal, () => {

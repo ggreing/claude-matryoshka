@@ -144,6 +144,8 @@ The workspace is currently in Korean.
 
 When the design stage begins, the app appears in the workspace. The first time takes as long as `npm ci` takes on your connection. Set `MATRYOSHKA_PREVIEW=off` before starting Claude Code to keep the server from copying, installing or running anything (you then see the piece board only), and `MATRYOSHKA_PREVIEW_PORT` to choose the app's port.
 
+A memo can point at a website ("https://nodejs.org/en 처럼 버튼을 바꿔 주세요"). The server first takes a picture of that page with the Chrome or Edge on your computer (headless, a fresh profile each time, at most 30 seconds), saves it in `.matryoshka/refs/`, and gives it to the agent with the memo, which looks at it before changing anything. `WebFetch` alone reads a page's words, not its look. `MATRYOSHKA_CAPTURE=off` takes no pictures; `MATRYOSHKA_CAPTURE_BROWSER` names another browser.
+
 To see what the server is asked, set `MATRYOSHKA_TRACE=1`. It then writes one line to `.matryoshka/trace.jsonl` for every tool call from the Worker and the agents, every hook report from Claude Code, every request from the workspace, every state it pushes to the workspace and every build the dev server reports. Texts are cut to 80 characters, the instructions given to agents are left out, and the workspace's token is removed. `MATRYOSHKA_CHECK_AFTER_MS` changes how long an error must stand before it becomes a task (6000 by default).
 
 ## What is in the box

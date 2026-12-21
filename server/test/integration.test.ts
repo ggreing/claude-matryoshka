@@ -70,6 +70,8 @@ beforeAll(async () => {
         MATRYOSHKA_NO_OPEN: '1',
         // The app's packages and dev server have a file of their own (preview-e2e.test.ts).
         MATRYOSHKA_PREVIEW: 'off',
+        // Pictures of reference sites are checked on their own (capture.test.ts), without the network.
+        MATRYOSHKA_CAPTURE: 'off',
         MATRYOSHKA_MAX_WAIT_SEC: '1',
         MATRYOSHKA_REST_AFTER_SEC: '1',
         MATRYOSHKA_CHECK_AFTER_MS: '300',
@@ -218,17 +220,17 @@ describe('one project, end to end', () => {
     await expect(call('finish_piece', { agent: 3, id: mine.get(3)!.id, summary: '' })).rejects.toThrow(/task_002/);
 
     // Through the hook instead, for agent 5.
-    await api('/api/memos', { text: '여백을 넓게', anchor: { piece: mine.get(5)!.id } });
+    await api('/api/memos', { text: '여백을 https://example.com/a 처럼 넓게', anchor: { piece: mine.get(5)!.id } });
     const after = await edit(5, mine.get(5)!.file);
-    expect(after!.hookSpecificOutput.additionalContext).toMatch(/task_003: 여백을 넓게/);
+    expect(after!.hookSpecificOutput.additionalContext).toMatch(/task_003: 여백을 https:\/\/example\.com\/a 처럼 넓게 \[reference sites: https:\/\/example\.com\/a\. No picture of the site could be taken\. Open each address with WebFetch.*select:WebFetch/);
 
     // About nothing in particular: the first agent to finish takes it, ahead of the waiting pieces.
-    await api('/api/memos', { text: '전체적으로 글자를 키워 주세요' });
+    await api('/api/memos', { text: '전체적으로 글자를 키워 주세요. 참고: https://nodejs.org/en.' });
     // An agent that guesses the name of the id argument is understood, and one that leaves it out is told.
     await expect(call('finish_piece', { agent: 9, summary: '오시는 길' })).rejects.toThrow(/as "id"/);
     await call('finish_piece', { agent: 9, piece_id: mine.get(9)!.id, summary: '오시는 길' });
     const memo = await call('next_task', { agent: 9 });
-    expect(memo).toMatchObject({ kind: 'memo', task: { id: 'task_004' } });
+    expect(memo).toMatchObject({ kind: 'memo', task: { id: 'task_004', reference_sites: { addresses: ['https://nodejs.org/en'], do_this_first: expect.stringMatching(/WebFetch.*ToolSearch/) } } });
     expect(memo.instructions).toMatch(/resolve_task with your number as agent, id "task_004"/);
     await call('resolve_task', { agent: 9, task_id: 'task_004', summary: '글자를 한 단계 키움' });
     expect(await call('next_task', { agent: 9 })).toMatchObject({ kind: 'piece', piece: { name: '조각 11' } });
@@ -472,7 +474,7 @@ describe('one project, end to end', () => {
       new StdioClientTransport({
         command: process.execPath,
         args: [bundle],
-        env: { ...(process.env as Record<string, string>), MATRYOSHKA_PROJECT_DIR: dir, MATRYOSHKA_NO_OPEN: '1' },
+        env: { ...(process.env as Record<string, string>), MATRYOSHKA_PROJECT_DIR: dir, MATRYOSHKA_NO_OPEN: '1', MATRYOSHKA_CAPTURE: 'off' },
       }),
     );
     for (let i = 0; i < 50 && !fs.existsSync(file); i++) await new Promise((r) => setTimeout(r, 100));

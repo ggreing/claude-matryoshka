@@ -46,6 +46,32 @@ const WORKER_FILE_SET: ReadonlySet<string> = new Set(WORKER_FILES);
 /** A shared file of an app with a server, which only the Worker edits. */
 export const isWorkerFile = (rel: string | null): boolean => rel !== null && WORKER_FILE_SET.has(rel);
 /** The route file that answers a request: /api/bookings/3 is answered by backend/routes/bookings.ts. */
+/** Web addresses the user gave in a memo, as references to look at (three at most). */
+export function referenceSites(text: string): string[] {
+  const found = text.match(/https?:\/\/[^\s<>"'()]+/g) ?? [];
+  return [...new Set(found.map((u) => u.replace(/[.,;:!?。，]+$/, '')).filter((u) => u.length <= 300))].slice(0, 3);
+}
+
+/** What an agent is told to do with a memo's reference sites before it changes anything. */
+export function referenceFirst(shots: string[]): string {
+  return (
+    (shots.length
+      ? 'First look at each screenshot with the Read tool: it is a picture of the site as it looks (reading it is allowed, although it is under .matryoshka/). Take from it what the memo is about: layout, colours, fonts, spacing. For the wording, open the address with WebFetch, which returns the page as text, not its look. '
+      : 'No picture of the site could be taken. Open each address with WebFetch and ask it for what the memo is about; it returns the page as text, not its look. ') +
+    'WebFetch may be a deferred tool: then load it first with ToolSearch, query "select:WebFetch". ' +
+    "Follow the site in this app's own content: copy no text, image or logo, and load nothing from the site. Say in your summary what you took from it, or that it could not be opened."
+  );
+}
+
+/** The reference sites of a task, with the pictures there are, as the agents are told about them. */
+export function referenceView(t: Task): { addresses: string[]; screenshots: string[]; do_this_first: string } | null {
+  if (t.kind !== 'memo') return null;
+  const addresses = t.refs ? t.refs.map((r) => r.url) : referenceSites(t.text);
+  if (addresses.length === 0) return null;
+  const screenshots = (t.refs ?? []).flatMap((r) => (r.shot ? [r.shot] : []));
+  return { addresses, screenshots, do_this_first: referenceFirst(screenshots) };
+}
+
 export function routeFileFor(requestPath: string): string | null {
   const m = /^\/api\/([A-Za-z0-9_-]+)(?:[/?#]|$)/.exec(requestPath);
   return m ? `backend/routes/${m[1]}.ts` : null;
@@ -191,6 +217,8 @@ export class Project extends EventEmitter {
         // The Worker of the earlier session is gone too: what it had taken is handed out again,
         // and it is told again when the stage is done.
         for (const t of this.state.tasks) {
+          // Pictures being taken when the earlier session ended are not coming.
+          if (t.capturing) t.capturing = false;
           if (t.status === 'working' && t.agent === 0) {
             t.status = 'waiting';
             t.agent = null;
@@ -316,8 +344,11 @@ export class Project extends EventEmitter {
     this.commit({ type: 'finished' });
   }
 
-  /** A memo becomes a task at once. Work does not stop for it. */
-  addMemo(text: string, anchor: Anchor | null = null): Task {
+  /**
+   * A memo becomes a task at once. Work does not stop for it. With `capturing`, its reference
+   * sites are being pictured: nobody takes it until `attachRefs` (or a restart) says they are.
+   */
+  addMemo(text: string, anchor: Anchor | null = null, opts: { capturing?: boolean } = {}): Task {
     const s = this.require();
     const trimmed = text.trim();
     if (!trimmed) throw new ProjectError('The memo is empty.');
@@ -350,6 +381,7 @@ export class Project extends EventEmitter {
       // about a request no route file answers yet, and one about a file only the Worker edits.
       for: s.stage === 'start' || s.stage === 'planning' || (anchor?.request && !file) || isWorkerFile(file) ? 'worker' : 'agent',
     });
+    if (opts.capturing) task.capturing = true;
     this.say('user', 'memo', { task: task.id });
     this.commit({ type: 'memo_added', id: task.id, file });
     return structuredClone(task);
@@ -513,7 +545,7 @@ export class Project extends EventEmitter {
       this.commit(null);
     }
 
-    const mine = s.tasks.filter((t) => t.for === 'worker' && t.status === 'waiting');
+    const mine = s.tasks.filter((t) => t.for === 'worker' && t.status === 'waiting' && !t.capturing);
     if (mine.length > 0) {
       const now = this.iso();
       for (const t of mine) {
@@ -1358,6 +1390,15 @@ export class Project extends EventEmitter {
     };
   }
 
+  /** The pictures of a memo's reference sites are taken (or could not be): the memo can be taken now. */
+  attachRefs(id: string, refs: { url: string; shot: string | null }[]): void {
+    const t = this.state?.tasks.find((x) => x.id === id);
+    if (!t) return;
+    t.refs = refs.slice(0, 3);
+    t.capturing = false;
+    this.commit({ type: 'refs', task: id, shots: refs.filter((r) => r.shot).length });
+  }
+
   /** The main conversation is at work: the user wrote to it, or it used a tool the hooks see. */
   workerActive(): void {
     this.turnEnded = false;
@@ -1440,7 +1481,7 @@ export class Project extends EventEmitter {
   workerHasWork(): boolean {
     const s = this.require();
     if (s.finished) return true;
-    if (s.tasks.some((t) => t.for === 'worker' && t.status === 'waiting')) return true;
+    if (s.tasks.some((t) => t.for === 'worker' && t.status === 'waiting' && !t.capturing)) return true;
     if (this.agentsToSpawn().length > 0) return true;
     const stage = this.buildStage();
     return stage !== null && s.stageDoneTold !== stage && this.stageIsDone(stage);
@@ -1519,7 +1560,7 @@ export class Project extends EventEmitter {
 
   /** A waiting task agent `n` may take (any agent when `n` is null). */
   private takeable(t: Task, n: number | null): boolean {
-    if (t.status !== 'waiting' || t.for !== 'agent') return false;
+    if (t.status !== 'waiting' || t.for !== 'agent' || t.capturing) return false;
     if (t.file === null) return true;
     // A task about a piece nobody has started goes to whoever builds that piece.
     if (this.waitingPieceFor(t.file)) return false;
@@ -1596,13 +1637,17 @@ export class Project extends EventEmitter {
           (t.anchor?.of ?? 1) > 1 ? `, number ${(t.anchor?.nth ?? 0) + 1} of the ${t.anchor?.of} those lines drew (a memo about how it looks is about all of them)` : ''
         }: the memo is about that element]`
       : '';
-    return `- ${t.id}: ${t.text}${on}${t.note ? ` (from the agent that looked into it: ${t.note})` : ''}`;
+    const refs = referenceView(t);
+    const sites = refs
+      ? ` [reference sites: ${refs.addresses.join(', ')}${refs.screenshots.length ? `; screenshots: ${refs.screenshots.join(', ')}` : ''}. ${refs.do_this_first}]`
+      : '';
+    return `- ${t.id}: ${t.text}${on}${t.note ? ` (from the agent that looked into it: ${t.note})` : ''}${sites}`;
   }
 
   /** Hand waiting tasks about a file to the agent that is editing that file. */
   private deliverToOwner(n: number): Task[] {
     const s = this.require();
-    const mine = s.tasks.filter((t) => t.status === 'waiting' && t.for === 'agent' && t.file !== null && this.fileOwner(t.file) === n);
+    const mine = s.tasks.filter((t) => t.status === 'waiting' && t.for === 'agent' && !t.capturing && t.file !== null && this.fileOwner(t.file) === n);
     for (const t of mine) this.assign(t, n);
     return mine;
   }
