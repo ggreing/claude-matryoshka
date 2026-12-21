@@ -180,6 +180,10 @@ export class Project extends EventEmitter {
   private wakerId: string | null = null;
   /** The user left a memo while this server ran: they are using the workspace now. */
   private memoHeard = false;
+  /** This session started or resumed the project (start_project). */
+  private ranHere = false;
+  /** The main conversation is answering something the user typed in the terminal, not running the build. */
+  private userTurn = false;
   private readonly clock: () => number;
   private readonly staleMs: number;
   private readonly settleMs: number;
@@ -265,6 +269,7 @@ export class Project extends EventEmitter {
 
   /** Start a new project, or return the existing one untouched. */
   init(request: string): { resumed: boolean } {
+    this.ranHere = true;
     if (this.state) {
       this.state.resting = false;
       this.state.finished = false;
@@ -539,6 +544,7 @@ export class Project extends EventEmitter {
     this.stopAsked = false;
     this.attended = true;
     this.turnEnded = false;
+    this.userTurn = false;
     if (s.finished) return { status: 'finished' };
     if (s.resting) {
       s.resting = false;
@@ -1368,6 +1374,7 @@ export class Project extends EventEmitter {
     const s = this.state;
     const ends = (): {} => {
       this.turnEnded = true;
+      this.userTurn = false;
       this.emit('change');
       return {};
     };
@@ -1402,6 +1409,27 @@ export class Project extends EventEmitter {
   /** The main conversation is at work: the user wrote to it, or it used a tool the hooks see. */
   workerActive(): void {
     this.turnEnded = false;
+  }
+
+  /** The user typed in the terminal. `own`: their own words, not the command that starts Matryoshka. */
+  userPrompt(own: boolean): void {
+    this.userTurn = own;
+  }
+
+  /**
+   * The Worker is about to run a shell command. While it runs the build, it is sent to the file
+   * tools instead: a shell command stops for the user's permission in a terminal the user is
+   * not watching, and the build waits. What the user asks for in the terminal is left alone, and
+   * so is a session that is not running the project.
+   */
+  hookPreBash(): { deny?: string } {
+    const s = this.state;
+    if (!s || s.finished || this.userTurn || !(this.attended || this.ranHere)) return {};
+    return {
+      deny:
+        'Matryoshka is running: do not use shell commands. Write and change files with the Write and Edit tools (several in one message is fine), and look with Read, Grep and Glob. ' +
+        'A shell command stops and asks the user for permission in this terminal, which they are not watching, and the whole build waits. The server installs packages and runs the app itself.',
+    };
   }
 
   /**

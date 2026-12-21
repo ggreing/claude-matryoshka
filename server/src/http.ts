@@ -379,6 +379,11 @@ function hook(project: Project, body: Record<string, unknown>): Record<string, u
       return project.hookSubagentStop(agentId);
     case 'stop':
       return project.hookStop();
+    case 'prompt':
+      if (!agentId) project.userPrompt(body.own === true);
+      return {};
+    case 'pre_bash':
+      return agentId ? {} : project.hookPreBash();
     default:
       return {};
   }

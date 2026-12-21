@@ -37040,6 +37040,10 @@ var Project = class extends EventEmitter {
   wakerId = null;
   /** The user left a memo while this server ran: they are using the workspace now. */
   memoHeard = false;
+  /** This session started or resumed the project (start_project). */
+  ranHere = false;
+  /** The main conversation is answering something the user typed in the terminal, not running the build. */
+  userTurn = false;
   clock;
   staleMs;
   settleMs;
@@ -37111,6 +37115,7 @@ var Project = class extends EventEmitter {
   }
   /** Start a new project, or return the existing one untouched. */
   init(request) {
+    this.ranHere = true;
     if (this.state) {
       this.state.resting = false;
       this.state.finished = false;
@@ -37359,6 +37364,7 @@ var Project = class extends EventEmitter {
     this.stopAsked = false;
     this.attended = true;
     this.turnEnded = false;
+    this.userTurn = false;
     if (s.finished) return { status: "finished" };
     if (s.resting) {
       s.resting = false;
@@ -38094,6 +38100,7 @@ ${this.memoLine(t)}`).join("")
     const s = this.state;
     const ends = () => {
       this.turnEnded = true;
+      this.userTurn = false;
       this.emit("change");
       return {};
     };
@@ -38121,6 +38128,23 @@ ${this.memoLine(t)}`).join("")
   /** The main conversation is at work: the user wrote to it, or it used a tool the hooks see. */
   workerActive() {
     this.turnEnded = false;
+  }
+  /** The user typed in the terminal. `own`: their own words, not the command that starts Matryoshka. */
+  userPrompt(own2) {
+    this.userTurn = own2;
+  }
+  /**
+   * The Worker is about to run a shell command. While it runs the build, it is sent to the file
+   * tools instead: a shell command stops for the user's permission in a terminal the user is
+   * not watching, and the build waits. What the user asks for in the terminal is left alone, and
+   * so is a session that is not running the project.
+   */
+  hookPreBash() {
+    const s = this.state;
+    if (!s || s.finished || this.userTurn || !(this.attended || this.ranHere)) return {};
+    return {
+      deny: "Matryoshka is running: do not use shell commands. Write and change files with the Write and Edit tools (several in one message is fine), and look with Read, Grep and Glob. A shell command stops and asks the user for permission in this terminal, which they are not watching, and the whole build waits. The server installs packages and runs the app itself."
+    };
   }
   /**
    * A waker started: the Stop hook runs one in the background each time the main
@@ -38798,6 +38822,11 @@ function hook(project2, body) {
       return project2.hookSubagentStop(agentId);
     case "stop":
       return project2.hookStop();
+    case "prompt":
+      if (!agentId) project2.userPrompt(body.own === true);
+      return {};
+    case "pre_bash":
+      return agentId ? {} : project2.hookPreBash();
     default:
       return {};
   }

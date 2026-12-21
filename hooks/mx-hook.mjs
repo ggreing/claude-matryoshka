@@ -5,11 +5,14 @@
 //                refuse an edit to a file another agent is editing, and tell the server
 //                who is about to edit what.
 //   PreToolUse   on the `join` tool: tie the subagent's id to its agent number.
+//   PreToolUse   on Bash: send the Worker to the file tools while it runs the build (a shell
+//                command waits for the user's permission in a terminal nobody watches).
 //   PostToolUse  on file-writing tools: tell the server the edit is done, and slip a memo
 //                the user left about that file into the agent's context.
 //   SubagentStop keep an agent going while it holds unfinished work or more is waiting.
 //   Stop         ask the Worker once to keep waiting while the project is running.
-//   UserPromptSubmit  tell the server the main conversation is at work again.
+//   UserPromptSubmit  tell the server the main conversation is at work again, and whether
+//                it is answering the user's own words.
 //
 // The Stop hook also runs mx-wake.mjs in the background: it wakes the Worker when a memo
 // arrives after its turn has ended.
@@ -89,6 +92,12 @@ export async function handle(input, env = process.env, fetchImpl = fetch) {
         if (agentId && Number.isInteger(n)) await send({ event: 'join', agent: n });
         return null;
       }
+      if (tool === 'Bash') {
+        // A builder has no shell; with permissions bypassed the shell asks nobody, so it waits for nobody.
+        if (agentId || input.permission_mode === 'bypassPermissions') return null;
+        const reply = await send({ event: 'pre_bash' });
+        return typeof reply.deny === 'string' ? deny(reply.deny) : null;
+      }
       if (tool === 'Agent' || tool === 'Task') {
         // The Worker starting a builder: the server learns the request to start it was not let go by.
         const kind = String(input.tool_input?.subagent_type ?? '');
@@ -118,7 +127,8 @@ export async function handle(input, env = process.env, fetchImpl = fetch) {
       return typeof reply.block === 'string' ? { decision: 'block', reason: reply.block } : null;
     }
     case 'UserPromptSubmit': {
-      if (!agentId) await send({ event: 'prompt' });
+      // "/matryoshka:start …" runs the build; anything else the user types is theirs to ask.
+      if (!agentId) await send({ event: 'prompt', own: !/^\s*\/matryoshka:/.test(String(input.prompt ?? '')) });
       return null;
     }
     case 'Stop': {

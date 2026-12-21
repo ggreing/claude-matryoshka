@@ -143,8 +143,36 @@ describe('mx-hook', () => {
     expect(await hook({ hook_event_name: 'Stop', agent_id: 'a1' })).toBeNull();
   });
 
+  it('sends the Worker to the file tools instead of the shell while the build runs, but not the user', async () => {
+    const bash = (agent?: string) => hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: "cat > src/a.tsx <<'E'\nx\nE" }, ...(agent ? { agent_id: agent } : {}) });
+    const prompt = (text: string) => hook({ hook_event_name: 'UserPromptSubmit', prompt: text });
+    // This session started the project: the Worker is told why and what to use.
+    expect(await prompt('/matryoshka:start "빵집"')).toBeNull();
+    const denied = await bash();
+    expect(denied!.hookSpecificOutput).toMatchObject({ permissionDecision: 'deny', permissionDecisionReason: expect.stringMatching(/Write and Edit tools.*permission/) });
+    // A subagent's shell is not the Worker's (builders have no shell at all).
+    expect(await bash('a1')).toBeNull();
+    // Something the user asked in the terminal is theirs, until the Worker goes back to the build.
+    expect(await prompt('package.json 좀 보여 줘')).toBeNull();
+    expect(await bash()).toBeNull();
+    project.workerWork();
+    expect((await bash())!.hookSpecificOutput.permissionDecision).toBe('deny');
+    // With permissions bypassed the shell asks nobody: nothing to send the Worker away from.
+    expect(await hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' }, permission_mode: 'bypassPermissions' })).toBeNull();
+    // Finished: the shell is the user's again.
+    project.finish();
+    expect(await bash()).toBeNull();
+  });
+
+  it('leaves the shell alone in a session that only opened the folder of a project', async () => {
+    const fresh = new Project(dir);
+    expect(fresh.hookPreBash()).toEqual({});
+    fresh.init('');
+    expect(fresh.hookPreBash()).toHaveProperty('deny');
+  });
+
   it('ignores tools and events it does not handle', async () => {
-    expect(await hook({ hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command: 'ls' } })).toBeNull();
+    expect(await hook({ hook_event_name: 'PreToolUse', tool_name: 'Grep', tool_input: { pattern: 'x' } })).toBeNull();
     expect(await hook({ hook_event_name: 'PostToolUse', tool_name: 'Read', tool_input: { file_path: 'x' } })).toBeNull();
     expect(await hook({ hook_event_name: 'SessionStart' })).toBeNull();
   });
