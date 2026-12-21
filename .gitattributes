@@ -1,0 +1,6 @@
+# Keep LF line endings everywhere, also in Windows checkouts, so a package published
+# from any computer is the same as the repository.
+* text=auto eol=lf
+*.woff2 binary
+*.png binary
+*.mp4 binary
