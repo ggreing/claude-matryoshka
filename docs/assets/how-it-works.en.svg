@@ -1,0 +1,87 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" width="1200" height="600">
+<rect width="1200" height="600" fill="#0e0e0d"/>
+<rect x="40" y="40" width="260" height="112" fill="#161615" stroke="#ff6b2c" stroke-width="1.5"/>
+<text x="60" y="72" font-size="19" fill="#ff6b2c" font-weight="700" text-anchor="start" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">You</text>
+<text x="60" y="100" font-size="14" fill="#ecebe6" font-weight="400" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">/matryoshka:start</text>
+<text x="60" y="126" font-size="14" fill="#a6a59f" font-weight="400" text-anchor="start" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">"a bakery booking site"</text>
+<line x1="170" y1="152" x2="170" y2="172" stroke="#a6a59f" stroke-width="2"/><path d="M170,172 L165.7,163.0 L174.3,163.0 Z" fill="#a6a59f"/>
+<rect x="40" y="176" width="260" height="196" fill="#161615" stroke="#3d3d3a" stroke-width="1.5"/>
+<text x="60" y="210" font-size="19" fill="#ecebe6" font-weight="700" text-anchor="start" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">Worker</text>
+<text x="60" y="234" font-size="14" fill="#888781" font-weight="400" text-anchor="start" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">your Claude Code session</text>
+<rect x="60" y="259" width="6" height="6" fill="#a6a59f"/>
+<text x="76" y="266" font-size="15" fill="#a6a59f" font-weight="400" text-anchor="start" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">writes the plan</text>
+<rect x="60" y="293" width="6" height="6" fill="#a6a59f"/>
+<text x="76" y="300" font-size="15" fill="#a6a59f" font-weight="400" text-anchor="start" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">splits each screen into pieces</text>
+<rect x="60" y="327" width="6" height="6" fill="#a6a59f"/>
+<text x="76" y="334" font-size="15" fill="#a6a59f" font-weight="400" text-anchor="start" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">starts the agents</text>
+<line x1="300" y1="274" x2="354" y2="274" stroke="#a6a59f" stroke-width="2"/><path d="M354,274 L345.0,278.3 L345.0,269.7 Z" fill="#a6a59f"/>
+<rect x="358" y="40" width="300" height="332" fill="#161615" stroke="#3d3d3a" stroke-width="1.5"/>
+<text x="378" y="74" font-size="19" fill="#ecebe6" font-weight="700" text-anchor="start" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">Agents 1 … N</text>
+<text x="378" y="98" font-size="14" fill="#888781" font-weight="400" text-anchor="start" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">one file each, all at once</text>
+<rect x="378" y="124" width="14" height="14" fill="#9ac1ff"/>
+<text x="400" y="136" font-size="13" fill="#a6a59f" font-weight="600" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">01</text>
+<text x="428" y="136" font-size="13" fill="#ecebe6" font-weight="400" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">Header.tsx</text>
+<rect x="378" y="145" width="260" height="3" fill="#292927"/>
+<rect x="378" y="145" width="70" height="3" fill="#9ac1ff"/>
+<rect x="378" y="162" width="14" height="14" fill="#c0b3ff"/>
+<text x="400" y="174" font-size="13" fill="#a6a59f" font-weight="600" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">02</text>
+<text x="428" y="174" font-size="13" fill="#ecebe6" font-weight="400" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">BreadPicker.tsx</text>
+<rect x="378" y="183" width="260" height="3" fill="#292927"/>
+<rect x="378" y="183" width="123" height="3" fill="#c0b3ff"/>
+<rect x="378" y="200" width="14" height="14" fill="#62d8c6"/>
+<text x="400" y="212" font-size="13" fill="#a6a59f" font-weight="600" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">03</text>
+<text x="428" y="212" font-size="13" fill="#ecebe6" font-weight="400" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">PickupDate.tsx</text>
+<rect x="378" y="221" width="260" height="3" fill="#292927"/>
+<rect x="378" y="221" width="176" height="3" fill="#62d8c6"/>
+<rect x="378" y="238" width="14" height="14" fill="#efb656"/>
+<text x="400" y="250" font-size="13" fill="#a6a59f" font-weight="600" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">04</text>
+<text x="428" y="250" font-size="13" fill="#ecebe6" font-weight="400" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">CustomerForm.tsx</text>
+<rect x="378" y="259" width="260" height="3" fill="#292927"/>
+<rect x="378" y="259" width="229" height="3" fill="#efb656"/>
+<rect x="378" y="276" width="14" height="14" fill="#fea3b3"/>
+<text x="400" y="288" font-size="13" fill="#a6a59f" font-weight="600" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">05</text>
+<text x="428" y="288" font-size="13" fill="#ecebe6" font-weight="400" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">SubmitBar.tsx</text>
+<rect x="378" y="297" width="260" height="3" fill="#292927"/>
+<rect x="378" y="297" width="112" height="3" fill="#fea3b3"/>
+<rect x="378" y="314" width="14" height="14" fill="#77db88"/>
+<text x="400" y="326" font-size="13" fill="#a6a59f" font-weight="600" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">06</text>
+<text x="428" y="326" font-size="13" fill="#ecebe6" font-weight="400" text-anchor="start" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">routes/bookings.ts</text>
+<rect x="378" y="335" width="260" height="3" fill="#292927"/>
+<rect x="378" y="335" width="165" height="3" fill="#77db88"/>
+<rect x="358" y="392" width="300" height="64" fill="#161615" stroke="#3d3d3a" stroke-width="1.5"/>
+<text x="378" y="420" font-size="16" fill="#ecebe6" font-weight="700" text-anchor="start" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">Proxy</text>
+<text x="378" y="443" font-size="14" fill="#888781" font-weight="400" text-anchor="start" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">answers decisions in your place</text>
+<line x1="508" y1="372" x2="508" y2="392" stroke="#3d3d3a" stroke-width="1.5" stroke-dasharray="4 4"/>
+<line x1="658" y1="150" x2="726" y2="150" stroke="#a6a59f" stroke-width="2"/><path d="M726,150 L717.0,154.3 L717.0,145.7 Z" fill="#a6a59f"/>
+<text x="692" y="138" font-size="13" fill="#888781" font-weight="400" text-anchor="middle" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">saves</text>
+<rect x="730" y="40" width="430" height="416" fill="#161615" stroke="#3d3d3a" stroke-width="1.5"/>
+<text x="750" y="74" font-size="19" fill="#ecebe6" font-weight="700" text-anchor="start" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">Workspace</text>
+<text x="750" y="98" font-size="14" fill="#888781" font-weight="400" text-anchor="start" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">in your browser</text>
+<rect x="750" y="116" width="390" height="196" fill="#fbf6ee" stroke="#292927" stroke-width="1.5"/>
+<rect x="770" y="134" width="170" height="16" fill="#e9dcc6"/>
+<rect x="770" y="164" width="350" height="10" fill="#efe5d4"/>
+<rect x="770" y="190" width="110" height="64" fill="#f3e9d8"/>
+<rect x="890" y="190" width="110" height="64" fill="#f3e9d8"/>
+<rect x="1010" y="190" width="110" height="64" fill="#f3e9d8"/>
+<rect x="770" y="270" width="350" height="26" fill="#d07a3a"/>
+<rect x="886" y="186" width="118" height="72" fill="none" stroke="#c0b3ff" stroke-width="2"/>
+<path d="M990,236 l0,15 l4,-4 l3,6 l2.4,-1.2 l-3,-5.8 l5.4,-0.4 z" fill="#c0b3ff" stroke="#0e0e0d" stroke-width="1"/><rect x="1002" y="250" width="24" height="15" fill="#c0b3ff"/><text x="1014" y="262" font-size="11" fill="#0e0e0d" font-weight="700" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">02</text>
+<path d="M925,140 l0,15 l4,-4 l3,6 l2.4,-1.2 l-3,-5.8 l5.4,-0.4 z" fill="#9ac1ff" stroke="#0e0e0d" stroke-width="1"/><rect x="937" y="154" width="24" height="15" fill="#9ac1ff"/><text x="949" y="166" font-size="11" fill="#0e0e0d" font-weight="700" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">01</text>
+<path d="M1080,280 l0,15 l4,-4 l3,6 l2.4,-1.2 l-3,-5.8 l5.4,-0.4 z" fill="#fea3b3" stroke="#0e0e0d" stroke-width="1"/><rect x="1092" y="294" width="24" height="15" fill="#fea3b3"/><text x="1104" y="306" font-size="11" fill="#0e0e0d" font-weight="700" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">05</text>
+<rect x="946" y="128" width="20" height="20" fill="#ff6b2c"/><text x="956" y="143" font-size="13" fill="#1b0c03" font-weight="700" text-anchor="middle" font-family="ui-monospace, 'SF Mono', Menlo, Consolas, monospace">1</text>
+<rect x="750" y="337" width="6" height="6" fill="#a6a59f"/>
+<text x="766" y="344" font-size="15" fill="#a6a59f" font-weight="400" text-anchor="start" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">the app itself, as it is built</text>
+<rect x="750" y="371" width="6" height="6" fill="#a6a59f"/>
+<text x="766" y="378" font-size="15" fill="#a6a59f" font-weight="400" text-anchor="start" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">a pointer for every agent</text>
+<rect x="750" y="405" width="6" height="6" fill="#a6a59f"/>
+<text x="766" y="412" font-size="15" fill="#a6a59f" font-weight="400" text-anchor="start" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">a timeline row per agent</text>
+<line x1="748" y1="290" x2="662" y2="290" stroke="#ff6b2c" stroke-width="2.5"/><path d="M662,290 L671.0,285.7 L671.0,294.3 Z" fill="#ff6b2c"/>
+<text x="704" y="278" font-size="13" fill="#ff6b2c" font-weight="600" text-anchor="middle" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">memo</text>
+<text x="700" y="476" font-size="15" fill="#ff6b2c" font-weight="600" text-anchor="start" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">press anything, leave a memo  →  memo = task, picked up in seconds</text>
+<rect x="40" y="500" width="1120" height="72" fill="#121211" stroke="#3d3d3a" stroke-width="1.5"/>
+<text x="60" y="530" font-size="16" fill="#ecebe6" font-weight="700" text-anchor="start" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">Matryoshka server · 127.0.0.1</text>
+<text x="60" y="554" font-size="14" fill="#888781" font-weight="400" text-anchor="start" font-family="Pretendard, 'Apple SD Gothic Neo', 'Hiragino Sans', 'PingFang SC', 'Malgun Gothic', 'Yu Gothic', 'Microsoft YaHei', 'Noto Sans CJK KR', 'Noto Sans', system-ui, sans-serif">hands out work · knows who edits which file · runs your app and its API</text>
+<line x1="170" y1="372" x2="170" y2="500" stroke="#3d3d3a" stroke-width="1.5" stroke-dasharray="4 4"/>
+<line x1="508" y1="456" x2="508" y2="500" stroke="#3d3d3a" stroke-width="1.5" stroke-dasharray="4 4"/>
+<line x1="945" y1="456" x2="945" y2="500" stroke="#3d3d3a" stroke-width="1.5" stroke-dasharray="4 4"/>
+</svg>

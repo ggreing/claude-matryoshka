@@ -1,0 +1,183 @@
+<p align="center"><img src=".claude-plugin/icon.png" width="104" alt="Matryoshka"></p>
+
+<h1 align="center">Matryoshka</h1>
+
+<p align="center"><b>Claude Code로 앱을 만들 때, 다 될 때까지 기다리지 않게.</b><br>
+여러 에이전트가 동시에 만들고, 그 앱이 만들어지는 모습을 브라우저에서 보다가,<br>아무 곳이나 눌러 메모를 남기면 작업이 멈추지 않은 채 그게 태스크가 됩니다.</p>
+
+<p align="center"><a href="README.md">English</a> · <b>한국어</b> · <a href="README.ja.md">日本語</a> · <a href="README.zh-CN.md">简体中文</a></p>
+
+<p align="center">
+<a href="https://www.npmjs.com/package/claude-matryoshka"><img src="https://img.shields.io/npm/v/claude-matryoshka?color=ff6b2c&label=npm" alt="npm"></a>
+<img src="https://img.shields.io/badge/Claude%20Code-plugin-161615" alt="Claude Code plugin">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-161615" alt="MIT"></a>
+</p>
+
+<p align="center"><img src="docs/assets/gif/build.gif" width="100%" alt="작업 화면에서 에이전트 7명이 한 화면을 동시에 만드는 모습"></p>
+<p align="center"><sub>실제 Claude Code 세션, 에이전트 10명 설정. 한 화면의 조각 7개를 동시에 만듭니다. 저장할 때마다 쓰인 순서대로 그려지고, 에이전트마다 자기 포인터가 바꾼 요소로 갑니다.</sub></p>
+
+## 왜 만들었나
+
+그냥 Claude Code로는 앱을 설명하고, 전부 만들어질 때까지 기다렸다가, 보고, 고칠 점을 말하고, 또 기다립니다. Matryoshka는 그 기다리는 시간을 방향을 잡는 시간으로 바꿉니다. 첫 파일부터 앱이 화면에 있고, 바꾸고 싶은 것은 다른 에이전트들이 계속 만드는 동안 에이전트 한 명에게 넘어갑니다.
+
+## 무엇을 하나
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="docs/assets/icons/parallel.svg" width="36"><br><b>여러 에이전트가 동시에</b><br>메인 세션이 화면마다 파일 하나씩의 조각으로 나누고, 에이전트 1~20명(기본 10명)이 백그라운드에서 동시에 만듭니다.</td>
+<td width="33%" valign="top"><img src="docs/assets/icons/live.svg" width="36"><br><b>진짜 앱을 실시간으로</b><br>작업 화면에 만들어지는 실제 앱이 뜨고, 에이전트마다 고치는 요소 위에 포인터가, 아래에 타임라인 한 줄이 있습니다.</td>
+<td width="33%" valign="top"><img src="docs/assets/icons/memo.svg" width="36"><br><b>누르면 태스크</b><br>아무 요소나 누르고 원하는 것을 적으면, 그 파일을 만드는 에이전트가 몇 초 안에 받습니다. 그 때문에 멈추는 것은 없습니다.</td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/assets/icons/proxy.svg" width="36"><br><b>결정이 작업을 막지 않음</b><br>작은 대리인 모델이 나 대신 선택에 답합니다. 확신이 낮은 답도 일단 반영하고 보여 주며, 바꾸면 그 부분만 다시 만듭니다.</td>
+<td valign="top"><img src="docs/assets/icons/server.svg" width="36"><br><b>서버가 있는 앱</b><br>기획에 데이터가 필요하면 앱에 내 컴퓨터에서 도는 API(Hono, Node 내장 SQLite)가 생기고, 앱이 보낸 요청이 모두 보이며 요청에도 메모를 남길 수 있습니다.</td>
+<td valign="top"><img src="docs/assets/icons/check.svg" width="36"><br><b>오류가 태스크로</b><br>6초 넘게 남아 있는 빌드·화면 오류는 그 파일을 만든 에이전트에게 갑니다. 다음 저장에서 사라지는 오류는 버립니다.</td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/assets/icons/wake.svg" width="36"><br><b>쉬다가 깨어남</b><br>할 일이 없으면 메인 세션이 쉬고 사용량을 쓰지 않습니다. 메모를 남기면 몇 초 안에 저절로 깨어납니다.</td>
+<td valign="top"><img src="docs/assets/icons/reference.svg" width="36"><br><b>참고 사이트</b><br>메모에 주소를 넣으면 서버가 내 Chrome이나 Edge로 그 페이지를 찍고, 에이전트는 그 그림을 본 뒤에 고칩니다.</td>
+<td valign="top"><img src="docs/assets/icons/record.svg" width="36"><br><b>작업 기록</b><br>완료를 누르면 일한 시간, 조각마다 만든 에이전트, 메모마다 고친 에이전트와 걸린 시간, 모든 결정을 한 페이지로 보여 줍니다.</td>
+</tr>
+</table>
+
+## 어떻게 동작하나
+
+<p align="center"><img src="docs/assets/how-it-works.ko.svg" width="100%" alt="내가 시작하면 작업자가 기획하고 화면을 나누고, 에이전트가 파일 하나씩 만들고, 작업 화면이 앱을 보여 주고, 메모는 에이전트에게 돌아간다"></p>
+
+1. **`/matryoshka:start "…"`** 를 치면 취향 질문 세 개를 묻고, 메인 세션(*작업자*)이 기획서를 씁니다. 쓰이는 모습이 그대로 보입니다.
+2. **작업자가 화면마다 컴포넌트 파일 하나씩의 조각으로 나누고,** 공용 파일은 직접 먼저 쓴 다음 에이전트를 백그라운드로 띄웁니다. 다른 에이전트가 잡고 있는 파일의 편집은 훅이 거부하므로 10명이 동시에 일해도 부딪치지 않습니다.
+3. **에이전트는 로컬 서버에서 스스로 일을 가져갑니다.** 기다리는 메모가 먼저, 그다음 조각, 그다음 다듬기입니다. 사용자가 정할 일이 생기면 사용자 대신 대리인에게 묻습니다.
+4. **서버가 앱을 띄웁니다**(버전을 고정한 React, Vite, Tailwind 템플릿). 훅이 에이전트가 편집하는 파일과 줄을 알려 주므로 포인터가 그 요소에 놓입니다.
+5. **누르고, 적고, 계속 봅니다.** 메모는 그 파일의 에이전트에게, 없으면 먼저 손이 빈 에이전트에게 갑니다. 끝날 때까지 메모 번호가 그 요소에 붙어 있습니다.
+
+규칙까지 모두 적은 긴 설명: [docs/REFERENCE.md](docs/REFERENCE.md) (영어), 전체 기획서: [docs/PLANNING.md](docs/PLANNING.md).
+
+## 실제로 돌려 본 모습
+
+아래는 모두 실제 Claude Code 세션의 녹화입니다. 사용자 역할을 하는 주황 점만 나중에 그려 넣었습니다.
+
+### 앱을 눌러 메모 남기기
+
+<p align="center"><img src="docs/assets/gif/memo.gif" width="100%" alt="만들어지는 중인 앱의 제목을 눌러 메모를 남기고, 몇 초 뒤 제목이 커지는 모습"></p>
+
+아직 만드는 중인 제목을 누르고 "이 글자를 더 크게 해 주세요"라고 남겼습니다. 1.9초 뒤 에이전트가 받아 5.2초에 끝냈고, 제목의 번호가 체크로 바뀝니다.
+
+### 앱에 서버가 생긴다
+
+<p align="center"><img src="docs/assets/gif/api.gif" width="100%" alt="[API] 탭에 앱이 보낸 요청이 쌓이고, 요청에 남긴 메모가 고쳐지는 모습"></p>
+
+앱에서 넣은 예약이 서버에 저장되고 그 요청이 [API] 탭에 뜹니다. 그 요청에 남긴 메모("010이 아니면 400으로")가 6.8초 만에 고쳐졌고, 다시 보내니 400이 돌아왔습니다. 2배속.
+
+### 쉬는 동안은 공짜, 메모에 깨어남 · 참고 사이트
+
+<table>
+<tr>
+<td width="30%" valign="top"><img src="docs/assets/gif/wake.gif" width="100%" alt="작업자가 쉬는 중에 메모가 들어오고, 작업자가 깨어나 메모를 끝내는 모습"></td>
+<td valign="top"><img src="docs/assets/reference.png" width="100%" alt="서버가 찍은 nodejs.org 화면과, 그에 맞춰 바뀐 앱의 버튼"><br><br>
+<b>왼쪽:</b> 다 만든 뒤 작업자가 쉬면서 사용량을 쓰지 않았습니다. 그때 남긴 메모에 8.2초 뒤 깨어났고, 에이전트가 반영했습니다(1.5배속).<br><br>
+<b>위:</b> "https://nodejs.org/en 의 주요 버튼처럼 예약하기 버튼을 바꿔 주세요". 서버가 Chrome으로 그 페이지를 찍었고, 에이전트가 진한 초록 단색, 꽉 찬 너비, 작은 둥근 모서리로 맞췄습니다. 메모부터 반영까지 12.6초.</td>
+</tr>
+</table>
+
+처음부터 끝까지의 긴 녹화(한국어 자막): [docs/demo/](docs/demo/).
+
+## 실제 세션에서 잰 것
+
+지금까지 실제 세션 19번, 모두 같은 작은 요청(화면 두 개짜리 빵집 예약 사이트, 대부분 서버 포함)에 스크립트가 사용자 역할을 했습니다. 아래는 그때 잰 숫자이며, 아직 벤치마크는 아닙니다.
+
+| | 결과 | 세션 |
+|---|---|---|
+| 같은 순간에 일한 에이전트 (10명 설정) | 최대 **9명** | 14, 19번째 |
+| 만드는 중인 조각에 남긴 메모: 받음 / 끝 | **1.9초 / 5.2초** | 19번째 |
+| API 요청에 남긴 메모: 고치고 확인까지 | **6.8초** | 15번째 |
+| 사이트 주소가 든 메모: 찍고 반영까지 | **12.6초** | 17번째 |
+| 개발 단계 시작부터 첫 에이전트까지 | 74초 → 고친 뒤 **28초** | 15 → 16번째 |
+| 작업자가 쉬는 중의 메모: 깨어나기까지 | **6.2초, 8.2초** | 17, 19번째 |
+| 만드는 동안 터미널 권한 질문 | 2번 → 고친 뒤 **0번** | 17 → 19번째 |
+| 작업 화면의 콘솔 오류 | **0개** | 17, 19번째 |
+| 한 판 전체 (기획부터 완료까지) | **5~6분**, 사용량 1.5~1.6달러 | 15~17, 19번째 |
+
+**대표 지표는 아직입니다.** 이 프로젝트의 대표 숫자는 *사용자가 만족할 때까지 필요한 수정 요청 수*를 그냥 Claude Code와 비교한 **수정 요청 감소율**이고, 숨겨진 취향을 가진 시뮬레이션 사용자로 잽니다. 하네스는 만들고 시험했지만([bench/](bench/README.md)) 아직 돌리지 않았으므로, 여기서 그 숫자를 주장하지 않습니다.
+
+자동 테스트: 206개(`npm run check`). 대본대로 움직이는 에이전트 10명이 번들된 서버를 MCP로 몰고, 작업 화면을 실제 브라우저로 띄우는 시험을 포함합니다. 벤치마크 하네스 시험 21개는 따로 돕니다.
+
+## 시작하기
+
+**필요한 것:** 내 계정으로 로그인한 최신 Claude Code(2.1.352, 2.1.353에서 확인), Node.js 20.19 이상과 npm(서버가 있는 앱은 22.13 이상), 처음 한 번 앱의 패키지를 설치할 인터넷.
+
+```bash
+claude plugin marketplace add ggreing/claude-matryoshka
+claude plugin install matryoshka@claude-matryoshka
+```
+
+빈 폴더에서:
+
+```bash
+mkdir my-app && cd my-app && claude
+```
+
+```
+/matryoshka:start "동네 빵집 예약 사이트. 간단하게."
+```
+
+Chrome이나 Edge가 있으면 작업 화면이 따로 창으로, 없으면 브라우저 탭으로 열립니다. 브라우저를 보는 동안 터미널이 조용하도록 파일 편집과 Matryoshka 도구를 한 번 허용하거나, 프로젝트의 `.claude/settings.json`에 아래를 넣으세요(플러그인은 설정을 바꾸지 않습니다).
+
+```json
+{
+  "permissions": {
+    "defaultMode": "acceptEdits",
+    "allow": ["mcp__plugin_matryoshka_mx__*", "WebFetch", "WebSearch"]
+  }
+}
+```
+
+`/matryoshka:start`를 뒤에 아무것도 없이 치면 지금 폴더의 프로젝트를 멈춘 곳부터 이어 갑니다.
+
+### 설정
+
+| 변수 | 하는 일 |
+|---|---|
+| `MATRYOSHKA_OPEN` | `tab`이면 항상 브라우저 탭으로, `none`이면 열지 않고 주소만 출력 |
+| `MATRYOSHKA_PREVIEW=off` | 템플릿 복사, 설치, 실행을 하지 않음. 조각 판만 보임 |
+| `MATRYOSHKA_PREVIEW_PORT` | 앱 개발 서버의 포트 |
+| `MATRYOSHKA_REST_AFTER_SEC` | 할 일이 없을 때 작업자가 쉬기까지의 초(180) |
+| `MATRYOSHKA_CAPTURE=off` | 메모 속 사이트를 찍지 않음 |
+| `MATRYOSHKA_CAPTURE_BROWSER` | 사이트를 찍을 브라우저 |
+| `MATRYOSHKA_CHECK_AFTER_MS` | 오류가 태스크가 되기까지 남아 있어야 하는 시간(6000) |
+| `MATRYOSHKA_TRACE=1` | 모든 호출, 훅, 요청을 `.matryoshka/trace.jsonl`에 기록 |
+
+## 개인정보와 사용량
+
+Matryoshka는 내 Claude Code 세션 안에서 돕니다. 인증 정보를 묻거나 읽거나 저장하지 않고, 스스로 모델을 부르지 않습니다. 훅은 127.0.0.1의 자기 서버와만 이야기합니다. 모든 모델 호출은 내 세션이 하는 것이므로 **에이전트는 내 요금제 사용량을 씁니다. 에이전트 10명은 1명보다 대략 10배 빨리 씁니다.** 수는 내가 정하고, 일하는 도중에도 바꿀 수 있습니다.
+
+## 한계
+
+- 비슷한 작은 요청으로만 실제로 돌려 봤고, 잰 판은 모두 Linux였습니다.
+- 포인터는 편집이 일어날 때 움직입니다. 에이전트가 다음 변경을 쓰는 동안은 한동안 멈춰 있습니다.
+- 점검은 깨진 것을 잡지, 틀린 것을 잡지 않습니다. 돌아가지만 다르게 동작하는 앱은 직접 봐야 합니다.
+- 앱의 서버는 내 컴퓨터에서 만들기 위한 것입니다. 로그인은 시험용이고, 인터넷에 올리는 용도가 아닙니다.
+
+이유까지 모두: [docs/REFERENCE.md#known-limits](docs/REFERENCE.md#known-limits) (영어), [docs/PLANNING.md](docs/PLANNING.md) 17장.
+
+## 문서
+
+| | |
+|---|---|
+| [docs/REFERENCE.md](docs/REFERENCE.md) | 모든 규칙, 설정, 파일, 테스트와 알려진 한계 (영어) |
+| [docs/PLANNING.md](docs/PLANNING.md) | 전체 기획과 실제 세션마다의 기록 |
+| [docs/CHECKLIST.md](docs/CHECKLIST.md) | 직접 확인하는 방법, 단계별로 |
+| [docs/DESIGN.md](docs/DESIGN.md) | 작업 화면의 디자인 규칙 |
+
+## 개발
+
+```bash
+npm install
+npm run check                                # 타입 검사, 테스트, 번들
+claude --plugin-dir /path/to/this/checkout   # 설치한 플러그인 대신 이 폴더를 씀
+```
+
+`server/src/` 아래를 고쳤으면 `npm run build`로 다시 번들하세요. 플러그인은 커밋된 번들을 실행합니다.
+
+## 라이선스
+
+MIT. [LICENSE](LICENSE) 참고.

@@ -1,0 +1,184 @@
+<p align="center"><img src=".claude-plugin/icon.png" width="104" alt="Matryoshka"></p>
+
+<h1 align="center">Matryoshka</h1>
+
+<p align="center"><b>用 Claude Code 做应用，不必等它做完。</b><br>
+多个智能体同时构建，你在浏览器里看着应用一点点成形，<br>点一下任意位置留个备注，它就成了一项任务，工作不会因此停下。</p>
+
+<p align="center"><a href="README.md">English</a> · <a href="README.ko.md">한국어</a> · <a href="README.ja.md">日本語</a> · <b>简体中文</b></p>
+
+<p align="center">
+<a href="https://www.npmjs.com/package/claude-matryoshka"><img src="https://img.shields.io/npm/v/claude-matryoshka?color=ff6b2c&label=npm" alt="npm"></a>
+<img src="https://img.shields.io/badge/Claude%20Code-plugin-161615" alt="Claude Code plugin">
+<a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-161615" alt="MIT"></a>
+</p>
+
+<p align="center"><img src="docs/assets/gif/build.gif" width="100%" alt="工作台中 7 个智能体同时构建同一个页面"></p>
+<p align="center"><sub>真实的 Claude Code 会话，设置为 10 个智能体：同一页面的 7 个片段同时构建。每次保存都按写入顺序画出来，每个智能体的指针会移到它改动的元素上。（工作台界面目前为韩语。）</sub></p>
+
+## 为什么做它
+
+用原生的 Claude Code，你描述一个应用，等它全部做完，看一看，提出修改，然后再等。Matryoshka 把这段等待变成你掌舵的时间：从第一个文件起，应用就在你眼前；你想改的地方会交给一个智能体，其他智能体照常继续构建。
+
+## 它能做什么
+
+<table>
+<tr>
+<td width="33%" valign="top"><img src="docs/assets/icons/parallel.svg" width="36"><br><b>多个智能体同时工作</b><br>主会话把每个页面拆成片段，每个片段一个文件，由 1 到 20 个（默认 10 个）智能体在后台并行构建。</td>
+<td width="33%" valign="top"><img src="docs/assets/icons/live.svg" width="36"><br><b>实时看到真实应用</b><br>工作台显示正在构建的真实应用，每个智能体的指针停在它正在修改的元素上，下方每个智能体一行时间线。</td>
+<td width="33%" valign="top"><img src="docs/assets/icons/memo.svg" width="36"><br><b>点一下就是任务</b><br>点任意元素，写下你想要的。正在构建那个文件的智能体几秒内就会收到，没有任何东西为此停下。</td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/assets/icons/proxy.svg" width="36"><br><b>决策不阻塞</b><br>一个小型代理模型替你回答选择题。不确定的答案也会先应用并展示给你；改掉它，只重建那一部分。</td>
+<td valign="top"><img src="docs/assets/icons/server.svg" width="36"><br><b>带服务器的应用</b><br>规划需要数据时，应用会在你的电脑上获得自己的 API（Hono 和 Node 内置 SQLite），它发出的每个请求都会列出来，请求上也能留备注。</td>
+<td valign="top"><img src="docs/assets/icons/check.svg" width="36"><br><b>错误变成任务</b><br>持续 6 秒以上的构建或页面错误会交给构建那个文件的智能体。下一次保存就消失的错误会被丢弃。</td>
+</tr>
+<tr>
+<td valign="top"><img src="docs/assets/icons/wake.svg" width="36"><br><b>休息，再醒来</b><br>没事可做时主会话会休息，不消耗用量。留一条备注，它几秒内就会自己醒来。</td>
+<td valign="top"><img src="docs/assets/icons/reference.svg" width="36"><br><b>指向参考网站</b><br>在备注里放一个网址，服务器会用你自己的 Chrome 或 Edge 给那个页面拍照，智能体先看图再动手。</td>
+<td valign="top"><img src="docs/assets/icons/record.svg" width="36"><br><b>工作记录</b><br>点完成后，一页看到工作时长、每个片段由谁构建、每条备注由谁修好以及用了多久，还有每一个决策。</td>
+</tr>
+</table>
+
+## 工作原理
+
+<p align="center"><img src="docs/assets/how-it-works.zh-CN.svg" width="100%" alt="你发起后，主控规划并拆分页面，智能体各做一个文件，工作台显示应用，备注回到智能体"></p>
+
+1. **`/matryoshka:start "…"`** 会先问你三个关于偏好的问题，然后主会话（*主控*）开始写规划，你可以看着它写出来。
+2. **主控把每个页面拆成片段，每个片段一个组件文件，** 先自己写好共享文件，再在后台启动智能体。钩子会拒绝对其他智能体持有的文件的编辑，所以十个智能体同时工作也不会冲突。
+3. **智能体自己从本地服务器领活：** 先是等待中的备注，然后是片段，最后是打磨。遇到该由你做的选择时，它们去问代理，而不是你。
+4. **服务器负责运行你的应用**（固定版本的 React、Vite、Tailwind 模板），工作台显示它。钩子会报告每个智能体正在编辑的文件和行，所以它的指针会落在对应的元素上。
+5. **点一下，写下来，继续看。** 备注会交给那个文件的智能体，没有的话交给最先空闲的智能体。在完成前，备注的编号会一直贴在那个元素上。
+
+写明每条规则的详细版本：[docs/REFERENCE.md](docs/REFERENCE.md)（英文）。
+
+## 实际运行
+
+以下全部录自真实的 Claude Code 会话。只有扮演用户的橙色圆点是后来画上的。
+
+### 点击应用留下备注
+
+<p align="center"><img src="docs/assets/gif/memo.gif" width="100%" alt="点击正在构建的应用标题并留下备注，几秒后标题变大"></p>
+
+标题还在构建中时点击它，留下“把这行字再放大些”。智能体 1.9 秒后接手，5.2 秒完成，标题上的编号变成对勾。
+
+### 应用有了自己的服务器
+
+<p align="center"><img src="docs/assets/gif/api.gif" width="100%" alt="API 标签页列出应用发出的请求，在请求上留备注并被修好"></p>
+
+在应用里下的预约被服务器保存，请求出现在 API 标签页中。对这个请求留的备注（“号码不是 010 开头就返回 400”）6.8 秒修好，再次发送返回了 400。2 倍速。
+
+### 休息时零消耗，备注唤醒 · 参考网站
+
+<table>
+<tr>
+<td width="30%" valign="top"><img src="docs/assets/gif/wake.gif" width="100%" alt="主控休息时来了一条备注，主控被唤醒并完成备注"></td>
+<td valign="top"><img src="docs/assets/reference.png" width="100%" alt="服务器拍下的 nodejs.org 页面，以及据此修改后的应用按钮"><br><br>
+<b>左：</b>全部构建完成后，主控进入休息，不消耗用量。此时留下的备注让它在 8.2 秒后醒来，由智能体完成修改（1.5 倍速）。<br><br>
+<b>上：</b>“把预约按钮改成 https://nodejs.org/en 主按钮的样子”。服务器用 Chrome 拍下那个页面，智能体把按钮改成了深绿纯色、通栏宽度、小圆角。从留备注到改好用了 12.6 秒。</td>
+</tr>
+</table>
+
+从头到尾的完整录像（韩语字幕）：[docs/demo/](docs/demo/)。
+
+## 真实会话中的测量
+
+目前共进行了 19 次真实会话，都是同一个小需求（两个页面的面包店预约网站，大多带服务器），由脚本扮演用户。以下是当时测到的数字，还不是基准测试。
+
+| | 结果 | 会话 |
+|---|---|---|
+| 同一时刻工作的智能体（设置为 10 个） | 最多 **9 个** | 第 14、19 次 |
+| 对构建中片段的备注：接手 / 完成 | **1.9 秒 / 5.2 秒** | 第 19 次 |
+| 对 API 请求的备注：修好并验证 | **6.8 秒** | 第 15 次 |
+| 带网址的备注：拍照并应用 | **12.6 秒** | 第 17 次 |
+| 从开发阶段开始到第一个智能体上手 | 74 秒 → 修复后 **28 秒** | 第 15 → 16 次 |
+| 主控休息时的备注：被唤醒用时 | **6.2 秒、8.2 秒** | 第 17、19 次 |
+| 构建期间终端里的权限确认 | 2 次 → 修复后 **0 次** | 第 17 → 19 次 |
+| 工作台控制台错误 | **0 个** | 第 17、19 次 |
+| 一次完整运行（从规划到完成） | **5–6 分钟**，用量 1.5–1.6 美元 | 第 15–17、19 次 |
+
+**核心指标尚待测量。** 本项目的核心数字是**修改请求减少率**：与原生 Claude Code 相比，*用户满意之前需要提出的修改请求数*，用带有隐藏偏好的模拟用户来测。测试框架已经搭好并通过测试（[bench/](bench/README.md)），但还没有运行，因此这里不作此类声明。
+
+自动化测试：206 个（`npm run check`），包括由脚本驱动的 10 个智能体通过 MCP 操作打包后的服务器，以及在真实浏览器中打开工作台的测试。另有 21 个基准测试框架的测试单独运行。
+
+## 快速开始
+
+**需要：** 用你自己的账号登录的较新版 Claude Code（已在 2.1.352 和 2.1.353 上验证），Node.js 20.19 及以上和 npm（带服务器的应用需要 22.13 及以上），以及首次安装应用依赖时的网络连接。
+
+```bash
+claude plugin marketplace add ggreing/claude-matryoshka
+claude plugin install matryoshka@claude-matryoshka
+```
+
+然后在一个空文件夹里：
+
+```bash
+mkdir my-app && cd my-app && claude
+```
+
+```
+/matryoshka:start "社区面包店的预约网站，简单一点"
+```
+
+装有 Chrome 或 Edge 时，工作台会以独立窗口打开，否则以浏览器标签页打开。为了在你看浏览器时终端保持安静，可以对文件编辑和 Matryoshka 的工具各允许一次，或在项目的 `.claude/settings.json` 中加入以下内容（插件不会改动你的设置）：
+
+```json
+{
+  "permissions": {
+    "defaultMode": "acceptEdits",
+    "allow": ["mcp__plugin_matryoshka_mx__*", "WebFetch", "WebSearch"]
+  }
+}
+```
+
+只输入 `/matryoshka:start` 而不带内容时，会从上次停下的地方继续当前文件夹里的项目。
+
+### 设置
+
+| 变量 | 作用 |
+|---|---|
+| `MATRYOSHKA_OPEN` | `tab` 总是用浏览器标签页打开，`none` 不打开、只打印地址 |
+| `MATRYOSHKA_PREVIEW=off` | 不复制模板、不安装、不运行；只显示片段看板 |
+| `MATRYOSHKA_PREVIEW_PORT` | 应用开发服务器的端口 |
+| `MATRYOSHKA_REST_AFTER_SEC` | 无事可做时主控进入休息前的秒数（180） |
+| `MATRYOSHKA_CAPTURE=off` | 不给备注里的网站拍照 |
+| `MATRYOSHKA_CAPTURE_BROWSER` | 用来拍照的浏览器 |
+| `MATRYOSHKA_CHECK_AFTER_MS` | 错误需持续多久才变成任务（6000） |
+| `MATRYOSHKA_TRACE=1` | 把每次调用、钩子和请求写入 `.matryoshka/trace.jsonl` |
+
+## 隐私与用量
+
+Matryoshka 运行在你的 Claude Code 会话之内。它不索取、不读取、不存储任何凭据，也不自行调用模型。它的钩子只与 127.0.0.1 上它自己的服务器通信。所有模型调用都由你的会话发出，所以**智能体消耗的是你套餐的用量：10 个智能体的消耗速度大约是 1 个的 10 倍。** 数量由你决定，工作中也可以随时调整。
+
+## 局限
+
+- 只在类似的小需求上实际运行过，所有测量都在 Linux 上进行。
+- 工作台界面为韩语。
+- 指针在发生编辑时才移动；智能体在写下一处修改时，指针会停一段时间。
+- 检查能发现坏掉的东西，而不是做错的东西。能运行但行为不对的应用，需要你自己发现。
+- 应用的服务器只用于在你电脑上开发：登录是模拟的，不适合放到公网上。
+
+全部局限及原因：[docs/REFERENCE.md#known-limits](docs/REFERENCE.md#known-limits)（英文）。
+
+## 文档
+
+| | |
+|---|---|
+| [docs/REFERENCE.md](docs/REFERENCE.md) | 所有规则、设置、文件、测试和已知局限（英文） |
+| [docs/PLANNING.md](docs/PLANNING.md) | 完整设计与每次真实会话的记录（韩语） |
+| [docs/CHECKLIST.md](docs/CHECKLIST.md) | 一步步自己验证的方法（韩语） |
+| [docs/DESIGN.md](docs/DESIGN.md) | 工作台的设计规范（韩语） |
+
+## 开发
+
+```bash
+npm install
+npm run check                                # 类型检查、测试、打包
+claude --plugin-dir /path/to/this/checkout   # 用这个目录代替已安装的插件
+```
+
+修改 `server/src/` 下的内容后，请运行 `npm run build` 重新打包；插件运行的是已提交的打包文件。
+
+## 许可证
+
+MIT，见 [LICENSE](LICENSE)。
