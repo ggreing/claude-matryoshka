@@ -1,8 +1,36 @@
 {
-  "name": "matryoshka",
+  "name": "claude-matryoshka",
   "version": "0.2.0",
-  "private": true,
   "description": "A live multi-agent build workspace: several agents build at once while you watch and leave memos. A plugin for Claude Code.",
+  "keywords": [
+    "claude-code",
+    "claude-code-plugin",
+    "multi-agent",
+    "subagents",
+    "live-workspace",
+    "app-builder"
+  ],
+  "homepage": "https://github.com/ggreing/claude-matryoshka#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/ggreing/claude-matryoshka.git"
+  },
+  "bugs": {
+    "url": "https://github.com/ggreing/claude-matryoshka/issues"
+  },
+  "files": [
+    ".claude-plugin/",
+    ".mcp.json",
+    "agents/",
+    "hooks/",
+    "skills/",
+    "server/dist/",
+    "server/preview/",
+    "server/ui/",
+    "template/",
+    "template-backend/",
+    "README.md"
+  ],
   "type": "module",
   "engines": {
     "node": ">=20.19"

@@ -57,9 +57,9 @@ Call `add_pieces` once per screen, with:
 - `shared_instructions`, once per stage: where the tokens are and how to use them, naming and styling conventions, what the skeleton expects from a component (keep the export's name), that nothing is sized to the window's height, and that the agent must not touch other files.
 - `note`: one line for the user on how you split it.
 
-Register every screen of the stage before you start waiting, so agents that finish early have something to take.
+**Start the agents a screen asks for at once.** When `add_pieces` returns `start_agents`, start those agents straight away (one message, in the background, as in step 3), and only then write the next screen's `add_pieces`. Writing the pieces down takes you a while; this way the first screen is being built in the meantime and the user sees it happen. Register every screen of the stage before you call `wait_for_work`, so agents that finish early have something to take.
 
-In the develop stage, register the same component files again as develop pieces, with briefs that say what has to work.
+In the develop stage, register the same component files again as develop pieces. The agent reads the file it is given, which already shows what the piece looks like, so these briefs say only what has to work: the state, the checks, which client functions to call and what to show while waiting or on an error. Keep them short.
 
 ## 3. Wait, and act on what comes back
 

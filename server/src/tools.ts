@@ -397,7 +397,18 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
     ({ stage, screen, pieces, shared_instructions, note }) =>
       run(() => {
         const created = project.addPieces(stage, screen, pieces, { shared: shared_instructions, note });
-        return { pieces: created.map((p) => ({ id: p.id, name: p.name, file: p.file })), next: 'Call wait_for_work. It tells you which agents to start.' };
+        const list = created.map((p) => ({ id: p.id, name: p.name, file: p.file }));
+        // The agents for this screen go now: they build it while the Worker writes the next one down.
+        const spawn = project.spawnNow();
+        if (!spawn) return { pieces: list, next: 'Register the next screen of this stage with add_pieces, if there is one. When every screen is registered, call wait_for_work.' };
+        return {
+          pieces: list,
+          status: 'start_agents',
+          agents: spawn.agents,
+          next:
+            'Start these agents now, before anything else: one matryoshka:builder subagent per number, all in a single message, in the background, each with the prompt exactly "You are agent <number>." and nothing else. ' +
+            'They build this screen while you go on. Then register the next screen of this stage with add_pieces, if there is one. When every screen is registered, call wait_for_work.',
+        };
       }),
   );
 

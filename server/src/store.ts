@@ -515,15 +515,8 @@ export class Project extends EventEmitter {
       return { status: 'tasks', tasks: structuredClone(mine) };
     }
 
-    const agents = this.agentsToSpawn();
-    if (agents.length > 0) {
-      const now = this.iso();
-      // Asked for once already and never seen: the Worker is told so, because it let the first request go by.
-      const again = agents.filter((n) => this.agent(n).spawnedAt !== null);
-      for (const n of agents) this.agent(n).spawnedAt = now;
-      this.commit({ type: 'spawn', agents, ...(again.length ? { again } : {}) });
-      return { status: 'spawn', agents, ...(again.length ? { again } : {}) };
-    }
+    const spawn = this.spawnNow();
+    if (spawn) return { status: 'spawn', ...spawn };
 
     const stage = this.buildStage();
     if (stage && s.stageDoneTold !== stage && this.stageIsDone(stage)) {
@@ -532,6 +525,24 @@ export class Project extends EventEmitter {
       return { status: 'stage_done', stage };
     }
     return null;
+  }
+
+  /**
+   * The agents to start now for the work there is, asked for as `wait_for_work` asks for them,
+   * or null. `add_pieces` asks right away, so the first screen is built while the Worker is
+   * still writing the next one down.
+   */
+  spawnNow(): { agents: number[]; again?: number[] } | null {
+    const s = this.require();
+    if (s.finished) return null;
+    const agents = this.agentsToSpawn();
+    if (agents.length === 0) return null;
+    const now = this.iso();
+    // Asked for once already and never seen: the Worker is told so, because it let the first request go by.
+    const again = agents.filter((n) => this.agent(n).spawnedAt !== null);
+    for (const n of agents) this.agent(n).spawnedAt = now;
+    this.commit({ type: 'spawn', agents, ...(again.length ? { again } : {}) });
+    return { agents, ...(again.length ? { again } : {}) };
   }
 
   /** The Worker stops waiting after a long idle time. Shown in the UI. */

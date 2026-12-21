@@ -37346,14 +37346,8 @@ var Project = class extends EventEmitter {
       this.commit({ type: "tasks_taken", agent: 0, ids: mine.map((t) => t.id) });
       return { status: "tasks", tasks: structuredClone(mine) };
     }
-    const agents = this.agentsToSpawn();
-    if (agents.length > 0) {
-      const now = this.iso();
-      const again = agents.filter((n) => this.agent(n).spawnedAt !== null);
-      for (const n of agents) this.agent(n).spawnedAt = now;
-      this.commit({ type: "spawn", agents, ...again.length ? { again } : {} });
-      return { status: "spawn", agents, ...again.length ? { again } : {} };
-    }
+    const spawn3 = this.spawnNow();
+    if (spawn3) return { status: "spawn", ...spawn3 };
     const stage = this.buildStage();
     if (stage && s.stageDoneTold !== stage && this.stageIsDone(stage)) {
       s.stageDoneTold = stage;
@@ -37361,6 +37355,22 @@ var Project = class extends EventEmitter {
       return { status: "stage_done", stage };
     }
     return null;
+  }
+  /**
+   * The agents to start now for the work there is, asked for as `wait_for_work` asks for them,
+   * or null. `add_pieces` asks right away, so the first screen is built while the Worker is
+   * still writing the next one down.
+   */
+  spawnNow() {
+    const s = this.require();
+    if (s.finished) return null;
+    const agents = this.agentsToSpawn();
+    if (agents.length === 0) return null;
+    const now = this.iso();
+    const again = agents.filter((n) => this.agent(n).spawnedAt !== null);
+    for (const n of agents) this.agent(n).spawnedAt = now;
+    this.commit({ type: "spawn", agents, ...again.length ? { again } : {} });
+    return { agents, ...again.length ? { again } : {} };
   }
   /** The Worker stops waiting after a long idle time. Shown in the UI. */
   rest() {
@@ -39518,7 +39528,15 @@ function registerTools(plain, ctx) {
     },
     ({ stage, screen, pieces, shared_instructions, note }) => run(() => {
       const created = project2.addPieces(stage, screen, pieces, { shared: shared_instructions, note });
-      return { pieces: created.map((p) => ({ id: p.id, name: p.name, file: p.file })), next: "Call wait_for_work. It tells you which agents to start." };
+      const list = created.map((p) => ({ id: p.id, name: p.name, file: p.file }));
+      const spawn3 = project2.spawnNow();
+      if (!spawn3) return { pieces: list, next: "Register the next screen of this stage with add_pieces, if there is one. When every screen is registered, call wait_for_work." };
+      return {
+        pieces: list,
+        status: "start_agents",
+        agents: spawn3.agents,
+        next: 'Start these agents now, before anything else: one matryoshka:builder subagent per number, all in a single message, in the background, each with the prompt exactly "You are agent <number>." and nothing else. They build this screen while you go on. Then register the next screen of this stage with add_pieces, if there is one. When every screen is registered, call wait_for_work.'
+      };
     })
   );
   server2.registerTool(

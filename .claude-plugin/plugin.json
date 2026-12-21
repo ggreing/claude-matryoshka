@@ -2,6 +2,12 @@
   "name": "matryoshka",
   "version": "0.2.0",
   "description": "Build an app without waiting for it: several agents build at the same time, you watch a live workspace in your browser, and the memos you leave become tasks while the work goes on.",
+  "author": {
+    "name": "ggreing",
+    "url": "https://github.com/ggreing"
+  },
+  "homepage": "https://github.com/ggreing/claude-matryoshka",
+  "repository": "https://github.com/ggreing/claude-matryoshka",
   "keywords": [
     "multi-agent",
     "subagents",

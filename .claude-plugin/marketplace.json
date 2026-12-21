@@ -1,0 +1,12 @@
+{
+  "name": "claude-matryoshka",
+  "owner": { "name": "ggreing" },
+  "description": "Matryoshka: several agents build an app at once while you watch and leave memos.",
+  "plugins": [
+    {
+      "name": "matryoshka",
+      "description": "Build an app without waiting for it: several agents build at the same time, you watch a live workspace in your browser, and the memos you leave become tasks while the work goes on.",
+      "source": { "source": "npm", "package": "claude-matryoshka" }
+    }
+  ]
+}

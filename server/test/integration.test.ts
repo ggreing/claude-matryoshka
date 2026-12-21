@@ -171,13 +171,14 @@ describe('one project, end to end', () => {
     expect(await call('wait_for_work')).toMatchObject({ status: 'waiting' });
   });
 
-  it('splits a screen into pieces and asks for ten agents at once', async () => {
+  it('splits a screen into pieces and asks for ten agents at once, as soon as the screen is written down', async () => {
     expect(await call('set_stage', { stage: 'design', note: '따뜻한 색으로 갑니다' })).toEqual({ ok: true });
     const added = await call('add_pieces', { stage: 'design', screen: '홈', pieces, shared_instructions: '토큰은 src/tokens.css' });
     expect(added.pieces).toHaveLength(12);
-    const work = await call('wait_for_work');
-    expect(work).toMatchObject({ status: 'start_agents', agents: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] });
-    expect(work.instructions).toMatch(/single message/);
+    // Not after the last screen: the agents for this one go now, while the Worker writes the next.
+    expect(added).toMatchObject({ status: 'start_agents', agents: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10] });
+    expect(added.next).toMatch(/single message/);
+    expect(added.next).toMatch(/next screen/);
   });
 
   it('runs ten agents at the same time, each in its own file', async () => {
