@@ -104,10 +104,18 @@ Matryoshka runs inside your Claude Code session. It does not ask for, read, or s
 
 ## Try it
 
+Install the plugin once. Claude Code fetches it from npm (`claude-matryoshka`):
+
 ```bash
-git clone https://github.com/ggreing/claude-matryoshka matryoshka
+claude plugin marketplace add ggreing/claude-matryoshka
+claude plugin install matryoshka@claude-matryoshka
+```
+
+(Inside Claude Code the same is `/plugin install matryoshka --marketplace ggreing/claude-matryoshka`.) Then, in an empty folder:
+
+```bash
 mkdir my-app && cd my-app
-claude --plugin-dir ../matryoshka
+claude
 ```
 
 Then, in Claude Code:
@@ -168,7 +176,10 @@ Project state lives in `.matryoshka/` inside your project folder: `state.json` (
 ```bash
 npm install
 npm run check   # type-check, tests, bundle
+claude --plugin-dir /path/to/this/checkout   # use the checkout in place of the installed plugin
 ```
+
+The npm package holds only what the plugin runs (`files` in `package.json`): the committed bundle, the hooks, skills and agents, the workspace, the preview runner and the two app templates. It has no dependencies.
 
 The tests include an end-to-end run that drives the bundled server the way Claude Code does: MCP over stdio for the Worker, ten agents and the proxy, the hook script for what Claude Code would report, and the HTTP API for the user.
 
@@ -215,3 +226,7 @@ Rebuild (`npm run build`) after changing anything under `server/src/`, since the
 - **The record cannot be exported or replayed,** and after finish in a headless session (`claude -p`) the server ends with the session, so the workspace then shows its last state and says the session has ended.
 - Agents rarely used the `report` tool in live sessions, so the conversation cell shows little from them beyond questions to the proxy and memos taken and done.
 - Error messages from the server are in English; the workspace shows them after a Korean lead-in.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

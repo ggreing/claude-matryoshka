@@ -2,7 +2,7 @@
 
 Matryoshka를 자기 컴퓨터의 Claude Code에서 처음 돌려 보면서 무엇을 어떻게 확인하는지 적은 문서다. 위에서부터 순서대로 따라 하면 된다. 한 판에 30~40분쯤 걸린다.
 
-- 지금까지 확인된 것: 서버, 훅, 작업 화면, 미리보기가 **대본대로 움직이는 가짜 에이전트**와 **실제 npm·Vite·브라우저**를 상대로 맞게 동작한다(자동 테스트 190개). 그리고 **실제 Claude Code 세션에서 에이전트 3명**으로 작은 요청이 끝까지 간다(여덟 판, 아래 "먼저 돌려 본 결과". 서버가 있는 앱은 아홉~열다섯 번째 판 일곱. 열네·열다섯 번째 판은 에이전트 10명으로 설정. 열다섯 번째 판부터 저장한 것이 요소 하나씩 그려진다).
+- 지금까지 확인된 것: 서버, 훅, 작업 화면, 미리보기가 **대본대로 움직이는 가짜 에이전트**와 **실제 npm·Vite·브라우저**를 상대로 맞게 동작한다(자동 테스트 190개). 그리고 **실제 Claude Code 세션에서 에이전트 3명**으로 작은 요청이 끝까지 간다(여덟 판, 아래 "먼저 돌려 본 결과". 서버가 있는 앱은 아홉~열여섯 번째 판 여덟. 열네~열여섯 번째 판은 에이전트 10명으로 설정. 열다섯 번째 판부터 저장한 것이 요소 하나씩 그려진다).
 - 아직 아무도 보지 못한 것: **터미널을 띄운 보통 실행**(권한 질문, 앱 창), **에이전트 10명이 한꺼번에 일하는 것**(10명으로 돌려 봤지만 조각이 8~9개라 9명까지), Windows와 macOS, 다른 종류의 요청. 이 문서는 그것을 보기 위한 것이다.
 - 항목 옆의 **[확인 n]** 은 기획서 14장의 "직접 돌려 확인할 것" 여섯 가지의 번호다.
 
@@ -29,12 +29,15 @@ Matryoshka를 자기 컴퓨터의 Claude Code에서 처음 돌려 보면서 무�
 - [ ] `node -v` 가 **20.19 이상**(22라면 22.12 이상)인지 본다. 낮으면 미리보기가 "Node.js가 오래되어…"로 멈춘다.
 - [ ] Claude Code를 최신으로 올리고(`claude update`), 자기 구독으로 로그인되어 있는지 본다(`claude` 를 열어 `/status`).
 - [ ] Chrome이나 Edge가 깔려 있는지 본다(있으면 작업 화면이 주소창 없는 창으로 열린다).
-- [ ] 저장소를 받고 빈 폴더를 만든다.
+- [ ] 플러그인을 설치하고 빈 폴더를 만든다. 설치는 한 번만 하면 된다(npm 패키지 `claude-matryoshka` 를 Claude Code가 받아 온다).
 
   ```bash
-  git clone https://github.com/ggreing/claude-matryoshka matryoshka
+  claude plugin marketplace add ggreing/claude-matryoshka
+  claude plugin install matryoshka@claude-matryoshka
   mkdir bakery && cd bakery
   ```
+
+  `claude plugin list` 에 `matryoshka` 가 보이면 된다. 설치가 안 되면 저장소를 받아 `--plugin-dir` 로 지정해도 같다(`git clone https://github.com/ggreing/claude-matryoshka matryoshka` 후 아래 명령마다 `claude` 뒤에 `--plugin-dir ../matryoshka`).
 
 - [ ] 터미널 질문을 줄이려면 빈 폴더에 `.claude/settings.json` 을 만들어 둔다(안 만들어도 된다. 그때는 4번 항목에서 질문 횟수를 센다).
 
@@ -51,7 +54,7 @@ Matryoshka를 자기 컴퓨터의 Claude Code에서 처음 돌려 보면서 무�
 ```bash
 cd bakery
 MATRYOSHKA_OPEN=tab claude -p '/matryoshka:start "동네 빵집 예약 사이트. 화면은 홈과 예약 두 개."' \
-  --plugin-dir ../matryoshka --permission-mode acceptEdits \
+  --permission-mode acceptEdits \
   --allowedTools "mcp__plugin_matryoshka_mx" "mcp__plugin_matryoshka_mx__*" \
   --output-format stream-json --verbose > session.jsonl
 ```
@@ -59,7 +62,7 @@ MATRYOSHKA_OPEN=tab claude -p '/matryoshka:start "동네 빵집 예약 사이트
 ## 1. 시작
 
 ```bash
-claude --plugin-dir ../matryoshka
+claude
 ```
 
 Claude Code 안에서:
@@ -132,7 +135,7 @@ Claude Code 안에서:
 | 26 | 완료 | [완료] → 위에 "완료했습니다" 띠. 누른 창은 [기록] 탭으로 간다. 화면 탭을 누르면 미리보기는 그대로 떠 있다 | |
 | 26-1 | 기록 | [기록]에 일한 시간, 에이전트 수, 만든 조각, 편집, 내 메모, 결정, 점검이 한 줄로 있고, 그 아래 조각마다 누가 얼마나 걸려 만들었는지, 메모마다 누가 몇 초 만에 고쳤는지가 있다. 내가 남긴 메모의 수와 맞는지 본다 | 수가 다르거나, 한 일이 다른 에이전트의 것으로 적혀 있으면 캡처와 `activity.jsonl` 을 함께 준다 |
 | 27 | 결과물이 혼자서도 도는가 | Claude Code를 닫고 프로젝트 폴더에서 `npm run dev`. 같은 앱이 뜬다. `vite.config.ts` 와 `index.html` 에 matryoshka라는 글자가 없다 | 안 뜨면 오류를 붙여 준다 |
-| 28 | 이어 하기 | 같은 폴더에서 `claude --plugin-dir ../matryoshka` 를 다시 열고 `/matryoshka:start`. 화면이 전 상태 그대로 돌아오고 미리보기가 다시 뜬다(이번에는 설치 없이) | |
+| 28 | 이어 하기 | 같은 폴더에서 `claude` 를 다시 열고 `/matryoshka:start`. 화면이 전 상태 그대로 돌아오고 미리보기가 다시 뜬다(이번에는 설치 없이) | |
 | 29 | 끝난 뒤 사용량 **[확인 6]** | `/usage` 를 다시 적는다 | 시작 전과의 차이, 걸린 시간, 에이전트 수를 함께 적는다 |
 
 ## 7. 둘째 판: 10명
@@ -146,12 +149,12 @@ Claude Code 안에서:
 ## 8. 일부러 고장 내 보기 (선택)
 
 - [ ] 인터넷을 끊고 새 폴더에서 시작한다 → 디자인 단계에서 "패키지를 설치하지 못했습니다"와 npm의 마지막 말이 뜬다. 인터넷을 잇고 [다시 시도] → 앱이 뜬다. 그동안 에이전트는 계속 만든다.
-- [ ] 다른 터미널에서 `npx serve -l 5199` 처럼 포트 하나를 잡아 두고 `MATRYOSHKA_PREVIEW_PORT=5199 claude --plugin-dir ../matryoshka` 로 시작한다 → "미리보기 주소를 다른 프로그램이 쓰고 있습니다". [다시 시도] → 다른 포트로 뜬다.
+- [ ] 다른 터미널에서 `npx serve -l 5199` 처럼 포트 하나를 잡아 두고 `MATRYOSHKA_PREVIEW_PORT=5199 claude` 로 시작한다 → "미리보기 주소를 다른 프로그램이 쓰고 있습니다". [다시 시도] → 다른 포트로 뜬다.
 - [ ] 작업 중에 브라우저 창을 닫았다가 터미널의 주소로 다시 연다 → 같은 상태가 보인다.
 - [ ] 작업 중에 Claude Code를 Ctrl+C로 끈다 → 작업 화면에 "연결이 끊겼습니다" 띠. 미리보기의 앱도 꺼진다(남은 `node` 프로세스가 없는지 본다).
 - [ ] **점검.** 다 만든 뒤(아무 에이전트도 그 파일을 잡고 있지 않을 때) 편집기로 `src` 아래의 조각 파일 하나를 열어 닫는 태그 하나를 망가뜨리고 저장한다(`</h1>` → `</h9>`). 기대하는 모습: 미리보기에 "앱이 그려지지 않습니다"가 뜨고, 6~10초 뒤 내 메모 칸 아래에 "점검 · 고치는 중 1"과 오류의 글, 파일, 줄이 나온다. 작업자가 에이전트를 부르고, 에이전트가 고치면 체크로 바뀌고 앱이 돌아온다. **망가뜨린 때부터 고쳐질 때까지의 시간**을 적는다. 1분을 넘기면 터미널에서 작업자가 그동안 무엇을 했는지(에이전트를 불렀는지, 그냥 기다렸는지)를 함께 적는다.
 - [ ] 같은 방법으로 망가뜨린 뒤 5초 안에 스스로 되돌려 저장한다 → 점검이 생기지 않는다(잠깐 깨진 것은 일로 만들지 않는다).
-- [ ] **요청 추적.** `MATRYOSHKA_TRACE=1 claude --plugin-dir ../matryoshka` 로 시작한다 → `.matryoshka/trace.jsonl` 에 도구 호출(`mcp`), 훅(`hook`), 작업 화면의 요청(`http`)이 한 줄씩 쌓인다. 메모를 하나 남기고, 그 메모가 `POST /api/memos` → 훅의 답 또는 `next_task` → `resolve_task` 로 이어지는 것을 찾아본다. 파일에 작업 화면 주소의 토큰(`?t=` 뒤의 긴 글자)이 없는지도 본다.
+- [ ] **요청 추적.** `MATRYOSHKA_TRACE=1 claude` 로 시작한다 → `.matryoshka/trace.jsonl` 에 도구 호출(`mcp`), 훅(`hook`), 작업 화면의 요청(`http`)이 한 줄씩 쌓인다. 메모를 하나 남기고, 그 메모가 `POST /api/memos` → 훅의 답 또는 `next_task` → `resolve_task` 로 이어지는 것을 찾아본다. 파일에 작업 화면 주소의 토큰(`?t=` 뒤의 긴 글자)이 없는지도 본다.
 
 ## 서버가 있는 앱 (선택, M4)
 
@@ -173,7 +176,7 @@ Claude Code 안에서:
 ## 9. 막혔을 때 볼 곳
 
 - `/mcp` : Matryoshka 서버(`mx`)가 연결되어 있는지.
-- `claude --debug --plugin-dir ../matryoshka` : 훅이 불리는지, 무엇을 답했는지가 찍힌다.
+- `claude --debug` : 훅이 불리는지, 무엇을 답했는지가 찍힌다.
 - 프로젝트 폴더의 `.matryoshka/state.json` (지금 상태), `activity.jsonl` (누가 언제 무엇을 했는지), `decisions.jsonl` (결정). 서버가 무엇을 받았는지까지 보려면 `MATRYOSHKA_TRACE=1` 로 시작해 `trace.jsonl` 을 본다.
 - 미리보기가 안 뜨면: 화면의 "마지막으로 남긴 말" 상자가 npm이나 Vite의 출력이다.
 - 작업 화면이 "이 주소로는 열 수 없습니다"라고 하면: 예전 주소다. Claude Code가 새로 알려 준 주소로 연다.

@@ -2,6 +2,7 @@
   "name": "claude-matryoshka",
   "version": "0.2.0",
   "description": "A live multi-agent build workspace: several agents build at once while you watch and leave memos. A plugin for Claude Code.",
+  "license": "MIT",
   "keywords": [
     "claude-code",
     "claude-code-plugin",
@@ -29,7 +30,8 @@
     "server/ui/",
     "template/",
     "template-backend/",
-    "README.md"
+    "README.md",
+    "LICENSE"
   ],
   "type": "module",
   "engines": {
