@@ -42,8 +42,10 @@ Matryoshka를 자기 컴퓨터의 Claude Code에서 처음 돌려 보면서 무�
 - [ ] 터미널 질문을 줄이려면 빈 폴더에 `.claude/settings.json` 을 만들어 둔다(안 만들어도 된다. 그때는 4번 항목에서 질문 횟수를 센다).
 
   ```json
-  { "permissions": { "defaultMode": "acceptEdits", "allow": ["mcp__plugin_matryoshka_mx__*"] } }
+  { "permissions": { "defaultMode": "acceptEdits", "allow": ["mcp__plugin_matryoshka_mx__*", "WebFetch", "WebSearch"] } }
   ```
+
+  `WebFetch`, `WebSearch` 는 메모에 참고 사이트 주소를 남겼을 때 에이전트가 묻지 않고 그 사이트를 열게 한다. 빼 두면 열 때마다 터미널에서 묻는다.
 
 - [ ] **시작 전 사용량을 적어 둔다.** Claude Code에서 `/usage` 를 열어 지금 몇 %인지 적는다(이름이 다르면 `/help` 에서 usage를 찾는다). **[확인 6]**
 
@@ -55,7 +57,7 @@ Matryoshka를 자기 컴퓨터의 Claude Code에서 처음 돌려 보면서 무�
 cd bakery
 MATRYOSHKA_OPEN=tab claude -p '/matryoshka:start "동네 빵집 예약 사이트. 화면은 홈과 예약 두 개."' \
   --permission-mode acceptEdits \
-  --allowedTools "mcp__plugin_matryoshka_mx" "mcp__plugin_matryoshka_mx__*" \
+  --allowedTools "mcp__plugin_matryoshka_mx" "mcp__plugin_matryoshka_mx__*" WebFetch WebSearch \
   --output-format stream-json --verbose > session.jsonl
 ```
 
@@ -129,9 +131,9 @@ Claude Code 안에서:
 |---|---|---|---|
 | 22 | 개발 단계로 넘어가는가 | 디자인 조각이 다 끝나면 묻지 않고 개발 단계로 간다. 앱의 버튼과 입력이 실제로 동작하게 된다 | 작업자가 터미널에서 "계속할까요?"라고 물으면 적는다 |
 | 22-1 | 다 만든 뒤에도 작업자가 남아 있는가 | 탭 줄 오른쪽에 "다 만들었습니다", 타임라인 머리줄에 "기다리는 중"이 보이고, 터미널의 작업자는 마무리 말을 쓰고 끝나지 않는다(끝나려 하면 훅이 한 번 돌려보낸다) | 터미널이 입력을 기다리는 상태로 돌아가 있으면 적는다. 그 뒤의 메모는 아무도 받지 못한다 |
-| 23 | 기다리는 동안의 사용량 **[확인 4]** | 다 만든 뒤 아무것도 하지 않고 5분 둔다. 터미널에 100초쯤마다 짧은 호출이 한 번씩 보인다 | 5분 전후의 `/usage` 를 적는다. 눈에 띄게 줄면 중요한 발견이다 |
+| 23 | 기다리는 동안의 사용량 **[확인 4]** | 다 만든 뒤 아무것도 하지 않고 5분 둔다. 처음 3분은 100초쯤마다 짧은 호출이 보이고, 그 뒤에는 쉬어서 호출이 없다 | 5분 전후의 `/usage` 를 적는다. 눈에 띄게 줄면 중요한 발견이다 |
 | 24 | 늦게 남긴 메모 | 그 상태에서 메모를 남기면(앱의 요소를 눌러서 남겨 본다) 작업자가 에이전트를 다시 불러 고친다 | 안 깨어나면 적는다 |
-| 25 | 쉬는 중 | 15분쯤 두면 타임라인 머리줄에 "작업자 쉬는 중"이 뜬다. 터미널에 아무 글자나 치면 이어진다 | |
+| 25 | 쉬는 중, 메모로 깨우기 | 3분쯤 두면 타임라인 머리줄에 "작업자 쉬는 중"이 뜨고 터미널은 입력을 기다린다. 그 상태에서 메모를 남기면 몇 초 안에 터미널에 "Stop hook feedback"이 뜨며 작업자가 다시 움직이고 메모가 처리된다 | 깨어나지 않으면 Claude Code 버전과 함께 적는다. 터미널에 아무 글자나 치면 이어진다 |
 | 26 | 완료 | [완료] → 위에 "완료했습니다" 띠. 누른 창은 [기록] 탭으로 간다. 화면 탭을 누르면 미리보기는 그대로 떠 있다 | |
 | 26-1 | 기록 | [기록]에 일한 시간, 에이전트 수, 만든 조각, 편집, 내 메모, 결정, 점검이 한 줄로 있고, 그 아래 조각마다 누가 얼마나 걸려 만들었는지, 메모마다 누가 몇 초 만에 고쳤는지가 있다. 내가 남긴 메모의 수와 맞는지 본다 | 수가 다르거나, 한 일이 다른 에이전트의 것으로 적혀 있으면 캡처와 `activity.jsonl` 을 함께 준다 |
 | 27 | 결과물이 혼자서도 도는가 | Claude Code를 닫고 프로젝트 폴더에서 `npm run dev`. 같은 앱이 뜬다. `vite.config.ts` 와 `index.html` 에 matryoshka라는 글자가 없다 | 안 뜨면 오류를 붙여 준다 |

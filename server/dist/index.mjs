@@ -37017,6 +37017,15 @@ var Project = class extends EventEmitter {
   stopAsked = false;
   /** The Worker of this session has asked for work at least once: this session is running the project. */
   attended = false;
+  /**
+   * The main conversation's turn has ended: its Stop was let through. Until the first Stop it
+   * counts as working. Only then may the waker wake it, so a working Worker is never interrupted.
+   */
+  turnEnded = false;
+  /** The waker (`hooks/mx-wake.mjs`) that started last. An older one has nothing more to do. */
+  wakerId = null;
+  /** The user left a memo while this server ran: they are using the workspace now. */
+  memoHeard = false;
   clock;
   staleMs;
   settleMs;
@@ -37165,6 +37174,7 @@ var Project = class extends EventEmitter {
     const trimmed = text.trim();
     if (!trimmed) throw new ProjectError("The memo is empty.");
     if (trimmed.length > 2e3) throw new ProjectError("The memo is too long (2000 characters at most).");
+    this.memoHeard = true;
     let piece = null;
     if (anchor2?.piece) {
       piece = s.pieces.find((p) => p.id === anchor2.piece) ?? null;
@@ -37329,6 +37339,7 @@ var Project = class extends EventEmitter {
     this.reap();
     this.stopAsked = false;
     this.attended = true;
+    this.turnEnded = false;
     if (s.finished) return { status: "finished" };
     if (s.resting) {
       s.resting = false;
@@ -38062,17 +38073,50 @@ ${this.memoLine(t)}`).join("")
    */
   hookStop() {
     const s = this.state;
-    if (!s || s.finished || s.resting) return {};
-    if (!this.attended && !this.busy()) return {};
+    const ends = () => {
+      this.turnEnded = true;
+      this.emit("change");
+      return {};
+    };
+    if (!s || s.finished || s.resting) return ends();
+    if (!this.attended && !this.busy()) return ends();
     if (this.stopAsked) {
       this.stopAsked = false;
       this.rest();
-      return {};
+      return ends();
     }
     this.stopAsked = true;
+    this.turnEnded = false;
     return {
       block: (this.busy() ? "Matryoshka is still running: agents are working or work is waiting. " : "The workspace is still open and the user can leave a memo at any moment. ") + 'Do not end your turn and do not write a closing summary: call the wait_for_work tool, act on its result, and keep calling it until it returns "finished" or "rest". Only if the user told you in this conversation to stop, stop.'
     };
+  }
+  /** The main conversation is at work: the user wrote to it, or it used a tool the hooks see. */
+  workerActive() {
+    this.turnEnded = false;
+  }
+  /**
+   * A waker started: the Stop hook runs one in the background each time the main
+   * conversation's turn ends. Only the last one started keeps watching.
+   */
+  wakerStarted(id) {
+    this.wakerId = id;
+    this.emit("change");
+  }
+  /**
+   * What the waker `id` should do now. "wake": the turn has ended and there is work for the
+   * Worker (a memo, agents to start, a finished stage), so the conversation is woken to call
+   * wait_for_work. "stop": nothing more to watch for (finished, no project, a newer waker).
+   * Null: keep watching.
+   */
+  wakeAnswer(id) {
+    const s = this.state;
+    if (!s || s.finished || this.wakerId !== id) return "stop";
+    if (!this.turnEnded || !(this.attended || this.memoHeard) || !this.workerHasWork()) return null;
+    this.turnEnded = false;
+    this.wakerId = null;
+    this.commit({ type: "wake" });
+    return "wake";
   }
   // ---------------------------------------------------------------- waiting
   /** Resolve when `predicate` holds, or with `false` after `timeoutMs` or when `signal` aborts. */
@@ -38442,6 +38486,7 @@ var CONTENT_TYPES = {
   ".woff2": "font/woff2"
 };
 var MAX_BODY_BYTES = 64 * 1024;
+var WAKE_HOLD_MS = 25e3;
 var PROFILE_VALUES = {
   pace: ["fast", "balanced", "quality", "auto"],
   mood: ["warm", "minimal", "bold", "auto"],
@@ -38536,6 +38581,16 @@ data: ${JSON.stringify(payload())}
     }
     if (method !== "POST") throw new HttpError(404, "Not found.");
     const body = await readJson(req);
+    if (route === "POST /api/wake") {
+      const id = typeof body.id === "string" && /^[\w-]{8,64}$/.test(body.id) ? body.id : null;
+      if (!id || !project2.exists) return json2(res, 200, { do: "stop" });
+      if (body.first === true) project2.wakerStarted(id);
+      const gone = new AbortController();
+      res.once("close", () => gone.abort());
+      let answer = null;
+      await project2.waitFor(() => (answer = project2.wakeAnswer(id)) !== null, WAKE_HOLD_MS, gone.signal);
+      return json2(res, 200, { do: answer ?? "wait" });
+    }
     if (route === "POST /api/hook") {
       const answer = project2.exists ? hook(project2, body) : {};
       if (trace2) {
@@ -38686,6 +38741,7 @@ async function readJson(req) {
 function hook(project2, body) {
   const agentId = typeof body.agent_id === "string" && body.agent_id ? body.agent_id : null;
   const file2 = typeof body.file === "string" ? body.file : "";
+  if (!agentId && body.event !== "stop") project2.workerActive();
   switch (body.event) {
     case "join":
       if (agentId && typeof body.agent === "number") project2.bindAgent(agentId, body.agent);
@@ -39592,7 +39648,7 @@ function registerTools(plain, ctx) {
           project2.rest();
           return {
             status: "rest",
-            instructions: "Nothing has happened for a while. Stop here. Tell the user in one line that the workspace is resting and that typing anything here continues it."
+            instructions: "Nothing has happened for a while. Stop here. Tell the user in one line that the workspace is resting and that a memo left in it wakes you again (typing anything here does too)."
           };
         }
       }
@@ -39762,7 +39818,7 @@ var projectDir = process.env.MATRYOSHKA_PROJECT_DIR ?? process.env.CLAUDE_PROJEC
 var here = path7.dirname(fileURLToPath(import.meta.url));
 var uiDir = path7.resolve(here, "../ui");
 var maxWaitSec = Math.min(110, Math.max(1, Number(process.env.MATRYOSHKA_MAX_WAIT_SEC) || 100));
-var restAfterSec = Math.max(1, Number(process.env.MATRYOSHKA_REST_AFTER_SEC) || 900);
+var restAfterSec = Math.max(1, Number(process.env.MATRYOSHKA_REST_AFTER_SEC) || 180);
 var checkAfterMs = Math.max(100, Number(process.env.MATRYOSHKA_CHECK_AFTER_MS) || 6e3);
 var project = new Project(projectDir, { settleMs: checkAfterMs });
 var trace = /^(1|true|on)$/i.test(process.env.MATRYOSHKA_TRACE ?? "") ? fileTrace(project.metaDir) : void 0;
@@ -39800,7 +39856,7 @@ setInterval(() => {
     console.error("[matryoshka] check failed:", err);
   }
 }, Math.min(2e3, checkAfterMs)).unref();
-var server = new McpServer({ name: "matryoshka", version: "0.2.0" });
+var server = new McpServer({ name: "matryoshka", version: "0.3.0" });
 registerTools(server, {
   project,
   ensureUi: async () => (await startUi()).url,

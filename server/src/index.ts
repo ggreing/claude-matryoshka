@@ -16,7 +16,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const uiDir = path.resolve(here, '../ui');
 // Claude Code moves an MCP call in the main conversation to the background after two minutes.
 const maxWaitSec = Math.min(110, Math.max(1, Number(process.env.MATRYOSHKA_MAX_WAIT_SEC) || 100));
-const restAfterSec = Math.max(1, Number(process.env.MATRYOSHKA_REST_AFTER_SEC) || 900);
+const restAfterSec = Math.max(1, Number(process.env.MATRYOSHKA_REST_AFTER_SEC) || 180);
 
 // How long an error of the app must stay before an agent is sent to it (tests shorten it).
 const checkAfterMs = Math.max(100, Number(process.env.MATRYOSHKA_CHECK_AFTER_MS) || 6000);
@@ -68,7 +68,7 @@ setInterval(() => {
   }
 }, Math.min(2000, checkAfterMs)).unref();
 
-const server = new McpServer({ name: 'matryoshka', version: '0.2.0' });
+const server = new McpServer({ name: 'matryoshka', version: '0.3.0' });
 registerTools(server, {
   project,
   ensureUi: async () => (await startUi()).url,

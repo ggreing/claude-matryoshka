@@ -73,6 +73,10 @@ const ui = {
   answers: { pace: 'auto', mood: 'auto', scope: 'auto' },
   allDecisions: false,
   window: 300,
+  /** Where the user moved the timeline to: the time standing where "now" would. Null follows now. */
+  tlAt: null,
+  /** The timeline as last drawn, for moving it. */
+  tl: null,
   hot: null,
   /** The memo under the mouse in the list, and the one whose number on the page was just pressed. */
   hotMemo: null,
@@ -579,7 +583,7 @@ function toggleRequest(id) {
 /** Why a waiting memo has not been picked up yet, and who will. */
 function waitReason(t) {
   if (state.finished) return '완료를 눌러 아무도 맡지 않습니다';
-  if (state.resting) return '작업자가 쉬는 중이라 아직 아무도 맡지 않았습니다';
+  if (state.resting) return '쉬던 작업자를 깨우는 중입니다';
   if (t.for === 'worker') return '작업자가 곧 봅니다';
   const owner = t.file ? state.pieces.find((p) => p.file === t.file && (p.status === 'building' || p.status === 'polishing'))?.agent : null;
   if (owner) return '하던 편집을 끝내면 바로 고칩니다';
@@ -734,7 +738,7 @@ function renderTimeline(numbers) {
   const resting = state.resting && !state.finished;
   lead.classList.toggle('rest', resting);
   if (resting) {
-    setHtml(lead, `<b>작업자 쉬는 중</b><span>새 메모는 터미널에서 <code>${COMMAND}</code> 를 실행하면 이어서 처리합니다</span><button type="button" class="cp" id="copy">${Date.now() - ui.copied < 2000 ? '복사했습니다' : '명령 복사'}</button>`);
+    setHtml(lead, `<b>작업자 쉬는 중</b><span>메모를 남기면 깨어나 이어서 처리합니다. 깨어나지 않으면 터미널에서 <code>${COMMAND}</code></span><button type="button" class="cp" id="copy">${Date.now() - ui.copied < 2000 ? '복사했습니다' : '명령 복사'}</button>`);
   } else {
     const last = state.feed.findLast((f) => f.who === 'worker');
     setHtml(lead, `<b>작업자</b><span>${last ? esc(feedWords(last, numbers).line) : '기획을 시작합니다'}</span>`);
@@ -748,9 +752,22 @@ function renderTimeline(numbers) {
   const body = $('tl-body');
   const W = body.clientWidth;
   const span = ui.window === 'all' ? Math.max(60, nowSec / NOW_AT) : ui.window;
-  const t0 = ui.window === 'all' ? 0 : Math.max(0, nowSec - span * NOW_AT);
+  // Moved back by the user: the window stays where it was put while time goes on.
+  if (ui.window === 'all' || (ui.tlAt !== null && ui.tlAt >= nowSec)) ui.tlAt = null;
+  const end = ui.tlAt ?? nowSec;
+  const t0 = ui.window === 'all' ? 0 : Math.max(0, end - span * NOW_AT);
   const pps = W / span;
   const x = (t) => (t - t0) * pps;
+  ui.tl = { nowSec, span, pps };
+  const movable = ui.window !== 'all' && nowSec > span * NOW_AT;
+  const pan = $('tl-pan');
+  pan.querySelector('[data-pan="back"]').disabled = !movable || t0 <= 0;
+  pan.querySelector('[data-pan="fwd"]').disabled = ui.tlAt === null;
+  const live = pan.querySelector('[data-pan="now"]');
+  live.disabled = ui.window === 'all';
+  live.setAttribute('aria-pressed', String(ui.tlAt === null));
+  live.textContent = ui.tlAt === null ? '지금' : `${clock(end)} · 지금으로`;
+  body.classList.toggle('can-pan', movable);
 
   // Rows: the Worker alone while it plans; then one per agent. An agent above the count stays, dimmed, while it still shows.
   const plans = planning();
@@ -791,7 +808,7 @@ function renderTimeline(numbers) {
     ruler += `<span class="tk" data-x="${px.toFixed(1)}">${hide ? '' : clock(t)}</span>`;
   }
   for (const g of groups) ruler += `<span class="flag" data-x="${x(g.t).toFixed(1)}" title="메모를 남긴 때">${g.from === g.to ? g.from : `${g.from}–${g.to}`}</span>`;
-  ruler += `<span class="nowtag" data-x="${x(nowSec).toFixed(1)}">${connected ? '지금' : '끊긴 때'}</span>`;
+  if (x(nowSec) <= W) ruler += `<span class="nowtag" data-x="${x(nowSec).toFixed(1)}">${connected ? '지금' : '끊긴 때'}</span>`;
   if (setHtml($('tl-ruler'), ruler)) place($('tl-ruler'));
 
   // The rows carry times, not pixels, so the markup stays the same from one second to the next
@@ -836,10 +853,10 @@ function renderTimeline(numbers) {
         move(clip);
         continue;
       }
-      const right = x(clip.dataset.e ? Number(clip.dataset.e) : nowSec);
-      clip.hidden = right < 0;
-      if (clip.hidden) continue;
+      const right = Math.min(W, x(clip.dataset.e ? Number(clip.dataset.e) : nowSec));
       const left = Math.max(0, x(Number(clip.dataset.f)));
+      clip.hidden = right < 0 || left >= W;
+      if (clip.hidden) continue;
       const width = Math.max(2, right - left - 1.5);
       clip.style.transform = `translateX(${left.toFixed(1)}px)`;
       clip.style.width = `${width.toFixed(1)}px`;
@@ -850,6 +867,7 @@ function renderTimeline(numbers) {
       }
     }
   }
+  $('tl-now').hidden = x(nowSec) > W;
   $('tl-now').style.transform = `translateX(${x(nowSec).toFixed(1)}px)`;
   markHot();
 }
@@ -2284,6 +2302,9 @@ document.addEventListener('click', (event) => {
   } else if (d.win) {
     ui.window = d.win === 'all' ? 'all' : Number(d.win);
     render();
+  } else if (d.pan) {
+    if (d.pan === 'now') panTo(null);
+    else if (ui.tl) panTo((ui.tlAt ?? ui.tl.nowSec) + (d.pan === 'back' ? -0.5 : 0.5) * ui.tl.span);
   } else if (d.req) {
     toggleRequest(d.req);
   } else if (d.replay) {
@@ -2373,6 +2394,52 @@ function setHot(event) {
   markHot();
 }
 for (const type of ['mouseover', 'mouseleave', 'focusin', 'focusout']) $('tl-scroll').addEventListener(type, setHot);
+
+// Going back through the timeline: drag it, scroll it sideways, or use the arrows above it.
+/** Show the timeline with `at` where "now" would stand; null follows now again. */
+function panTo(at) {
+  const tl = ui.tl;
+  if (!state || !tl || ui.window === 'all') return;
+  ui.tlAt = at === null ? null : Math.max(Math.min(tl.span * NOW_AT, tl.nowSec), Math.min(tl.nowSec, at));
+  if (ui.tlAt !== null && ui.tlAt >= tl.nowSec - 0.5) ui.tlAt = null;
+  renderTimeline(memoNumbers());
+}
+{
+  const body = $('tl-body');
+  let drag = null;
+  body.addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || !body.classList.contains('can-pan') || !ui.tl) return;
+    drag = { x: event.clientX, at: ui.tlAt ?? ui.tl.nowSec, pps: ui.tl.pps, moved: false };
+  });
+  body.addEventListener('pointermove', (event) => {
+    if (!drag) return;
+    const dx = event.clientX - drag.x;
+    if (!drag.moved && Math.abs(dx) < 4) return;
+    if (!drag.moved) {
+      drag.moved = true;
+      body.setPointerCapture(event.pointerId);
+      body.classList.add('panning');
+    }
+    panTo(drag.at - dx / drag.pps);
+  });
+  const done = () => {
+    drag = null;
+    body.classList.remove('panning');
+  };
+  body.addEventListener('pointerup', done);
+  body.addEventListener('pointercancel', done);
+  body.addEventListener(
+    'wheel',
+    (event) => {
+      // Sideways only (or with Shift): the ordinary wheel still scrolls the rows.
+      const dx = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.shiftKey ? event.deltaY : 0;
+      if (!dx || !body.classList.contains('can-pan') || !ui.tl) return;
+      event.preventDefault();
+      panTo((ui.tlAt ?? ui.tl.nowSec) + dx / ui.tl.pps);
+    },
+    { passive: false },
+  );
+}
 
 addEventListener('resize', () => state && render());
 // The clock, the timeline and "32초째" move with time, not only with server events.

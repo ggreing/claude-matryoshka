@@ -340,6 +340,55 @@ describe.skipIf(!playwright)('the workspace in a browser', () => {
     await page.close();
   });
 
+  it('goes back through the timeline by the arrows, dragging and scrolling, and returns to now', async () => {
+    s = await scene({ agents: 10 });
+    const page = await open();
+    await page.click('[data-win="60"]');
+    const now = page.locator('[data-pan="now"]');
+    expect(await now.getAttribute('aria-pressed')).toBe('true');
+    expect(await page.isDisabled('[data-pan="fwd"]')).toBe(true);
+    /** The earliest time written on the ruler, in seconds. */
+    const first = () =>
+      page.$$eval('#tl-ruler .tk', (els: Element[]) => {
+        const t = els.map((e) => e.textContent ?? '').find(Boolean)!;
+        const [m, sec] = t.split(':').map(Number);
+        return m! * 60 + sec!;
+      });
+    const following = await first();
+    await page.click('[data-pan="back"]');
+    expect(await now.getAttribute('aria-pressed')).toBe('false');
+    expect(await now.innerText()).toContain('지금으로');
+    const back = await first();
+    expect(following - back).toBeGreaterThanOrEqual(20);
+    expect(await page.isVisible('#tl-now')).toBe(false);
+    // It stays where it was put while time goes on.
+    await page.waitForTimeout(1300);
+    expect(await first()).toBe(back);
+    await shot(page, 'timeline-back');
+    // Dragging to the right goes further back.
+    const box = (await page.locator('#tl-body').boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + 40);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + box.width / 3, box.y + 40, { steps: 6 });
+    await page.mouse.up();
+    const dragged = await first();
+    expect(back - dragged).toBeGreaterThanOrEqual(10);
+    // Scrolling sideways goes forward again; going past now follows now.
+    await page.mouse.wheel(box.width / 6, 0);
+    expect(await first()).toBeGreaterThan(dragged);
+    await page.mouse.wheel(box.width * 4, 0);
+    expect(await now.getAttribute('aria-pressed')).toBe('true');
+    await page.click('[data-pan="back"]');
+    await page.click('[data-pan="now"]');
+    expect(await now.getAttribute('aria-pressed')).toBe('true');
+    expect(await page.isVisible('#tl-now')).toBe(true);
+    // The whole session has nowhere to move to.
+    await page.click('[data-win="all"]');
+    expect(await page.isDisabled('[data-pan="back"]')).toBe(true);
+    expect(await fits(page)).toEqual([]);
+    expect(problems).toEqual([]);
+  });
+
   it('still works in a narrow window beside a terminal', async () => {
     s = await scene({ agents: 10 });
     for (const width of [1000, 760]) {

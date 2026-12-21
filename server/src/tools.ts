@@ -482,7 +482,7 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
             return {
               status: 'rest',
               instructions:
-                'Nothing has happened for a while. Stop here. Tell the user in one line that the workspace is resting and that typing anything here continues it.',
+                'Nothing has happened for a while. Stop here. Tell the user in one line that the workspace is resting and that a memo left in it wakes you again (typing anything here does too).',
             };
           }
         }

@@ -304,6 +304,12 @@ code { padding: 1px 5px 2px; background: var(--b3); color: var(--t1); font: 500 
 .waitlist i { color: var(--t2); font-style: normal; }
 .waitlist i + i::before { content: ", "; color: var(--t3); }
 .win > span { margin-right: 8px; color: var(--t3); font-size: 11.5px; }
+.tl-h > .pan { margin-left: 6px; }
+.pan svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; }
+.pan button:disabled { color: var(--ln2); }
+.pan [data-pan="now"][aria-pressed="false"] { border-color: var(--warn); color: var(--warn); }
+.tl-body.can-pan { cursor: grab; }
+.tl-body.panning { cursor: grabbing; user-select: none; }
 .tg { flex: none; width: 22px; padding: 0; justify-content: center; margin-left: 8px !important; }
 .tg svg { width: 10px; height: 10px; fill: none; stroke: currentColor; stroke-width: 1.4; }
 .tl-min .tg svg { rotate: 180deg; }

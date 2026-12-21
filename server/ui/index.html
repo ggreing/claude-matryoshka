@@ -90,6 +90,11 @@
           <button type="button" data-win="300" aria-pressed="true">5분</button>
           <button type="button" data-win="all" aria-pressed="false">전체</button>
         </div>
+        <div class="seg pan" id="tl-pan" role="group" aria-label="타임라인 옮기기">
+          <button type="button" data-pan="back" aria-label="앞 시간 보기" title="앞 시간 보기 · 타임라인을 끌거나 가로로 스크롤해도 됩니다"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M6.5 2l-3 3 3 3"/></svg></button>
+          <button type="button" data-pan="fwd" aria-label="뒤 시간 보기" title="뒤 시간 보기"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3"/></svg></button>
+          <button type="button" data-pan="now" aria-pressed="true" title="지금을 따라가기">지금</button>
+        </div>
         <button type="button" class="tb tg" id="tl-toggle" aria-expanded="true" aria-controls="tl-scroll" aria-label="타임라인 접기"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg></button>
       </div>
       <div class="tl-scroll" id="tl-scroll">

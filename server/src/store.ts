@@ -145,6 +145,15 @@ export class Project extends EventEmitter {
   private stopAsked = false;
   /** The Worker of this session has asked for work at least once: this session is running the project. */
   private attended = false;
+  /**
+   * The main conversation's turn has ended: its Stop was let through. Until the first Stop it
+   * counts as working. Only then may the waker wake it, so a working Worker is never interrupted.
+   */
+  private turnEnded = false;
+  /** The waker (`hooks/mx-wake.mjs`) that started last. An older one has nothing more to do. */
+  private wakerId: string | null = null;
+  /** The user left a memo while this server ran: they are using the workspace now. */
+  private memoHeard = false;
   private readonly clock: () => number;
   private readonly staleMs: number;
   private readonly settleMs: number;
@@ -313,6 +322,7 @@ export class Project extends EventEmitter {
     const trimmed = text.trim();
     if (!trimmed) throw new ProjectError('The memo is empty.');
     if (trimmed.length > 2000) throw new ProjectError('The memo is too long (2000 characters at most).');
+    this.memoHeard = true;
     let piece: Piece | null = null;
     if (anchor?.piece) {
       piece = s.pieces.find((p) => p.id === anchor.piece) ?? null;
@@ -496,6 +506,7 @@ export class Project extends EventEmitter {
     this.reap();
     this.stopAsked = false;
     this.attended = true;
+    this.turnEnded = false;
     if (s.finished) return { status: 'finished' };
     if (s.resting) {
       s.resting = false;
@@ -1323,14 +1334,20 @@ export class Project extends EventEmitter {
    */
   hookStop(): { block?: string } {
     const s = this.state;
-    if (!s || s.finished || s.resting) return {};
-    if (!this.attended && !this.busy()) return {};
+    const ends = (): {} => {
+      this.turnEnded = true;
+      this.emit('change');
+      return {};
+    };
+    if (!s || s.finished || s.resting) return ends();
+    if (!this.attended && !this.busy()) return ends();
     if (this.stopAsked) {
       this.stopAsked = false;
       this.rest();
-      return {};
+      return ends();
     }
     this.stopAsked = true;
+    this.turnEnded = false;
     return {
       block:
         (this.busy()
@@ -1339,6 +1356,38 @@ export class Project extends EventEmitter {
         'Do not end your turn and do not write a closing summary: call the wait_for_work tool, act on its result, and keep calling it ' +
         'until it returns "finished" or "rest". Only if the user told you in this conversation to stop, stop.',
     };
+  }
+
+  /** The main conversation is at work: the user wrote to it, or it used a tool the hooks see. */
+  workerActive(): void {
+    this.turnEnded = false;
+  }
+
+  /**
+   * A waker started: the Stop hook runs one in the background each time the main
+   * conversation's turn ends. Only the last one started keeps watching.
+   */
+  wakerStarted(id: string): void {
+    this.wakerId = id;
+    this.emit('change');
+  }
+
+  /**
+   * What the waker `id` should do now. "wake": the turn has ended and there is work for the
+   * Worker (a memo, agents to start, a finished stage), so the conversation is woken to call
+   * wait_for_work. "stop": nothing more to watch for (finished, no project, a newer waker).
+   * Null: keep watching.
+   */
+  wakeAnswer(id: string): 'wake' | 'stop' | null {
+    const s = this.state;
+    if (!s || s.finished || this.wakerId !== id) return 'stop';
+    // A session that only opened the folder of an unfinished project is not woken to run it,
+    // unless the user leaves a memo in the workspace.
+    if (!this.turnEnded || !(this.attended || this.memoHeard) || !this.workerHasWork()) return null;
+    this.turnEnded = false;
+    this.wakerId = null;
+    this.commit({ type: 'wake' });
+    return 'wake';
   }
 
   // ---------------------------------------------------------------- waiting

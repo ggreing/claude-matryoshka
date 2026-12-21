@@ -31,6 +31,8 @@ const CONTENT_TYPES: Record<string, string> = {
   '.woff2': 'font/woff2',
 };
 const MAX_BODY_BYTES = 64 * 1024;
+/** How long one call of the waker is held before it is told to ask again. */
+const WAKE_HOLD_MS = 25_000;
 
 /** What the workspace needs from whatever keeps the app being built on screen (see preview.ts). */
 export interface PreviewLike {
@@ -160,6 +162,18 @@ export async function startHttp(project: Project, opts: { uiDir: string; port?: 
 
     if (method !== 'POST') throw new HttpError(404, 'Not found.');
     const body = await readJson(req);
+
+    if (route === 'POST /api/wake') {
+      // The waker of the Stop hook, holding on until the Worker's ended turn has work again.
+      const id = typeof body.id === 'string' && /^[\w-]{8,64}$/.test(body.id) ? body.id : null;
+      if (!id || !project.exists) return json(res, 200, { do: 'stop' });
+      if (body.first === true) project.wakerStarted(id);
+      const gone = new AbortController();
+      res.once('close', () => gone.abort());
+      let answer: 'wake' | 'stop' | null = null;
+      await project.waitFor(() => (answer = project.wakeAnswer(id)) !== null, WAKE_HOLD_MS, gone.signal);
+      return json(res, 200, { do: answer ?? 'wait' });
+    }
 
     if (route === 'POST /api/hook') {
       const answer = project.exists ? hook(project, body) : {};
@@ -334,6 +348,8 @@ async function readJson(req: http.IncomingMessage): Promise<Record<string, unkno
 function hook(project: Project, body: Record<string, unknown>): Record<string, unknown> {
   const agentId = typeof body.agent_id === 'string' && body.agent_id ? body.agent_id : null;
   const file = typeof body.file === 'string' ? body.file : '';
+  // Anything the main conversation does, other than ending its turn, means it is at work.
+  if (!agentId && body.event !== 'stop') project.workerActive();
   switch (body.event) {
     case 'join':
       if (agentId && typeof body.agent === 'number') project.bindAgent(agentId, body.agent);

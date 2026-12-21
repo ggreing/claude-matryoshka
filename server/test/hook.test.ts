@@ -5,6 +5,8 @@ import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error plain JS module without types
 import { editAt, handle } from '../../hooks/mx-hook.mjs';
+// @ts-expect-error plain JS module without types
+import { watch, WAKE_MESSAGE } from '../../hooks/mx-wake.mjs';
 import { startHttp, type HttpHandle } from '../src/http.js';
 import { Project } from '../src/store.js';
 
@@ -168,5 +170,91 @@ describe('mx-hook', () => {
     const quiet = await run(JSON.stringify({ cwd: dir, hook_event_name: 'PreToolUse', tool_name: 'Edit', tool_input: { file_path: 'src/Header.tsx' } }));
     expect(quiet).toEqual({ status: 0, stdout: '' });
     expect(await run('not json')).toEqual({ status: 0, stdout: '' });
+  });
+});
+
+describe('mx-wake', () => {
+  /** A memo the Worker handles itself: one on a request to the app's server. */
+  const workerMemo = () => project.addMemo('이 요청이 실패합니다', { request: { method: 'GET', path: '/api/menu', status: 500 } });
+  /** What a watch has answered by now, or "watching". */
+  const by = async (p: Promise<string>, ms = 300) => Promise.race([p, new Promise<string>((r) => setTimeout(() => r('watching'), ms))]);
+  /** The Worker's turn ends: the first Stop is turned back, the second let through. */
+  const endTurn = async () => {
+    await hook({ hook_event_name: 'Stop' });
+    expect(await hook({ hook_event_name: 'Stop', stop_hook_active: true })).toBeNull();
+  };
+
+  it('wakes the Worker once its turn has ended and a memo comes, and not before', async () => {
+    project.workerWork();
+    const waker = watch(dir, { id: 'waker-one-1' });
+    // Turned back once: the Worker is still at work, so a memo is its own to pick up.
+    await hook({ hook_event_name: 'Stop' });
+    workerMemo();
+    expect(await by(waker)).toBe('watching');
+    project.workerWork();
+    await endTurn();
+    expect(await by(waker)).toBe('watching');
+    workerMemo();
+    expect(await by(waker, 3000)).toBe('wake');
+    expect(project.workerWork()).toMatchObject({ status: 'tasks' });
+  });
+
+  it('does not wake a conversation the user is writing to', async () => {
+    project.workerWork();
+    await endTurn();
+    const waker = watch(dir, { id: 'waker-two-2' });
+    expect(await hook({ hook_event_name: 'UserPromptSubmit', prompt: '색을 바꿔 줘' })).toBeNull();
+    workerMemo();
+    expect(await by(waker)).toBe('watching');
+    // The user's turn ends; the memo is still there.
+    expect(await hook({ hook_event_name: 'Stop' })).toBeNull();
+    expect(await by(waker, 3000)).toBe('wake');
+  });
+
+  it('does not wake a session that only opened the folder, until the user leaves a memo', async () => {
+    // Work is waiting (pieces to build), but this session never ran the project.
+    await endTurn();
+    const waker = watch(dir, { id: 'waker-open-5' });
+    expect(await by(waker)).toBe('watching');
+    workerMemo();
+    expect(await by(waker, 3000)).toBe('wake');
+  });
+
+  it('leaves the watching to the newest waker, and stops when the user presses finish', async () => {
+    project.workerWork();
+    const older = watch(dir, { id: 'waker-old-01' });
+    await new Promise((r) => setTimeout(r, 100));
+    const newer = watch(dir, { id: 'waker-new-02' });
+    expect(await by(older, 3000)).toBe('stop');
+    expect(await by(newer)).toBe('watching');
+    project.finish();
+    expect(await by(newer, 3000)).toBe('stop');
+  });
+
+  it('gives up when there is no server, and refuses a call without the token', async () => {
+    let t = 0;
+    const away = await watch(path.join(dir, 'nowhere'), { now: () => t, sleep: async (ms: number) => void (t += ms), id: 'waker-away-3' });
+    expect(away).toBe('stop');
+    const res = await fetch(`http://127.0.0.1:${server.port}/api/wake`, { method: 'POST', body: '{"id":"waker-four-4"}' });
+    expect(res.status).toBe(401);
+  });
+
+  it('works as a command: exit 2 with the message on stderr to wake, exit 0 for a subagent', async () => {
+    const wakeScript = path.resolve(import.meta.dirname, '../../hooks/mx-wake.mjs');
+    const run = (stdin: string) =>
+      new Promise<{ status: number | null; stderr: string }>((resolve) => {
+        const child = spawn(process.execPath, [wakeScript], { env: { ...process.env, CLAUDE_PROJECT_DIR: '' } });
+        let stderr = '';
+        child.stderr.on('data', (chunk) => (stderr += chunk));
+        child.on('close', (status) => resolve({ status, stderr }));
+        child.stdin.end(stdin);
+      });
+    expect(await run(JSON.stringify({ cwd: dir, hook_event_name: 'Stop', agent_id: 'a1' }))).toEqual({ status: 0, stderr: '' });
+    project.workerWork();
+    await endTurn();
+    const woke = run(JSON.stringify({ cwd: dir, hook_event_name: 'Stop' }));
+    await new Promise((r) => setTimeout(r, 300));
+    workerMemo();
+    expect(await woke).toEqual({ status: 2, stderr: WAKE_MESSAGE });
   });
 });

@@ -129,13 +129,13 @@ The workspace opens: as a window of its own if Chrome or Edge is installed, othe
 - Press **Shift+Tab** once to accept file edits without being asked (subagents inherit the mode).
 - The first time a Matryoshka tool asks for permission, choose **always allow**.
 
-Or put both in the project's `.claude/settings.json` yourself. The plugin never changes your permission settings.
+Or put both in the project's `.claude/settings.json` yourself. The plugin never changes your permission settings. `WebFetch` and `WebSearch` in the list let agents open a website you give as a reference in a memo without asking first; leave them out to be asked.
 
 ```json
 {
   "permissions": {
     "defaultMode": "acceptEdits",
-    "allow": ["mcp__plugin_matryoshka_mx__*"]
+    "allow": ["mcp__plugin_matryoshka_mx__*", "WebFetch", "WebSearch"]
   }
 }
 ```
@@ -203,7 +203,7 @@ Rebuild (`npm run build`) after changing anything under `server/src/`, since the
 - **What a run cost.** Each of those sessions took three to four minutes (the eighth seven and a half, most of the difference spent waiting, see the next point) and Claude Code reported 0.9 to 1.2 USD for it (the API-equivalent figure; on a subscription it is that much of your plan's usage). Ten agents on a larger app will cost several times that.
 - **The Worker can let a request to start an agent pass.** In the eighth session the server asked the Worker to start an agent for an error, and the Worker went back to waiting without starting one. The error was fixed three and a half minutes after it appeared, 2.5 seconds of which were the fix. The server now asks again after 45 seconds instead of 120, ends the Worker's wait at that moment and says it more firmly. That change is covered by a test but has not been run live.
 - **Checks see what breaks, not what is wrong.** A build error carries its file and line. An error thrown on the page carries the file when the browser gives one, and no line; one with no file is listed but forgotten at the next save of any file. Only errors on the screen the workspace is showing are seen. An app that runs but does the wrong thing is yours to notice. In a live session only a build error has been tried.
-- **Waiting costs a little.** The Worker's wait returns every 100 seconds (Claude Code moves longer MCP calls to the background) and is called again, which is one small model turn each time: about 56k cached input tokens re-read, measured at 1 to 1.5% of a whole session per wait. After 15 idle minutes the Worker rests, and typing anything in the terminal wakes it.
+- **Waiting costs a little.** The Worker's wait returns every 100 seconds (Claude Code moves longer MCP calls to the background) and is called again, which is one small model turn each time: about 56k cached input tokens re-read, measured at 1 to 1.5% of a whole session per wait. After 3 idle minutes the Worker rests, which costs nothing: a background hook (`asyncRewake`) holds on to the workspace and wakes the session the moment you leave a memo. Waking was checked in an interactive session of Claude Code 2.1.353, also 11 minutes after it went idle; not yet in a full live run. In `claude -p` there is no session left to wake. A Claude Code too old to know `asyncRewake` would run the hook as an ordinary Stop hook, so the Worker's turn would not end until a memo comes (untested; Esc lets you type in the meantime).
 - **A memo that needed no change still reads "고쳤습니다" (fixed).** The agent's summary under it says what it found; the status does not yet tell the two apart.
 - **A pointer moves when an edit happens, not in between.** Claude Code's hooks run when a tool is called, so while an agent is writing its next change (tens of seconds) its pointer stands where it last edited. A piece written whole in one go is pointed at as a whole; single elements are pointed at when an agent changes lines of an existing file. A line outside the markup (imports, logic) points at the whole piece.
 - **The app can go blank for a few seconds while it is being built.** An agent changes a file in several edits, and between two of them the code may not run. The workspace says so over the page, and the app comes back with the next save.

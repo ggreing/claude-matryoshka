@@ -9,6 +9,10 @@
 //                the user left about that file into the agent's context.
 //   SubagentStop keep an agent going while it holds unfinished work or more is waiting.
 //   Stop         ask the Worker once to keep waiting while the project is running.
+//   UserPromptSubmit  tell the server the main conversation is at work again.
+//
+// The Stop hook also runs mx-wake.mjs in the background: it wakes the Worker when a memo
+// arrives after its turn has ended.
 //
 // It talks to the Matryoshka server of this session over 127.0.0.1, using the address in
 // `<project>/.matryoshka/server.json`. If there is no server, or it does not answer within
@@ -112,6 +116,10 @@ export async function handle(input, env = process.env, fetchImpl = fetch) {
       if (!agentId) return null;
       const reply = await send({ event: 'subagent_stop' });
       return typeof reply.block === 'string' ? { decision: 'block', reason: reply.block } : null;
+    }
+    case 'UserPromptSubmit': {
+      if (!agentId) await send({ event: 'prompt' });
+      return null;
     }
     case 'Stop': {
       // A Stop inside a subagent is not the Worker's.
