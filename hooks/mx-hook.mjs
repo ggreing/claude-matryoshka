@@ -48,6 +48,16 @@ export function editAt(toolInput, before) {
   return find ? { find, offset: same } : undefined;
 }
 
+/**
+ * Whether a prompt is words the user typed. Not the command that starts Matryoshka, and not
+ * what Claude Code puts in by itself: a background agent's end comes in as a prompt that
+ * begins with <task-notification>.
+ */
+export function ownWords(prompt) {
+  const text = String(prompt ?? '');
+  return !/^\s*\/matryoshka:/.test(text) && !/^\s*<(task-notification|system-reminder|local-command-[a-z]+|command-[a-z]+)>/.test(text);
+}
+
 /** Ask the server. Returns {} when it cannot be reached. */
 export async function ask(projectDir, body, fetchImpl = fetch) {
   let pointer;
@@ -127,8 +137,7 @@ export async function handle(input, env = process.env, fetchImpl = fetch) {
       return typeof reply.block === 'string' ? { decision: 'block', reason: reply.block } : null;
     }
     case 'UserPromptSubmit': {
-      // "/matryoshka:start …" runs the build; anything else the user types is theirs to ask.
-      if (!agentId) await send({ event: 'prompt', own: !/^\s*\/matryoshka:/.test(String(input.prompt ?? '')) });
+      if (!agentId) await send({ event: 'prompt', own: ownWords(input.prompt) });
       return null;
     }
     case 'Stop': {

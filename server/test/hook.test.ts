@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 // @ts-expect-error plain JS module without types
-import { editAt, handle } from '../../hooks/mx-hook.mjs';
+import { editAt, handle, ownWords } from '../../hooks/mx-hook.mjs';
 // @ts-expect-error plain JS module without types
 import { watch, WAKE_MESSAGE } from '../../hooks/mx-wake.mjs';
 import { startHttp, type HttpHandle } from '../src/http.js';
@@ -152,6 +152,9 @@ describe('mx-hook', () => {
     expect(denied!.hookSpecificOutput).toMatchObject({ permissionDecision: 'deny', permissionDecisionReason: expect.stringMatching(/Write and Edit tools.*permission/) });
     // A subagent's shell is not the Worker's (builders have no shell at all).
     expect(await bash('a1')).toBeNull();
+    // A background agent's end comes in as a prompt too, and is not the user's.
+    expect(await prompt('<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n</task-notification>')).toBeNull();
+    expect((await bash())!.hookSpecificOutput.permissionDecision).toBe('deny');
     // Something the user asked in the terminal is theirs, until the Worker goes back to the build.
     expect(await prompt('package.json 좀 보여 줘')).toBeNull();
     expect(await bash()).toBeNull();
@@ -162,6 +165,15 @@ describe('mx-hook', () => {
     // Finished: the shell is the user's again.
     project.finish();
     expect(await bash()).toBeNull();
+  });
+
+  it('tells the user\'s words from what Claude Code puts in by itself', () => {
+    expect(ownWords('package.json 좀 보여 줘')).toBe(true);
+    expect(ownWords('  <div> 태그가 깨져요')).toBe(true);
+    expect(ownWords('/matryoshka:start "빵집"')).toBe(false);
+    expect(ownWords('<task-notification>\n<task-id>a1</task-id>')).toBe(false);
+    expect(ownWords('<local-command-stdout>ok</local-command-stdout>')).toBe(false);
+    expect(ownWords(undefined)).toBe(true);
   });
 
   it('leaves the shell alone in a session that only opened the folder of a project', async () => {
