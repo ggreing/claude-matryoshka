@@ -22,24 +22,32 @@ Write it before the tokens, in six lines. It goes at the top of the design stage
 The screen file (`src/screens/<Screen>.tsx`) is yours. It holds the one `Stage`, the `Lighting`, the `CameraPath` with its stops, the kit's ready parts (`Backdrop`, `Grid` or `Pool`, `Dust`) and the things of the scene, and after the Stage the page's chapters:
 
 ```tsx
-import { Backdrop, CameraPath, Dust, Lighting, Pool, Stage } from '../three';
+import { Backdrop, CameraPath, Dust, Lighting, Pool, Shade, Stage, type Stop } from '../three';
+
+// One view per chapter. `tall` is the same view for a phone held upright: aimed lower, from
+// further back, so the subject stands in the upper half and the words below it.
+const VIEWS: Stop[] = [
+  { at: 0,   position: [0, 3.6, 9.4],  target: [-1.8, 1.2, 0],  tall: { position: [0, 4.2, 11.5], target: [0, -1.6, 0] } },
+  { at: 0.5, position: [6.2, 2.5, 4.6], target: [0.9, 1.1, -1.2], tall: { position: [7, 3.6, 7.5],  target: [0, -1.4, 0] } },
+  { at: 1,   position: [-4.4, 6.4, 6.8], target: [-1.6, 0.8, -1], tall: { position: [-5, 7.5, 9],   target: [0, -1.8, 0] } },
+];
 
 export function Home() {
   return (
     <main>
-      <Stage background="#05080d" haze={[9, 26]}>
-        <Backdrop top="#0a1422" bottom="#030508" band="#3f76b8" />
-        <Lighting />
+      <Stage background="#12100e" haze={[13, 34]}>
+        <Backdrop top="#1d1813" bottom="#0a0908" band="#8a6232" />
+        <Lighting warm="#ffd9a8" cool="#a8c4e0" />
         <CameraPath stops={VIEWS} />
-        <Cluster />
-        <Halo />
-        <Pool />
+        <Planetarium />
+        <Shade size={7} />
+        <Pool color="#6b4a24" />
         <Dust />
       </Stage>
-      <TopMenu />
+      <TopBar />
       <Opening />
-      <HowItWorks />
-      <Pricing />
+      <HowItIsMade />
+      <Ordering />
     </main>
   );
 }
@@ -47,11 +55,12 @@ export function Home() {
 
 - **One Stage in the app.** A second canvas halves the frame rate.
 - **Each thing of the scene is a piece**: `src/scene/<Thing>.tsx`, one agent each. Split the subject from what surrounds it, and a large subject into parts that can be made apart (the crystals, the base they stand on, the rings behind). Three to six scene pieces is usual. Their placeholder is an empty group with a name: `export function Cluster() { return <group name="Ice cluster" />; }`.
-- **The chapters are pieces as before**, in `src/components/`. Each chapter is one window tall (`min-h-[100svh]`): this is the one place the rule against sizing to the window does not hold, and say so in the shared instructions. Their number sets the camera's stops: with three chapters the stops are at 0, 0.5 and 1.
+- **The chapters are pieces as before**, in `src/components/`, and each is built on the kit's `Chapter`: one window tall, its words in a column on the side the subject is not (`side="left"`, `"right"` or `"center"`: say which in the brief, from the camera's view at that stop). On a phone `Chapter` puts the words below the subject on a fade, by itself. Their number sets the camera's stops: with three chapters the stops are at 0, 0.5 and 1. The top bar is a piece too, built on the kit's `Bar`.
+- **Every stop has its `tall` view**, for a phone held upright: the subject in the upper half of the window, whole, with the lower half left to the words. Aim below the subject (a `target` about a third of the subject's height under its foot) and stand further back. A page that is only composed for a wide window is half done.
 - **The menu's links go to chapters of the same page**: give each chapter an `id` and link to it (`<a href="#pricing">`). With `html { scroll-behavior: smooth; }` in `src/index.css` the camera travels there.
 - **Nothing that lies over the scene has a background.** Not `<main>`, not a chapter, not `#root`: a background anywhere above the canvas hides the scene. The colour of the page is the Stage's `background`; set `body`'s background to the same in `src/index.css`.
-- **The one exception is a fixed top bar**: the chapters scroll under it, and their words would run through its links. Give it a fade from the page's colour to nothing (`bg-gradient-to-b from-[the background] to-transparent`), tall enough to carry its links, and keep each chapter's first line clear of it with padding at the top.
-- **Words sit on a calm part of the picture.** On a wide window each chapter's text keeps to the side the subject is not. On a phone there is no side: the camera keeps the subject in the upper half, and each chapter's words sit in the lower half on a fade from the page's colour (`max-md:bg-gradient-to-t from-[the background] via-[the background]/80 to-transparent`), the second exception to the rule above. Say so in the chapters' briefs.
+- **The fades are the kit's.** The top bar's fade and the fade under a chapter's words on a phone come with `Bar` and `Chapter`, in the Stage's `background` colour. Do not add others.
+- **The subject can be held.** Wrap the things of the subject in one group in the screen file that turns slowly (`useSpin`) and can be dragged round by the reader (`useTurn`): that, the camera on the scroll and things that answer the mouse are what make the page interactive rather than a film.
 - **Say in each scene piece's brief** where the thing stands (the ground is `y = 0`, the subject stands at the origin, one unit is about a metre), how large it is, its material, how it moves, and what it does when the page scrolls or the mouse comes near. The agent cannot see the other pieces.
 - `src/three/` is the kit and only you may edit it. If the direction needs a material or a part the kit lacks, add it there before `add_pieces`, and name it in the shared instructions.
 
@@ -88,12 +97,15 @@ export function Cluster() {
 - materials, placed inside a mesh: `Ice`, `Glass`, `Metal`, `Matt`, `Glow`
 - shapes: `shard(height, radius)`, `lump(radius, seed, rough)`, `slab(w, h, d, round)`, and every three.js geometry as a tag (`<torusGeometry args={[2, 0.01, 8, 200]} />`)
 - placing: `rand(seed)`, `scatter(count, seed, size)`. Never `Math.random()`: the scene must be the same on every visit and every reload
-- motion: `useSpin`, `useFloat`, `damp`, `ease`, `calm()`
+- motion: `useSpin`, `useFloat`, `useTurn` (the reader drags it round), `damp`, `ease`, `calm()`
 - the scroll: `scroll.now` (0 at the top of the page, 1 at the bottom) and `within(from, to)` (0 to 1 across one stretch of it), read inside `useFrame`
+- the opening: `intro.now` goes from 0 to 1 in the first two seconds, for a thing that arrives (rises into place, grows, lights up) when the page opens
+- the ground: `Shade` under a thing that stands on it, so it does not seem to hover
+- for a chapter of the page: `Chapter`, `Bar`, `Reveal`
 
 **Form.** Build a thing from several simple forms rather than one primitive: a bare sphere, cube or torus knot reads as a demo. Vary size, lean and turn with `rand` so that nothing repeats exactly, and keep one clear silhouette: seen as a black shape against the background, it should still be recognisable. Hard-edged forms (`flatShading`, low detail) take this light better than smooth ones.
 
-**Material.** The one the brief names, from the kit, with the direction's colours. `Ice` and `Glass` show what is behind them, so they need something behind them, and they are the costliest thing in the scene: a dozen large pieces at most. `Glow` is for thin things (a line, a ring, an edge), never a large face: its `strength` above 1 is what makes the Stage's bloom catch it.
+**Material.** The one the brief names, from the kit, with the direction's colours. Worked metal (brass, steel, aluminium) takes `brushed={0.5}`: without the fine lines it reads as plastic. Vary `polish` between the parts of one thing, a little, as real parts differ. `Ice` and `Glass` show what is behind them, so they need something behind them, and they are the costliest thing in the scene: a dozen large pieces at most. `Glow` is for thin things (a line, a ring, an edge), never a large face: its `strength` above 1 is what makes the Stage's bloom catch it.
 
 **Names.** Give the outer group and each separate thing a `name` in the app's language ("얼음 결정", "Ring 2"). The user points at things in the scene to leave memos, and the name is what they are shown.
 
@@ -110,6 +122,23 @@ export function Cluster() {
 - No shadows (`castShadow`), no extra lights, no render targets, no effects of your own: the Stage's light and effects are the scene's.
 - Points in the hundreds, triangles in the tens of thousands for the whole piece.
 
+**A chapter of the page.** When your piece is a chapter and not a thing of the scene, build it on `Chapter` (and the top bar on `Bar`), with the `side` your brief names:
+
+```tsx
+import { Chapter, Reveal } from '../three';
+
+export function HowItIsMade() {
+  return (
+    <Chapter id="making" side="right">
+      <Reveal><h2 className="font-display text-4xl text-ink">Four stages, all at one bench</h2></Reveal>
+      <Reveal delay={120}><p className="mt-4 text-ink-2">...</p></Reveal>
+    </Chapter>
+  );
+}
+```
+
+`Chapter` gives the height, the column, the padding that clears the top bar, and the phone layout. Do not set a height, a background or a width on it, and do not rebuild its layout with your own classes. Keep a chapter short: a heading, two or three sentences, at most one list of four, one action. What does not fit in one window on a phone is too much for a page whose picture is the point.
+
 **Stay in place.** The brief says where your thing stands and how large it is. Do not move the camera, the fog or the background, and keep within your bounds: the pieces around yours were told theirs.
 
 ## A polish pass on a piece of the scene
@@ -123,13 +152,13 @@ Look at the thing as the camera does, at each stop.
 5. Is every geometry memoised, and is `useFrame` free of `new`?
 6. Does each thing have a name the user would recognise?
 
-For a chapter of the page: read it at phone width too. Words that lie over a bright or busy part of the scene need the fade behind them.
+For a chapter of the page: read it at phone width too. Is it on `Chapter`, with nothing of its own fighting that layout? Does it fit in one window on a phone? Does each block arrive with `Reveal`, the later ones a little later?
 
 ## Do not
 
 - load a model, a texture, an environment map or a font from another host
 - add a second canvas, a camera, lights, shadows or post-processing in a piece
 - use `Math.random()`, or set state inside `useFrame`
-- put a background on anything that lies over the scene
+- put a background on anything that lies over the scene, or rebuild what `Chapter` and `Bar` already do
 - leave a bare primitive as the subject
 - copy the scene, the name or the look of an existing site

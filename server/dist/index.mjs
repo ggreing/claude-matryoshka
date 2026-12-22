@@ -36734,7 +36734,9 @@ var WORKER_FILES = [
   "src/three/parts.tsx",
   "src/three/shapes.ts",
   "src/three/motion.ts",
-  "src/three/where.ts"
+  "src/three/where.ts",
+  "src/three/page.tsx",
+  "src/three/page.css"
 ];
 
 // server/src/record.ts
@@ -39511,7 +39513,7 @@ function sceneBuildingPart(guide) {
   const at = guide.indexOf("## Building a piece of the scene");
   return at < 0 ? guide : guide.slice(at);
 }
-var SCENE_NOTE = "The plan has a 3D scene, so its packages (three, @react-three/fiber, @react-three/postprocessing) and a scene kit are in place: src/three/ (Stage, CameraPath and scroll helpers, materials, parts, shapes). Only you may edit src/three/. The scene is built from that kit: read design_guide_3d before the tokens.";
+var SCENE_NOTE = "The plan has a 3D scene, so its packages (three, @react-three/fiber, @react-three/postprocessing) and a scene kit are in place: src/three/ (Stage, CameraPath and scroll helpers, materials, parts, shapes, and Chapter, Bar and Reveal for the page over the scene). Only you may edit src/three/. The scene is built from that kit: read design_guide_3d before the tokens.";
 var agentNo = external_exports.number().int().min(1).max(MAX_AGENTS).describe("Your agent number, as given in the message that started you.");
 var timeoutSec = external_exports.number().int().min(1).optional().describe("How long this call may block. Default and maximum: 100.");
 function ok(value) {

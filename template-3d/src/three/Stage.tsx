@@ -1,7 +1,7 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Bloom, EffectComposer, Noise, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing';
 import { type EffectComposer as Composer, ToneMappingMode } from 'postprocessing';
-import { type ReactNode, type RefObject, useEffect, useRef } from 'react';
+import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { stepScroll } from './scroll';
@@ -39,9 +39,16 @@ export interface StageProps {
  */
 export function Stage({ children, background = '#06080c', haze = [9, 26], exposure = 1, surround = 0.6, bloom = 0.7, grain = 0.03, vignette = 0.5, lens = 35, ...rest }: StageProps) {
   const effects = useRef<Composer>(null);
+  // The scene comes up out of the page's colour once it is really drawn, not half-made.
+  const [drawn, setDrawn] = useState(false);
+  // The page's colour is the scene's: the body has it, and the page's fades start from it.
+  useEffect(() => {
+    document.documentElement.style.setProperty('--scene-bg', background);
+    document.body.style.backgroundColor = background;
+  }, [background]);
   return (
     <Canvas
-      style={{ position: 'fixed', inset: 0, zIndex: -10 }}
+      style={{ position: 'fixed', inset: 0, zIndex: -10, background, opacity: drawn ? 1 : 0, transition: 'opacity 900ms ease' }}
       dpr={[1, 1.75]}
       camera={{ position: [0, 0.6, 8], fov: lens, near: 0.1, far: 120 }}
       gl={{ antialias: false, powerPreference: 'high-performance' }}
@@ -64,6 +71,7 @@ export function Stage({ children, background = '#06080c', haze = [9, 26], exposu
       </EffectComposer>
       <Exposure value={exposure} />
       <Pace effects={effects} />
+      <Drawn then={() => setDrawn(true)} />
     </Canvas>
   );
 }
@@ -125,6 +133,16 @@ function Pace({ effects }: { effects: RefObject<Composer | null> }) {
     a.dpr = Math.max(0.75, a.dpr - 0.25);
     setDpr(a.dpr);
     effects.current?.setSize(size.width, size.height);
+  });
+  return null;
+}
+
+/** Says when the scene has been drawn a few times: its shaders are made and its light is in place. */
+function Drawn({ then }: { then: () => void }) {
+  const frames = useRef(0);
+  useFrame(() => {
+    frames.current += 1;
+    if (frames.current === 4) then();
   });
   return null;
 }

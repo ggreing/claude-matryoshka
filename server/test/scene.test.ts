@@ -62,10 +62,10 @@ describe('an app with a 3D scene', () => {
     const index = fs.readFileSync(path.join(sceneTemplateDir, 'src/three/index.ts'), 'utf8');
     const exported = new Set([...index.matchAll(/export \{([^}]+)\}/g)].flatMap(([, names]) => names!.split(',').map((n) => n.replace(/^\s*type\s+/, '').trim())));
     // Every name the guide imports from the kit is one the kit exports.
-    const imports = [...guide.matchAll(/import \{([^}]+)\} from '\.\.\/three';/g)].flatMap(([, names]) => names!.split(',').map((n) => n.trim()));
+    const imports = [...guide.matchAll(/import \{([^}]+)\} from '\.\.\/three';/g)].flatMap(([, names]) => names!.split(',').map((n) => n.replace(/^\s*type\s+/, '').trim()));
     expect(imports.length).toBeGreaterThan(8);
     for (const name of imports) expect(exported, name).toContain(name);
-    for (const name of ['Ice', 'Glass', 'Metal', 'Matt', 'Glow', 'shard', 'lump', 'slab', 'rand', 'scatter', 'useSpin', 'useFloat', 'damp', 'ease', 'calm', 'scroll', 'within']) {
+    for (const name of ['Ice', 'Glass', 'Metal', 'Matt', 'Glow', 'shard', 'lump', 'slab', 'rand', 'scatter', 'useSpin', 'useFloat', 'useTurn', 'damp', 'ease', 'calm', 'scroll', 'within', 'intro', 'Shade', 'Chapter', 'Bar', 'Reveal']) {
       expect(guide, name).toContain(`\`${name}`);
       expect(exported, name).toContain(name);
     }

@@ -112,7 +112,7 @@ export interface ApiRoute {
 export const WORKER_FILES = [
   'src/api/contract.ts', 'src/api/client.ts', 'src/api/http.ts', 'backend/main.ts', 'backend/db.ts', 'backend/schema.sql', 'backend/seed.ts',
   // The kit every piece of a 3D scene is built from.
-  'src/three/index.ts', 'src/three/Stage.tsx', 'src/three/scroll.tsx', 'src/three/materials.tsx', 'src/three/parts.tsx', 'src/three/shapes.ts', 'src/three/motion.ts', 'src/three/where.ts',
+  'src/three/index.ts', 'src/three/Stage.tsx', 'src/three/scroll.tsx', 'src/three/materials.tsx', 'src/three/parts.tsx', 'src/three/shapes.ts', 'src/three/motion.ts', 'src/three/where.ts', 'src/three/page.tsx', 'src/three/page.css',
 ] as const;
 
 export type PieceStatus = 'waiting' | 'building' | 'done' | 'polishing';

@@ -1,0 +1,66 @@
+/* The page that lies over the scene. The Stage sets --scene-bg to its background. */
+.scene-chapter {
+  position: relative;
+  z-index: 0;
+  display: flex;
+  align-items: center;
+  min-height: 100svh;
+  padding: 7rem clamp(1.25rem, 5vw, 5rem) 4rem;
+}
+.scene-chapter[data-side='left'] { justify-content: flex-start; }
+.scene-chapter[data-side='right'] { justify-content: flex-end; }
+.scene-chapter[data-side='center'] { justify-content: center; text-align: center; }
+.scene-chapter[data-low] { align-items: flex-end; }
+.scene-words { width: min(100%, 31rem); }
+.scene-chapter[data-side='center'] > .scene-words { width: min(100%, 40rem); }
+
+/* A window taller than it is wide has no side for the words: they sit below the subject,
+   on a fade from the page's colour, so they never lie over a bright part of the scene. */
+@media (max-aspect-ratio: 1/1), (max-width: 640px) {
+  .scene-chapter,
+  .scene-chapter[data-low] {
+    align-items: flex-end;
+    justify-content: flex-start;
+    text-align: left;
+    padding: 46svh 1.25rem 2.5rem;
+  }
+  .scene-chapter::before {
+    content: '';
+    position: absolute;
+    z-index: -1;
+    inset: auto 0 0 0;
+    height: min(72%, calc(100% - 30svh));
+    /* Out again at the foot, so the next chapter's scene does not begin at a line. */
+    background: linear-gradient(to top, transparent 0%, color-mix(in srgb, var(--scene-bg, #000) 92%, transparent) 9%, color-mix(in srgb, var(--scene-bg, #000) 92%, transparent) 60%, transparent 100%);
+    pointer-events: none;
+  }
+  .scene-words,
+  .scene-chapter[data-side='center'] > .scene-words { width: 100%; }
+}
+
+/* The bar at the top stays while the chapters pass under it: a fade keeps their words out of its links. */
+.scene-bar {
+  position: fixed;
+  z-index: 20;
+  inset: 0 0 auto 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1.5rem;
+  padding: 1.25rem clamp(1.25rem, 5vw, 5rem);
+}
+.scene-bar::before {
+  content: '';
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 -1.75rem 0;
+  background: linear-gradient(to bottom, var(--scene-bg, #000) 0%, color-mix(in srgb, var(--scene-bg, #000) 78%, transparent) 55%, transparent 100%);
+  pointer-events: none;
+}
+
+.scene-reveal { transition: opacity 700ms cubic-bezier(0.2, 0.7, 0.2, 1), transform 700ms cubic-bezier(0.2, 0.7, 0.2, 1); }
+.scene-reveal[data-seen='false'] { opacity: 0; transform: translateY(18px); }
+@media (prefers-reduced-motion: reduce) {
+  .scene-reveal { transition: none; }
+  .scene-reveal[data-seen='false'] { opacity: 1; transform: none; }
+}

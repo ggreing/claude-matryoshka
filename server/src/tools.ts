@@ -56,7 +56,7 @@ export function sceneBuildingPart(guide: string): string {
 
 /** What the Worker is told when a 3D scene's files are put in place. The 3D guide says the rest. */
 const SCENE_NOTE =
-  'The plan has a 3D scene, so its packages (three, @react-three/fiber, @react-three/postprocessing) and a scene kit are in place: src/three/ (Stage, CameraPath and scroll helpers, materials, parts, shapes). ' +
+  'The plan has a 3D scene, so its packages (three, @react-three/fiber, @react-three/postprocessing) and a scene kit are in place: src/three/ (Stage, CameraPath and scroll helpers, materials, parts, shapes, and Chapter, Bar and Reveal for the page over the scene). ' +
   'Only you may edit src/three/. The scene is built from that kit: read design_guide_3d before the tokens.';
 
 const agentNo = z.number().int().min(1).max(MAX_AGENTS).describe('Your agent number, as given in the message that started you.');

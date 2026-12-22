@@ -30,7 +30,7 @@ Nothing is sized to the height of the window (`h-screen`, `min-h-screen`, `100vh
 
 ### An app with a 3D scene
 
-When the plan has `scene3d`, the answer of `set_stage` for design also carries `design_guide_3d`, and `added` has the scene kit in `src/three/` (three.js through React Three Fiber, already installed). Read the guide before step 1: it says how to write the scene's direction, how the scene is split into pieces (`src/scene/<Thing>.tsx`, each with an empty named group as its placeholder), and what the screen file holds. The page's chapters are one window tall there (`min-h-[100svh]`), the one exception to the rule above; the workspace shows such an app in a frame of a window's height. The agents get the guide's rules for building a piece of the scene when they join.
+When the plan has `scene3d`, the answer of `set_stage` for design also carries `design_guide_3d`, and `added` has the scene kit in `src/three/` (three.js through React Three Fiber, already installed). Read the guide before step 1: it says how to write the scene's direction, how the scene is split into pieces (`src/scene/<Thing>.tsx`, each with an empty named group as its placeholder), and what the screen file holds. The page's chapters are one window tall there (the kit's `Chapter` sees to it), the one exception to the rule above; the workspace shows such an app in a frame of a window's height. Write every camera stop with its `tall` view for a phone, and look at the app at both widths before you call the stage done. The agents get the guide's rules for building a piece of the scene when they join.
 
 ### An app with a server
 

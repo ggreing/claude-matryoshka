@@ -1202,7 +1202,11 @@ function layoutFrame() {
   const room = $('well').clientWidth - 48;
   pv.z = pv.scale === 'fit' ? Math.min(1, Math.max(0.2, room / w)) : Number(pv.scale) / 100;
   // As a window: as tall as the room below the sheet's top, at the frame's own scale.
-  pv.viewH = windowed() ? Math.max(320, Math.round(($('well').clientHeight - $('sheet').offsetTop - 12) / pv.z)) : 0;
+  const below = $('well').clientHeight - $('sheet').offsetTop - 12;
+  // A phone's window has a phone's proportions: when it is made to fit, the whole phone is shown, smaller.
+  if (windowed() && pv.width === 'phone' && pv.scale === 'fit') pv.z = Math.min(pv.z, Math.max(0.2, below / h));
+  pv.viewH = windowed() ? Math.max(320, Math.round(below / pv.z)) : 0;
+  if (windowed() && pv.width === 'phone' && pv.scale === 'fit') pv.viewH = Math.min(pv.viewH, h);
   const height = windowed() ? Math.max(pv.viewH, pv.height) : Math.max(h, pv.height);
   const frame = pv.frame.style;
   frame.width = `${w}px`;

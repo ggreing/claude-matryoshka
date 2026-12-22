@@ -11,9 +11,19 @@ import { calm, damp, ease } from './motion';
  */
 export const scroll = { now: 0, page: 0 };
 
+/**
+ * The opening: 0 when the scene is first drawn, 1 about two seconds later, eased. For things
+ * that arrive (rise into place, grow, light up) when the page opens:
+ *
+ *   useFrame(() => { ref.current.position.y = -0.4 * (1 - intro.now); });
+ */
+export const intro = { now: 0, time: 0 };
+
 /** Called by the Stage once a frame. */
 export function stepScroll(delta: number): void {
   if (typeof window === 'undefined') return;
+  intro.time = Math.min(2.2, intro.time + Math.min(delta, 0.1));
+  intro.now = calm() ? 1 : ease(intro.time / 2.2);
   const room = document.documentElement.scrollHeight - window.innerHeight;
   scroll.page = room > 0 ? Math.min(1, Math.max(0, window.scrollY / room)) : 0;
   scroll.now = calm() ? scroll.page : damp(scroll.now, scroll.page, 5, delta);
@@ -36,6 +46,12 @@ export interface Stop {
   position: [number, number, number];
   /** What it looks at. */
   target: [number, number, number];
+  /**
+   * The same view for a window that is taller than it is wide (a phone held upright). There the
+   * words sit below the subject, not beside it: aim lower, so the subject stands in the upper
+   * half. Without it the wide view is used from a little further back.
+   */
+  tall?: { position: [number, number, number]; target: [number, number, number] };
 }
 
 /**
@@ -44,19 +60,22 @@ export interface Stop {
  * composed view: the first is what the page opens on.
  *
  *   <CameraPath stops={[
- *     { at: 0,   position: [0, 0.6, 8],  target: [0, 0.4, 0] },
- *     { at: 0.5, position: [5, 1.4, 4],  target: [0, 0.6, 0] },
- *     { at: 1,   position: [0, 4, 3],    target: [0, 0, 0] },
+ *     { at: 0,   position: [0, 0.6, 8],  target: [-1.5, 0.4, 0], tall: { position: [0, 1.2, 10], target: [0, -0.8, 0] } },
+ *     { at: 0.5, position: [5, 1.4, 4],  target: [0, 0.6, 0],    tall: { position: [5, 2, 6],   target: [0, -0.6, 0] } },
+ *     { at: 1,   position: [0, 4, 3],    target: [0, 0, 0],      tall: { position: [0, 6, 5],   target: [0, -0.8, 0] } },
  *   ]} />
+ *
+ * When the page opens, the camera comes in from a little further away.
  */
 export function CameraPath({ stops, lean = 0.25 }: { stops: Stop[]; lean?: number }) {
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
+  const upright = size.width < size.height;
   const path = useMemo(() => {
-    const sorted = [...stops].sort((a, b) => a.at - b.at);
+    const sorted = [...stops].sort((a, b) => a.at - b.at).map((s) => ({ at: s.at, position: (upright && s.tall ? s.tall : s).position, target: (upright && s.tall ? s.tall : s).target, fitted: upright && Boolean(s.tall) }));
     const line = (key: 'position' | 'target') => new THREE.CatmullRomCurve3(sorted.map((s) => new THREE.Vector3(...s[key])), false, 'centripetal');
-    return { sorted, position: sorted.length > 1 ? line('position') : null, target: sorted.length > 1 ? line('target') : null };
-  }, [stops]);
+    return { sorted, position: sorted.length > 1 ? line('position') : null, target: sorted.length > 1 ? line('target') : null, fitted: sorted.every((s) => s.fitted) };
+  }, [stops, upright]);
   const at = useRef({ position: new THREE.Vector3(), target: new THREE.Vector3(), aim: new THREE.Vector3(), started: false });
 
   useFrame(({ pointer }, delta) => {
@@ -77,8 +96,11 @@ export function CameraPath({ stops, lean = 0.25 }: { stops: Stop[]; lean?: numbe
       target.getPoint(along, want.target);
     }
     // A tall, narrow window sees less to the sides: step back so the same things stay in view.
+    // Not where the stops were written for such a window.
     const aspect = size.width / Math.max(1, size.height);
-    if (aspect < 1.2) want.position.sub(want.target).multiplyScalar(1 + (1.2 - aspect) * 0.85).add(want.target);
+    if (aspect < 1.2 && !path.fitted) want.position.sub(want.target).multiplyScalar(1 + (1.2 - aspect) * 0.85).add(want.target);
+    // The opening: from a little further away, and in.
+    if (intro.now < 1) want.position.sub(want.target).multiplyScalar(1 + (1 - intro.now) * 0.16).add(want.target);
     if (!calm() && lean > 0) {
       want.position.x += pointer.x * lean;
       want.position.y += pointer.y * lean * 0.5;
