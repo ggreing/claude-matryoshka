@@ -1022,7 +1022,7 @@ function backend(root) {
         res.end(buf);
       }
     } catch (err) {
-      if (!res.headersSent) answer(502, JSON.stringify({ error: '서버에 연결하지 못했습니다.' }));
+      if (!res.headersSent) answer(502, JSON.stringify({ error: 'The app server is not answering.' }));
       else res.end();
       code ||= 502;
       got ||= String(err?.message ?? err);

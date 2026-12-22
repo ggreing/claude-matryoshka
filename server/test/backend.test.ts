@@ -151,7 +151,7 @@ describe("the app's server", () => {
       await restarted(since);
       const res = await call(origin, 'GET', '/api/breads');
       expect(res.status).toBe(500);
-      expect(await res.json()).toEqual({ error: '서버에서 오류가 났습니다.' });
+      expect(await res.json()).toEqual({ error: 'Server error.' });
       await expect.poll(() => preview!.snapshot().requests.at(-1)?.error).toEqual({ message: 'no such table: bread', file: 'backend/routes/breads.ts', line: 7 });
       // The project was told, as the server tells it.
       expect(project.snapshot().problems).toEqual([expect.objectContaining({ source: 'backend', file: 'backend/routes/breads.ts', line: 7, message: 'no such table: bread (GET /api/breads)' })]);

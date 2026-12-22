@@ -39451,7 +39451,7 @@ function browserCapture(browser, timeoutMs = 3e4) {
 // server/src/tools.ts
 import fs7 from "node:fs";
 import path7 from "node:path";
-var BACKEND_NOTE = "The plan has an API, so the app's server is in place too: backend/main.ts (serves each backend/routes/<name>.ts at /api/<name>), backend/db.ts (SQLite in .data/app.db), backend/schema.sql, backend/seed.ts, and src/api/http.ts for the screens. Before add_pieces, write the shared files yourself: src/api/contract.ts, src/api/client.ts, schema.sql, seed.ts, and one route file per group of the API answering 501 for now. Only you may edit src/api/ and backend/main.ts, db.ts, schema.sql, seed.ts. The dev server runs the app's server and starts it again when its files change: do not run it yourself.";
+var BACKEND_NOTE = "The plan has an API, so the app's server is in place too: backend/main.ts (serves each backend/routes/<name>.ts at /api/<name>), backend/db.ts (SQLite in .data/app.db), backend/schema.sql, backend/seed.ts, and src/api/http.ts for the screens. Before add_pieces, write the shared files yourself: src/api/contract.ts, src/api/client.ts, schema.sql, seed.ts, and one route file per group of the API answering 501 for now; put the SAY sentences of src/api/http.ts in the language of the app. Only you may edit src/api/ and backend/main.ts, db.ts, schema.sql, seed.ts. The dev server runs the app's server and starts it again when its files change: do not run it yourself.";
 function buildingPart(guide) {
   const at = guide.indexOf("## Building a piece");
   return at < 0 ? guide : guide.slice(at);

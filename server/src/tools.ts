@@ -35,7 +35,7 @@ export interface ToolContext {
 /** What the Worker is told when the app's server files are put in place. The build skill says the rest. */
 const BACKEND_NOTE =
   "The plan has an API, so the app's server is in place too: backend/main.ts (serves each backend/routes/<name>.ts at /api/<name>), backend/db.ts (SQLite in .data/app.db), backend/schema.sql, backend/seed.ts, and src/api/http.ts for the screens. " +
-  'Before add_pieces, write the shared files yourself: src/api/contract.ts, src/api/client.ts, schema.sql, seed.ts, and one route file per group of the API answering 501 for now. Only you may edit src/api/ and backend/main.ts, db.ts, schema.sql, seed.ts. ' +
+  'Before add_pieces, write the shared files yourself: src/api/contract.ts, src/api/client.ts, schema.sql, seed.ts, and one route file per group of the API answering 501 for now; put the SAY sentences of src/api/http.ts in the language of the app. Only you may edit src/api/ and backend/main.ts, db.ts, schema.sql, seed.ts. ' +
   "The dev server runs the app's server and starts it again when its files change: do not run it yourself.";
 
 /** The part of the design guide an agent builds by: from "Building a piece" to the end. */
