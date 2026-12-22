@@ -56,8 +56,26 @@ describe('starting', () => {
     const s = p.snapshot();
     expect(s).toMatchObject({ stage: 'planning', profile: null, settings: { agents: 10, stopOnLowConfidence: false } });
     expect(s.feed[0]).toMatchObject({ who: 'user', kind: 'request' });
-    expect(p.init('other')).toEqual({ resumed: true });
-    expect(p.snapshot().request).toBe('빵집 사이트');
+    // Another session in the same folder resumes the project and keeps its request.
+    expect(open().init('other')).toEqual({ resumed: true });
+    expect(open().snapshot().request).toBe('빵집 사이트');
+  });
+
+  it('takes a second request from the same session as a correction, until there is a plan', () => {
+    // A request in Japanese passed on in Korean by mistake, then again as the user wrote it.
+    p.init('근처 빵집의 예약 사이트');
+    expect(p.init('近所のパン屋の予約サイト')).toEqual({ resumed: false });
+    const s = p.snapshot();
+    expect(s.request).toBe('近所のパン屋の予約サイト');
+    expect(s.feed.filter((f) => f.kind === 'request').map((f) => f.data.text)).toEqual(['近所のパン屋の予約サイト']);
+    expect(open().snapshot().request).toBe('近所のパン屋の予約サイト');
+    // An empty call or the same words are a plain resume.
+    expect(p.init('')).toEqual({ resumed: true });
+    expect(p.init('近所のパン屋の予約サイト')).toEqual({ resumed: true });
+    // Once the plan is saved the request stays what it was.
+    p.setPlan({ summary: 's', screens: ['A'], features: [], checks: [] });
+    expect(p.init('something else')).toEqual({ resumed: true });
+    expect(p.snapshot().request).toBe('近所のパン屋の予約サイト');
   });
 
   it('keeps the number of agents between 1 and 20', () => {

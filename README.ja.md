@@ -181,3 +181,5 @@ claude --plugin-dir /path/to/this/checkout   # インストール済みプラグ
 ## ライセンス
 
 MIT。[LICENSE](LICENSE) を参照。
+
+エージェントが従うデザインガイド [skills/build/design.md](skills/build/design.md) は、Damir Sokolovsky の [unslop](https://github.com/heydamir/unslop) を改変したもので、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) に従います。アプリのテンプレートには Pretendard、Geist、Instrument、Newsreader、Space Grotesk、Noto Sans のフォント（SIL Open Font License 1.1）と Lucide アイコン（ISC）が入っています。

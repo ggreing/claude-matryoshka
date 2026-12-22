@@ -71,6 +71,8 @@ export function installHelpers() {
         const border = parseFloat(st.borderTopWidth) > 0 && rgba(st.borderTopColor).a > 0.3;
         return {
           text: (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().slice(0, 40),
+          // What a screen reader says: a calendar's "23" is "December 23 (Wed)" here.
+          label: (el.getAttribute('aria-label') || '').trim().slice(0, 60),
           tag: el.tagName.toLowerCase(),
           area: Math.round(r.width * r.height),
           bg: bg.a > 0.5 ? hsl(bg) : null,
@@ -84,7 +86,8 @@ export function installHelpers() {
     /** Backgrounds sampled on a 4x4 grid of the visible window. */
     backgrounds() {
       const out = [];
-      for (let i = 1; i <= 4; i++) for (let j = 1; j <= 4; j++) out.push(backgroundAt((innerWidth * i) / 5, (innerHeight * j) / 5));
+      // A 7 by 7 grid: fine enough to land on a header band, not only on the page around it.
+      for (let i = 1; i <= 7; i++) for (let j = 1; j <= 7; j++) out.push(backgroundAt((innerWidth * i) / 8, (innerHeight * j) / 8));
       return out;
     },
     buttons,
@@ -93,7 +96,8 @@ export function installHelpers() {
       return buttons().filter((b) => b.bg || b.border || b.gradient);
     },
     headings() {
-      return [...document.querySelectorAll('h1, h2, [class*="text-4xl"], [class*="text-5xl"], [class*="text-6xl"]')].filter(visible).map((el) => {
+      // Words only: a row of big stars or an emoji is not a heading.
+      return [...document.querySelectorAll('h1, h2, [class*="text-4xl"], [class*="text-5xl"], [class*="text-6xl"]')].filter((el) => visible(el) && /\p{L}/u.test(el.innerText)).map((el) => {
         const st = getComputedStyle(el);
         return { text: el.innerText.trim().slice(0, 40), size: parseFloat(st.fontSize), weight: Number(st.fontWeight) || 400 };
       });

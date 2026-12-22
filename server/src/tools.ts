@@ -25,6 +25,8 @@ export interface ToolContext {
   beginPreview?: (options: { backend: boolean }) => string[];
   /** The plan got an API after building began: put the server's starting files in place. Returns the files it added. */
   addBackend?: () => string[];
+  /** The design guide (skills/build/design.md): all of it for the Worker, its building part for the agents. */
+  designGuide?: () => string;
   /** Where each call is noted, with what it was given and the gist of what it answered. */
   trace?: Trace;
   now?: () => number;
@@ -35,6 +37,12 @@ const BACKEND_NOTE =
   "The plan has an API, so the app's server is in place too: backend/main.ts (serves each backend/routes/<name>.ts at /api/<name>), backend/db.ts (SQLite in .data/app.db), backend/schema.sql, backend/seed.ts, and src/api/http.ts for the screens. " +
   'Before add_pieces, write the shared files yourself: src/api/contract.ts, src/api/client.ts, schema.sql, seed.ts, and one route file per group of the API answering 501 for now. Only you may edit src/api/ and backend/main.ts, db.ts, schema.sql, seed.ts. ' +
   "The dev server runs the app's server and starts it again when its files change: do not run it yourself.";
+
+/** The part of the design guide an agent builds by: from "Building a piece" to the end. */
+export function buildingPart(guide: string): string {
+  const at = guide.indexOf('## Building a piece');
+  return at < 0 ? guide : guide.slice(at);
+}
 
 const agentNo = z.number().int().min(1).max(MAX_AGENTS).describe('Your agent number, as given in the message that started you.');
 const timeoutSec = z.number().int().min(1).optional().describe('How long this call may block. Default and maximum: 100.');
@@ -158,7 +166,7 @@ function workView(work: NextWork) {
         kind: 'polish',
         piece: pieceView(work.piece),
         shared_instructions: work.brief,
-        instructions: `This piece is built. Read ${work.piece.file} and improve it once: wording, spacing, accessibility, consistency with the shared instructions. Keep what works. Then call finish_piece with your agent number, id "${work.piece.id}" and a one-sentence summary, then next_task.`,
+        instructions: `This piece is built. Read ${work.piece.file} and improve it once: go through "A polish pass" of the design guide you were given when you joined, then wording, accessibility and consistency with the shared instructions. Keep what works. Then call finish_piece with your agent number, id "${work.piece.id}" and a one-sentence summary, then next_task.`,
       };
     case 'task':
       return {
@@ -251,7 +259,7 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
     {
       description:
         'WORKER. Start a Matryoshka project in the current folder (or resume the one already there) and open the workspace in the browser. Call this first.',
-      inputSchema: { request: z.string().describe("What the user wants to build, in the user's own words.") },
+      inputSchema: { request: z.string().describe("What the user wants to build, copied exactly as they wrote it: same language, not translated or shortened.") },
     },
     ({ request }) =>
       run(async () => {
@@ -349,7 +357,10 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
             next: 'Everything is built, and the user is still watching and can leave memos. Do not end your turn and do not write a closing summary: call wait_for_work, and keep calling it until it returns "finished" or "rest".',
           };
         }
-        if ((stage !== 'design' && stage !== 'develop') || !ctx.beginPreview) return { ok: true };
+        // The look is decided at the start of the design stage: the Worker gets the whole guide then.
+        const guide = stage === 'design' ? ctx.designGuide?.() : undefined;
+        const withGuide = guide ? { design_guide: guide } : {};
+        if ((stage !== 'design' && stage !== 'develop') || !ctx.beginPreview) return { ok: true, ...withGuide };
         const backend = (project.snapshot().plan?.api?.length ?? 0) > 0;
         const added = ctx.beginPreview({ backend });
         const withServer = added.some((f) => f.startsWith('backend/'));
@@ -357,6 +368,7 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
         const noServer = backend && !withServer && !fs.existsSync(path.join(project.dir, 'backend', 'main.ts'));
         return {
           ok: true,
+          ...withGuide,
           app: {
             added,
             note:
@@ -503,7 +515,11 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
       description: 'AGENT. Your first call: say which agent number you are.',
       inputSchema: { agent: agentNo },
     },
-    ({ agent }) => run(() => ({ ...project.join(agent), next: 'Call next_task.' })),
+    ({ agent }) =>
+      run(() => {
+        const guide = ctx.designGuide?.();
+        return { ...project.join(agent), ...(guide ? { design_guide: buildingPart(guide) } : {}), next: guide ? 'Keep design_guide in mind for every piece and polish pass, then call next_task.' : 'Call next_task.' };
+      }),
   );
 
   server.registerTool(

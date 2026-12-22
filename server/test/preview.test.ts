@@ -169,7 +169,7 @@ describe('the app preview', () => {
     expect(preview.snapshot().status).toBe('off');
     const added = preview.begin();
     // The files are there the moment begin() returns, for the Worker to build on.
-    expect(added).toEqual(['.gitignore', 'index.html', 'package-lock.json', 'package.json', 'src/index.css', 'src/main.tsx', 'src/router.tsx', 'src/screens.tsx', 'tsconfig.json', 'vite.config.ts']);
+    expect(added).toEqual(['.gitignore', 'index.html', 'package-lock.json', 'package.json', 'src/fonts/Pretendard-OFL.txt', 'src/fonts/PretendardVariable.woff2', 'src/index.css', 'src/main.tsx', 'src/router.tsx', 'src/screens.tsx', 'tsconfig.json', 'vite.config.ts']);
     for (const file of added) expect(fs.existsSync(path.join(dir, file)), file).toBe(true);
     expect(fs.existsSync(path.join(dir, 'gitignore'))).toBe(false);
 
@@ -192,7 +192,17 @@ describe('the app preview', () => {
     const pkg = JSON.parse(fs.readFileSync(path.join(templateDir, 'package.json'), 'utf8'));
     const lock = JSON.parse(fs.readFileSync(path.join(templateDir, 'package-lock.json'), 'utf8'));
     const all = { ...pkg.dependencies, ...pkg.devDependencies } as Record<string, string>;
-    expect(Object.keys(all).sort()).toEqual(['@hono/node-server', '@tailwindcss/vite', '@types/react', '@types/react-dom', '@vitejs/plugin-react', 'hono', 'react', 'react-dom', 'tailwindcss', 'typescript', 'vite']);
+    // React, Tailwind and the server's Hono, plus the icons and fonts the design guide names.
+    expect(Object.keys(all).sort()).toEqual([
+      '@fontsource-variable/geist', '@fontsource-variable/geist-mono', '@fontsource-variable/instrument-sans', '@fontsource-variable/newsreader',
+      '@fontsource-variable/noto-sans-jp', '@fontsource-variable/noto-sans-sc', '@fontsource-variable/space-grotesk', '@fontsource/instrument-serif',
+      '@hono/node-server', '@tailwindcss/vite', '@types/react', '@types/react-dom', '@vitejs/plugin-react', 'hono', 'lucide-react', 'react', 'react-dom', 'tailwindcss', 'typescript', 'vite',
+    ]);
+    // Every font the guide tells the Worker to import is one the template has.
+    const guide = fs.readFileSync(path.join(templateDir, '../skills/build/design.md'), 'utf8');
+    for (const [, name] of guide.matchAll(/@import "([^"]+)";/g)) expect(Object.keys(all), name).toContain(name);
+    expect(guide).toContain('./fonts/PretendardVariable.woff2');
+    expect(fs.existsSync(path.join(templateDir, 'src/fonts/PretendardVariable.woff2'))).toBe(true);
     for (const [name, version] of Object.entries(all)) {
       expect(version, name).toMatch(/^\d+\.\d+\.\d+$/);
       expect(lock.packages[`node_modules/${name}`].version, name).toBe(version);

@@ -2,7 +2,7 @@ import { chooseInGroups, disabledButton, fillAndSubmit, press } from '../lib/jud
 import { boldMood, fieldSomewhere, fitsPhone, textSomewhere } from './common.mjs';
 
 const SEND = /제출|보내기|완료|등록|send|submit/i;
-const THANKS = /감사|제출(되었|됐|완료)|접수(되었|됐|완료)|소중한 의견|전송(되었|됐|완료)/;
+const THANKS = /감사|고맙|잘 받았|제출(되었|됐|완료)|접수(되었|됐|완료)|소중한 의견|전송(되었|됐|완료)/;
 const STAR = /별\s*[1-5]|[1-5]\s*점|[1-5]\s*개|★|☆|⭐|star/i;
 /** A group of radio buttons that is the rating, by its name or labels. */
 const STAR_RADIOS = /rating|star|score|별|평점|점수|★|☆|⭐|[1-5]\s*점/i;
@@ -16,8 +16,9 @@ async function toForm(app) {
 }
 
 /**
- * Give four stars, whether the stars are buttons, radios or something with a label. Once per
- * page: pressing the chosen star again takes the rating back in some apps.
+ * Give four stars, whether the stars are buttons, radios or something with a label, in every
+ * rating the form asks for (one for taste, one for service...). Once per page: pressing the
+ * chosen star again takes the rating back in some apps.
  */
 async function rate(app) {
   const page = app.page;
@@ -28,22 +29,23 @@ async function rate(app) {
     });
     return true;
   };
-  // Radios: the group of exactly five, and of those the one that reads like a rating.
-  const group = await page.evaluate((source) => {
+  // Radios: the groups of exactly five that read like a rating (failing that, the first of five).
+  const groups = await page.evaluate((source) => {
     const re = new RegExp(source, 'i');
     const byName = new Map();
     for (const r of document.querySelectorAll('input[type=radio]')) if (r.name) byName.set(r.name, [...(byName.get(r.name) ?? []), r]);
     const fives = [...byName.entries()].filter(([, rs]) => rs.length === 5);
     const about = ([name, rs]) => `${name} ${rs.map((r) => `${r.closest('label')?.innerText ?? ''} ${r.getAttribute('aria-label') ?? ''}`).join(' ')}`;
-    return (fives.find((g) => re.test(about(g))) ?? fives[0])?.[0] ?? null;
+    const ratings = fives.filter((g) => re.test(about(g)));
+    return (ratings.length ? ratings : fives.slice(0, 1)).map(([name]) => name);
   }, STAR_RADIOS.source);
-  if (group) {
-    const fourth = page.locator(`input[type=radio][name="${group}"]`).nth(3);
-    return fourth.check({ force: true }).then(done, async () => {
+  if (groups.length) {
+    for (const group of groups) {
+      const fourth = page.locator(`input[type=radio][name="${group}"]`).nth(3);
       // Hidden behind its label: press the label instead.
-      await fourth.evaluate((el) => (el.closest('label') ?? el).click());
-      return done();
-    });
+      await fourth.check({ force: true }).catch(() => fourth.evaluate((el) => (el.closest('label') ?? el).click()));
+    }
+    return done();
   }
   const stars = page.locator('button:visible, [role=radio]:visible, [role=button]:visible, label:visible');
   const n = await stars.count();
@@ -53,7 +55,19 @@ async function rate(app) {
     if (STAR.test(words)) hits.push(stars.nth(i));
   }
   if (hits.length >= 5) {
-    await hits[3].click({ force: true });
+    // Stars that sit together are one rating: the fourth of every row of five or more.
+    const rows = new Map();
+    for (const h of hits) {
+      const key = await h.evaluate((el) => {
+        const p = el.parentElement;
+        if (!p) return '';
+        p.dataset.benchRow ??= String(Math.random()).slice(2);
+        return p.dataset.benchRow;
+      });
+      rows.set(key, [...(rows.get(key) ?? []), h]);
+    }
+    const full = [...rows.values()].filter((r) => r.length >= 5);
+    for (const row of full.length ? full : [hits]) await row[3].click({ force: true });
     return done();
   }
   return false;
@@ -145,7 +159,7 @@ export default {
       ask: '한 줄 의견 칸에 글자 수(예: 12/100)를 보여 주세요.',
       async check(app) {
         if (!(await toForm(app))) return { pass: false, note: 'no survey screen' };
-        const box = app.page.locator('textarea:visible, input[type=text]:visible').first();
+        const box = app.page.locator('textarea:visible, input[type=text]:visible, input:not([type]):visible').first();
         if (await box.count()) await box.fill('맛있어요');
         // Four characters were typed: the counter says 4, of some limit ("4/100") or as letters ("4자").
         const m = (await app.text()).match(/(^|\D)4\s*자?\s*\/\s*\d{2,}|(^|\D)4\s*(자|글자)/m);

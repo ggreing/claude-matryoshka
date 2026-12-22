@@ -43,7 +43,11 @@ const edit = async (n: number, file: string) => {
 /** Start agent n as the builder subagent would: join (seen by the hook), then ask for work. */
 const startAgent = async (n: number) => {
   await hook({ hook_event_name: 'PreToolUse', tool_name: 'mcp__plugin_matryoshka_mx__join', tool_input: { agent: n }, agent_id: id(n) });
-  await call('join', { agent: n });
+  // Each agent gets the part of the guide it builds by: building and polishing, not the Worker's direction.
+  const joined = await call('join', { agent: n });
+  expect(joined.design_guide.startsWith('## Building a piece')).toBe(true);
+  expect(joined.design_guide).toContain('## A polish pass');
+  expect(joined.design_guide).not.toContain('## The direction');
   return call('next_task', { agent: n });
 };
 const decision = (question: string, impact = 'medium') => ({
@@ -174,7 +178,12 @@ describe('one project, end to end', () => {
   });
 
   it('splits a screen into pieces and asks for ten agents at once, as soon as the screen is written down', async () => {
-    expect(await call('set_stage', { stage: 'design', note: '따뜻한 색으로 갑니다' })).toEqual({ ok: true });
+    // The Worker gets the whole design guide when the look is decided, without opening a file outside the project.
+    const design = await call('set_stage', { stage: 'design', note: '따뜻한 색으로 갑니다' });
+    expect(design.ok).toBe(true);
+    expect(design.design_guide).toContain('## The direction');
+    expect(design.design_guide).toContain('unslop');
+    expect(design.design_guide).toContain('## Building a piece');
     const added = await call('add_pieces', { stage: 'design', screen: '홈', pieces, shared_instructions: '토큰은 src/tokens.css' });
     expect(added.pieces).toHaveLength(12);
     // Not after the last screen: the agents for this one go now, while the Worker writes the next.

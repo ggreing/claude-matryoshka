@@ -25,6 +25,27 @@ export const more = {
       window.after = draw;`,
   }),
 
+  // As a real session made it: bread put in on the first screen, a calendar whose buttons
+  // say only the day number (the date is in the label), "booking finished" on its own screen.
+  'bakery-good3': shell({
+    style: 'body{background:#fdf6ea;color:#2b1d12} button{background:#fff;color:#2b1d12;border:1px solid #e7cfa8;border-radius:12px;padding:8px 12px;margin:2px} button.go{background:#8a4b1f;color:#fff;border:0;border-radius:999px} button[aria-pressed=true]{background:#8a4b1f;color:#fff}',
+    screens: [
+      { name: '빵 고르기', path: '/', html: '<h1>골목 빵집</h1><p>오전 8시 – 오후 6시 · 월요일 휴무</p><ul><li>바게트 3,500원 <button aria-label="바게트 담기" onclick="cart++;draw()">담기</button></li><li>크루아상 3,800원 <button aria-label="크루아상 담기" onclick="cart++;draw()">담기</button></li></ul><p id="n"></p><button class="go" id="next" onclick="location.hash=\'/date\'">받을 날 정하기 →</button>' },
+      { name: '받을 날 정하기', path: '/date', html: '<a href="#/">← 빵 다시 고르기</a><h1>언제 받으러 오실래요?</h1><div id="days"></div><label>연락처 <input type="tel" id="p"></label><button class="go" onclick="book()">예약하기</button><p id="msg" role="alert"></p>' },
+      { name: '예약 완료', path: '/done', html: '<div id="done"></div>' },
+    ],
+    script: `let cart = 0, day = null, last = null;
+      function draw(){
+        const n = document.getElementById('n'); if (n) { n.textContent = cart ? cart + '개 담음' : ''; document.getElementById('next').disabled = !cart; }
+        const d = document.getElementById('days');
+        if (d) d.innerHTML = [['22', '12월 22일 (화)'], ['23', '12월 23일 (수)'], ['24', '12월 24일 (목)']].map(([n, l]) => '<button aria-label="' + l + '" aria-pressed="' + (day === l) + '" onclick="day=\\'' + l + '\\';draw()">' + n + '</button>').join('');
+        const done = document.getElementById('done');
+        if (done) done.innerHTML = last ? '<h1>예약이 끝났어요!</h1><p>받는 날 ' + last + '</p>' : '<p>확인할 예약이 없어요.</p><a href="#/">빵 고르러 가기</a>';
+      }
+      function book(){ const msg = document.getElementById('msg'); if (!cart) { msg.textContent = '빵을 먼저 골라 주세요'; return; } if (!day) { msg.textContent = '받을 날을 골라 주세요'; return; } last = day; cart = 0; day = null; location.hash = '/done'; }
+      window.after = draw;`,
+  }),
+
   // A form that sends on Enter, a button for the checkbox, a bin without a word.
   'todo-good2': shell({
     style: 'body{background:#fafafa;color:#111} button{background:#fff;color:#111;border:1px solid #ccc;padding:4px 8px} .row{display:flex;gap:8px} .done span{opacity:.4}',
@@ -84,6 +105,23 @@ export const more = {
           + '<p>방문 빈도</p><div>' + ['주 1회', '월 2~3회', '가끔'].map((f) => '<button aria-pressed="' + (often === f) + '" onclick="often=\\'' + f + '\\';draw()">' + f + '</button>').join('') + '</div>'
           + '<label for="c">한 줄 의견</label><textarea id="c" oninput="text=this.value;document.getElementById(\\'cnt\\').textContent=\\'(\\'+this.value.length+\\'/100)\\'">' + text + '</textarea><span id="cnt">(' + text.length + '/100)</span>'
           + '<button class="go" ' + (stars && often ? '' : 'disabled') + ' onclick="sent=true;draw()">제출</button>';
+      }
+      window.after = draw;`,
+  }),
+  // As a real session made it: a dark page with a strong header band, a row of big stars set in
+  // a text-6xl box, three ratings to give, a comment box with no type, a thank-you in other words.
+  'survey-good4': shell({
+    style: 'body{background:#2b160c;color:#2b160c} .card{background:#fff;max-width:380px;margin:20px auto} header{background:#c2410c;color:#fff;padding:20px} header h1{font-size:34px;font-weight:800;margin:0} .text-6xl{font-size:60px} button{background:#fff;border:2px solid #2b160c;border-radius:10px;padding:6px 10px;color:#2b160c} button.star{border:0;background:none;color:#d6d3d1} button.star.on{color:#f59e0b} button.go{background:#c2410c;color:#fff;border:0} button:disabled{background:#bbb}',
+    screens: [{ name: '설문', path: '/', html: '<div class="card"><header><p>우리 동네 카페</p><h1>오늘 어떠셨어요?</h1></header><div id="body"></div></div>' }],
+    script: `const names = ['맛', '친절', '분위기']; const stars = { 맛: 0, 친절: 0, 분위기: 0 }; let often = null, sent = false, text = '';
+      function draw(){
+        const el = document.getElementById('body'); if (!el) return;
+        if (sent) { el.innerHTML = '<p>☕</p><p>고맙습니다!</p><p>남겨 주신 의견 잘 받았어요.</p>'; return; }
+        const all = names.every((n) => stars[n]);
+        el.innerHTML = names.map((n) => '<p>' + n + '</p><div class="text-6xl">' + [1, 2, 3, 4, 5].map((k) => '<button class="star' + (stars[n] >= k ? ' on' : '') + '" aria-label="' + n + ' 별 ' + k + '개" onclick="stars[\\'' + n + '\\']=' + k + ';draw()">★</button>').join('') + '</div>').join('')
+          + '<p>얼마나 자주 오세요?</p>' + ['처음이에요', '가끔', '거의 매일'].map((f) => '<button aria-pressed="' + (often === f) + '" onclick="often=\\'' + f + '\\';draw()">' + f + '</button>').join('')
+          + '<label for="c">한 줄 의견 (선택)</label><input id="c" maxlength="100" placeholder="예: 라떼가 맛있었어요" oninput="text=this.value;document.getElementById(\\'cnt\\').textContent=this.value.length+\\'/100\\'" value="' + text + '"><span id="cnt">' + text.length + '/100</span>'
+          + '<button class="go" ' + (all ? '' : 'disabled') + ' onclick="sent=true;draw()">보내기</button><p>' + (all ? '' : '맛, 친절, 분위기 별점을 모두 골라 주세요.') + '</p>';
       }
       window.after = draw;`,
   }),

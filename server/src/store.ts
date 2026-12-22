@@ -269,7 +269,19 @@ export class Project extends EventEmitter {
 
   /** Start a new project, or return the existing one untouched. */
   init(request: string): { resumed: boolean } {
+    const again = this.ranHere;
     this.ranHere = true;
+    // Started a moment ago in this same session and nothing planned yet: a second call is the
+    // Worker correcting the request it passed (a translation by mistake, a typo), so it wins.
+    const text0 = request.trim();
+    const s0 = this.state;
+    if (s0 && again && s0.stage === 'planning' && !s0.plan && text0 && text0 !== s0.request) {
+      s0.request = text0;
+      const first = s0.feed.find((f) => f.who === 'user' && f.kind === 'request');
+      if (first) first.data = { ...first.data, text: text0 };
+      this.commit({ type: 'request_corrected', request: text0 });
+      return { resumed: false };
+    }
     if (this.state) {
       this.state.resting = false;
       this.state.finished = false;

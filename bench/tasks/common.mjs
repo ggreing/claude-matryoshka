@@ -34,14 +34,19 @@ export async function minimalMood(app) {
   return { pass, note: `background ${bg?.hex} s${bg?.s}; gradient ${gradient}; accent hues ${hues.size}` };
 }
 
-/** Bold and vivid: a strong colour (accent or background) and a big, heavy heading. */
+/**
+ * Bold and vivid: a strong colour (an accent, the background, or a painted band such as a
+ * header that the sampled points fall on) and a big, heavy heading.
+ */
 export async function boldMood(app) {
-  const bg = mostCommon(await app.call('backgrounds'));
+  const bgs = await app.call('backgrounds');
+  const bg = mostCommon(bgs);
   const accent = largestPainted(await app.call('shapedButtons'));
   const strong = (c) => c && c.s >= 0.55 && c.l >= 0.2 && c.l <= 0.65;
+  const band = bgs.find(strong);
   const top = (await app.call('headings')).sort((a, b) => b.size - a.size)[0];
   const big = top && top.size >= 32 && top.weight >= 600;
-  return { pass: Boolean((strong(accent) || strong(bg)) && big), note: `accent ${accent?.hex ?? 'none'} s${accent?.s}; background ${bg?.hex}; heading ${top?.size ?? 0}px/${top?.weight ?? 0}` };
+  return { pass: Boolean((strong(accent) || strong(bg) || band) && big), note: `accent ${accent?.hex ?? 'none'} s${accent?.s}; background ${bg?.hex}; band ${band?.hex ?? 'none'}; heading ${top?.size ?? 0}px/${top?.weight ?? 0}` };
 }
 
 /** Most buttons have rounded corners (6px or more). */

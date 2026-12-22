@@ -79,6 +79,14 @@ registerTools(server, {
   openBrowser: (url) => openWorkspace(url),
   ...(preview ? { beginPreview: (options: { backend: boolean }) => preview.begin(options), addBackend: () => preview.addBackend() } : {}),
   ...(trace ? { trace } : {}),
+  // Read when asked, from the plugin's own folder: the agents never have to open a file outside the project.
+  designGuide: () => {
+    try {
+      return fs.readFileSync(path.resolve(here, '../../skills/build/design.md'), 'utf8');
+    } catch {
+      return '';
+    }
+  },
   uiClients: async () => (ui ? (await ui).clients() : 0),
   maxWaitSec,
   restAfterSec,

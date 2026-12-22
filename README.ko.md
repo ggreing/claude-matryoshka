@@ -181,3 +181,5 @@ claude --plugin-dir /path/to/this/checkout   # 설치한 플러그인 대신 이
 ## 라이선스
 
 MIT. [LICENSE](LICENSE) 참고.
+
+에이전트가 따르는 디자인 가이드 [skills/build/design.md](skills/build/design.md)는 Damir Sokolovsky의 [unslop](https://github.com/heydamir/unslop)을 고쳐 쓴 것으로 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)을 따릅니다. 앱 템플릿에는 Pretendard, Geist, Instrument, Newsreader, Space Grotesk, Noto Sans 글꼴(SIL Open Font License 1.1)과 Lucide 아이콘(ISC)이 들어 있습니다.

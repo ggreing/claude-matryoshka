@@ -237,8 +237,10 @@ export async function pressChoice(app, re) {
   const n = await all.count();
   for (let i = 0; i < n; i++) {
     const b = all.nth(i);
-    const words = await b.evaluate((el) => (el.innerText || el.getAttribute('aria-label') || '').trim()).catch(() => '');
-    if (words.length <= 16 && re.test(words) && (await b.isEnabled().catch(() => false))) {
+    // A calendar's button may say only "23" and tell the rest in its label ("December 23 (Wed)").
+    const [words, label] = await b.evaluate((el) => [(el.innerText || el.getAttribute('aria-label') || '').trim(), (el.getAttribute('aria-label') || '').trim()]).catch(() => ['', '']);
+    const says = (words.length <= 16 && re.test(words)) || (label.length <= 30 && re.test(label));
+    if (says && (await b.isEnabled().catch(() => false))) {
       await b.click({ timeout: 3000 }).catch(() => {});
       await sleep(300);
       return true;

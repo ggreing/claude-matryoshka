@@ -181,3 +181,5 @@ claude --plugin-dir /path/to/this/checkout   # 用这个目录代替已安装的
 ## 许可证
 
 MIT，见 [LICENSE](LICENSE)。
+
+智能体遵循的设计指南 [skills/build/design.md](skills/build/design.md) 改编自 Damir Sokolovsky 的 [unslop](https://github.com/heydamir/unslop)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可。应用模板附带 Pretendard、Geist、Instrument、Newsreader、Space Grotesk、Noto Sans 字体（SIL Open Font License 1.1）和 Lucide 图标（ISC）。

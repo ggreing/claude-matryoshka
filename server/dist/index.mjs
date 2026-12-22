@@ -37115,7 +37115,17 @@ var Project = class extends EventEmitter {
   }
   /** Start a new project, or return the existing one untouched. */
   init(request) {
+    const again = this.ranHere;
     this.ranHere = true;
+    const text0 = request.trim();
+    const s0 = this.state;
+    if (s0 && again && s0.stage === "planning" && !s0.plan && text0 && text0 !== s0.request) {
+      s0.request = text0;
+      const first = s0.feed.find((f) => f.who === "user" && f.kind === "request");
+      if (first) first.data = { ...first.data, text: text0 };
+      this.commit({ type: "request_corrected", request: text0 });
+      return { resumed: false };
+    }
     if (this.state) {
       this.state.resting = false;
       this.state.finished = false;
@@ -39442,6 +39452,10 @@ function browserCapture(browser, timeoutMs = 3e4) {
 import fs7 from "node:fs";
 import path7 from "node:path";
 var BACKEND_NOTE = "The plan has an API, so the app's server is in place too: backend/main.ts (serves each backend/routes/<name>.ts at /api/<name>), backend/db.ts (SQLite in .data/app.db), backend/schema.sql, backend/seed.ts, and src/api/http.ts for the screens. Before add_pieces, write the shared files yourself: src/api/contract.ts, src/api/client.ts, schema.sql, seed.ts, and one route file per group of the API answering 501 for now. Only you may edit src/api/ and backend/main.ts, db.ts, schema.sql, seed.ts. The dev server runs the app's server and starts it again when its files change: do not run it yourself.";
+function buildingPart(guide) {
+  const at = guide.indexOf("## Building a piece");
+  return at < 0 ? guide : guide.slice(at);
+}
 var agentNo = external_exports.number().int().min(1).max(MAX_AGENTS).describe("Your agent number, as given in the message that started you.");
 var timeoutSec = external_exports.number().int().min(1).optional().describe("How long this call may block. Default and maximum: 100.");
 function ok(value) {
@@ -39539,7 +39553,7 @@ function workView(work) {
         kind: "polish",
         piece: pieceView(work.piece),
         shared_instructions: work.brief,
-        instructions: `This piece is built. Read ${work.piece.file} and improve it once: wording, spacing, accessibility, consistency with the shared instructions. Keep what works. Then call finish_piece with your agent number, id "${work.piece.id}" and a one-sentence summary, then next_task.`
+        instructions: `This piece is built. Read ${work.piece.file} and improve it once: go through "A polish pass" of the design guide you were given when you joined, then wording, accessibility and consistency with the shared instructions. Keep what works. Then call finish_piece with your agent number, id "${work.piece.id}" and a one-sentence summary, then next_task.`
       };
     case "task":
       return {
@@ -39608,7 +39622,7 @@ function registerTools(plain, ctx) {
     "start_project",
     {
       description: "WORKER. Start a Matryoshka project in the current folder (or resume the one already there) and open the workspace in the browser. Call this first.",
-      inputSchema: { request: external_exports.string().describe("What the user wants to build, in the user's own words.") }
+      inputSchema: { request: external_exports.string().describe("What the user wants to build, copied exactly as they wrote it: same language, not translated or shortened.") }
     },
     ({ request }) => run(async () => {
       const { resumed } = project2.init(request);
@@ -39686,13 +39700,16 @@ function registerTools(plain, ctx) {
           next: 'Everything is built, and the user is still watching and can leave memos. Do not end your turn and do not write a closing summary: call wait_for_work, and keep calling it until it returns "finished" or "rest".'
         };
       }
-      if (stage !== "design" && stage !== "develop" || !ctx.beginPreview) return { ok: true };
+      const guide = stage === "design" ? ctx.designGuide?.() : void 0;
+      const withGuide = guide ? { design_guide: guide } : {};
+      if (stage !== "design" && stage !== "develop" || !ctx.beginPreview) return { ok: true, ...withGuide };
       const backend = (project2.snapshot().plan?.api?.length ?? 0) > 0;
       const added = ctx.beginPreview({ backend });
       const withServer = added.some((f) => f.startsWith("backend/"));
       const noServer = backend && !withServer && !fs7.existsSync(path7.join(project2.dir, "backend", "main.ts"));
       return {
         ok: true,
+        ...withGuide,
         app: {
           added,
           note: (added.length > 0 ? "The app template is now in the project folder (React, Vite, Tailwind). Build on these files. The server installs the packages and runs the dev server for the preview: do not run npm or a dev server, and do not add dependencies." : "Nothing was added: the project folder already has an app, which is used as it is. The server runs its dev server for the preview: do not run npm or a dev server.") + (withServer ? ` ${BACKEND_NOTE}` : "") + (noServer ? " The plan has an API, but no server was set up (this project's packages do not include the server's, or Node is older than 22.13): build the app without one, keeping its data in the browser (localStorage), and say so in the plan." : "")
@@ -39800,7 +39817,10 @@ function registerTools(plain, ctx) {
       description: "AGENT. Your first call: say which agent number you are.",
       inputSchema: { agent: agentNo }
     },
-    ({ agent }) => run(() => ({ ...project2.join(agent), next: "Call next_task." }))
+    ({ agent }) => run(() => {
+      const guide = ctx.designGuide?.();
+      return { ...project2.join(agent), ...guide ? { design_guide: buildingPart(guide) } : {}, next: guide ? "Keep design_guide in mind for every piece and polish pass, then call next_task." : "Call next_task." };
+    })
   );
   server2.registerTool(
     "next_task",
@@ -40001,6 +40021,14 @@ registerTools(server, {
   openBrowser: (url2) => openWorkspace(url2),
   ...preview ? { beginPreview: (options) => preview.begin(options), addBackend: () => preview.addBackend() } : {},
   ...trace ? { trace } : {},
+  // Read when asked, from the plugin's own folder: the agents never have to open a file outside the project.
+  designGuide: () => {
+    try {
+      return fs8.readFileSync(path8.resolve(here, "../../skills/build/design.md"), "utf8");
+    } catch {
+      return "";
+    }
+  },
   uiClients: async () => ui ? (await ui).clients() : 0,
   maxWaitSec,
   restAfterSec

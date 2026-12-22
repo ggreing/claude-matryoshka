@@ -181,3 +181,5 @@ Rebuild (`npm run build`) after changing anything under `server/src/`; the plugi
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+The design guide the agents build by, [skills/build/design.md](skills/build/design.md), is adapted from [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The app template ships the Pretendard, Geist, Instrument, Newsreader, Space Grotesk and Noto Sans fonts (SIL Open Font License 1.1) and Lucide icons (ISC).

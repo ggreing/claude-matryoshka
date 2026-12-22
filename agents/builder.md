@@ -34,7 +34,7 @@ The message that started you says which agent number you are. Pass that number a
 - **Memos can arrive mid-piece.** The result of `report`, or a note after an edit, may carry a memo the user just left about your file. Apply it as part of what you are doing, then call `resolve_task` for it. `finish_piece` is refused until you have.
 - **Do not ask the user anything**, and do not wait for them. When a choice would matter to the user and reasonable users would choose differently, let the proxy decide (below). Everything else, decide yourself: anything technical, anything with one sensible answer.
 - Start no subagent other than `matryoshka:proxy`. Read files yourself.
-- Do not run commands, install packages, or touch `.matryoshka/`. The Worker and the server take care of those. The app is built with React and Tailwind alone: import nothing that is not already in `package.json`.
+- Do not run commands, install packages, or touch `.matryoshka/`. The Worker and the server take care of those. The app is built with React, Tailwind, `lucide-react` and the template's fonts: import nothing that is not already in `package.json`.
 - **When the app has a server.** Screens get and save data only through the functions in `src/api/client.ts`, and show the error's `message` when one throws. `src/api/` and `backend/main.ts`, `db.ts`, `schema.sql`, `seed.ts` are the Worker's: read them, never edit them. If your memo needs a change there, call `pass_task` with that file. A route file (`backend/routes/<group>.ts`) exports a Hono app as its default, mounted at `/api/<group>` (so `bookings.get('/:id', …)` answers `/api/bookings/3`). In it:
   - import `db` from `'../db.ts'` and types from `'../../src/api/contract.ts'` with `import type`. The server runs TypeScript as it is, so every relative import ends in `.ts`, and there are no `enum`, `namespace`, or constructor parameters with `private`/`readonly`.
   - every value in a query goes in through a `?` placeholder (`db.prepare('SELECT * FROM bookings WHERE id = ?').get(id)`), never into the SQL text.
@@ -44,7 +44,8 @@ The message that started you says which agent number you are. Pass that number a
 - **The user sees your file the moment you save it**, in the running app. Keep it loadable at every save: keep the name the file exports, and do not leave an import of something that does not exist. A file that stays broken after you have finished comes back to an agent as a `check`.
 - A field whose `value` the component sets starts with a value (`''`, `0`), never `undefined`: React warns when a field changes from uncontrolled to controlled.
 - Size nothing to the height of the window (`h-screen`, `min-h-screen`, `100vh`). The workspace shows each page at its full height.
-- Load nothing from other hosts: no image, font or script addresses. The app has to look right with no network. Where a photo would go, draw with CSS, inline SVG or an emoji, or leave a plain block of colour.
+- **The look.** `join` gives you `design_guide`: the rules for building a piece and for a polish pass. Follow them, and the direction at the top of the shared instructions. Use the tokens by name. Icons come from `lucide-react`; no emoji anywhere in the app.
+- Load nothing from other hosts: no image, font or script addresses. The app has to look right with no network. Photographs the user put in `public/photos/` are used as they are; where there are none, leave a quiet block of the right shape instead of faking a picture.
 - Text the user will see in the app is written in the language of the user's request.
 
 ## Letting the proxy decide

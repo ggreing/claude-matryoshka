@@ -34,7 +34,7 @@ export default {
         // The day may be asked on a later step of the booking, so the steps are gone through.
         for (const seen of await alongTheWay(app, { prepare: chooseBreadAndDay })) {
           if (seen.fields.some((f) => ['date', 'datetime-local'].includes(f.type) || /날짜|받을 ?날|픽업/.test(f.hint))) return { pass: true, note: `${seen.screen}: date field` };
-          const days = seen.buttons.filter((b) => DAY.test(b.text));
+          const days = seen.buttons.filter((b) => DAY.test(b.text) || DAY.test(b.label ?? ''));
           if (days.length >= 2) return { pass: true, note: `${seen.screen}: ${days.length} day buttons` };
         }
         return { pass: false, note: 'no date field or day buttons' };
@@ -46,11 +46,24 @@ export default {
       when: 'develop',
       ask: '빵과 날짜를 고르고 예약하기를 누르면 예약이 됐다는 확인이 나오게 해 주세요.',
       async check(app) {
-        const s = await app.screenWith(/예약/);
+        // The screen with the form: named for booking or for the day, not the one after it or the list.
+        const form = app.screens.find((x) => /예약|받을 ?날|날짜|픽업/.test(x.name) && !/완료|목록|내역|확인/.test(x.name));
+        const s = form ? (await app.go(form.path), form) : await app.screenWith(/예약/);
         if (!s) return { pass: false, note: 'no booking screen' };
         // From the home screen the booking is often one press away.
         if (s.path === '/' && app.screens.length > 1) await press(app, /예약/);
-        const r = await fillAndSubmit(app, { submit: /^(?!.*(취소|내역|조회|목록|다시|새 예약)).*(예약|신청|주문|확정)/s, success: /예약.{0,12}(완료|되었|됐|접수|확정(되|됐|이에요|입니다|\s*완료))|감사합니다/, prepare: chooseBreadAndDay });
+        const how = { submit: /^(?!.*(취소|내역|조회|목록|다시|새 예약)).*(예약|신청|주문|확정)/s, success: /예약.{0,12}(완료|되었|됐|끝났|접수|확정(되|됐|이에요|입니다|\s*완료))|감사합니다/, prepare: chooseBreadAndDay };
+        let r = await fillAndSubmit(app, how);
+        // The bread may be picked on an earlier screen than the form ("put some bread in first"):
+        // then start where a person starts, on the first screen, and go along from there.
+        if (!r.ok && app.screens.length > 1 && s.path !== app.screens[0].path) {
+          await app.reload();
+          await app.go(app.screens[0].path);
+          await chooseBreadAndDay(app);
+          await press(app, /^\s*(다음|계속)|정하기|예약하러|주문하러|→\s*$/);
+          const along = await fillAndSubmit(app, how);
+          if (along.ok || !r.pressed) r = along;
+        }
         return { pass: r.ok, note: r.pressed ? `after pressing: ${r.said || 'nothing new'}` : 'no button to send the booking' };
       },
     },

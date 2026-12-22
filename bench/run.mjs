@@ -135,7 +135,7 @@ async function main() {
       const workspace = recordWorkspace(browser, appDir, path.join(videoDir, 'workspace'), session.exited);
       await matryoshkaUser({ task, client: matryoshkaClient(appDir), judgeAt, exited: session.exited, agents: Number(values.agents), save, record });
       // "Finish" lets the Worker end its turn. If it does not within five minutes, stop it.
-      const ended = await Promise.race([session.done, new Promise((r) => setTimeout(() => r(null), 5 * 60_000))]);
+      const ended = await Promise.race([session.done, new Promise((r) => setTimeout(() => r(null), 5 * 60_000).unref())]);
       if (!ended) record.notes.push('the session was still running five minutes after finish and was stopped');
       record.sessions.push(ended ?? (await session.stop()));
       await (await workspace)?.().catch(() => {});
