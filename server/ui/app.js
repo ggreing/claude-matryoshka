@@ -2,12 +2,14 @@
 // No inline styles or scripts in the markup: the page is served with a strict content security
 // policy. Positions on the timeline are therefore set from script after the markup is in place.
 
+import { LANGS, LANG_NAMES, T, lang, setLang, translatePage } from './i18n.js';
+
 const token = new URLSearchParams(location.search).get('t') ?? '';
 const $ = (id) => document.getElementById(id);
 const esc = (s) =>
   String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 /** What kind of error a check is about. */
-const sourceWord = (source) => (source === 'build' ? '빌드 오류' : source === 'backend' ? '서버 오류' : '실행 오류');
+const sourceWord = (source) => (source === 'build' ? T('빌드 오류') : source === 'backend' ? T('서버 오류') : T('실행 오류'));
 
 /** Replace an element's content only when it changed, so focus, hover and scroll survive frequent updates. */
 const lastHtml = new WeakMap();
@@ -28,13 +30,13 @@ function focusKey(node) {
   return data ? node.tagName.toLowerCase() + data : null;
 }
 
-const STAGE_NAMES = { planning: '기획', design: '디자인', develop: '개발' };
-const PIECE_STATUS = { waiting: '대기', building: '만드는 중', polishing: '다듬는 중', done: '끝' };
-const SPAN_NAMES = { plan: '기획서', write: '쓰기', polish: '다듬기', memo: '내 메모', redo: '결정 변경', check: '점검 고침' };
+const STAGE_NAMES = { planning: T('기획'), design: T('디자인'), develop: T('개발') };
+const PIECE_STATUS = { waiting: T('대기'), building: T('만드는 중'), polishing: T('다듬는 중'), done: T('끝') };
+const SPAN_NAMES = { plan: T('기획서'), write: T('쓰기'), polish: T('다듬기'), memo: T('내 메모'), redo: T('결정 변경'), check: T('점검 고침') };
 const QUESTIONS = [
-  { key: 'pace', title: '무엇이 더 중요한가요?', options: [['fast', '빨리 완성'], ['balanced', '균형'], ['quality', '완성도']], use: '조각을 얼마나 다듬을지, 대리인이 얼마나 확신해야 그냥 진행할지에 씁니다' },
-  { key: 'mood', title: '어떤 분위기를 원하나요?', options: [['warm', '따뜻하고 친근'], ['minimal', '깔끔하고 미니멀'], ['bold', '선명하고 대담']], use: '디자인 단계의 색, 글꼴, 배치를 고를 때 씁니다' },
-  { key: 'scope', title: '기능은 어느 쪽이 좋나요?', options: [['minimal', '꼭 필요한 것만'], ['moderate', '적당히'], ['rich', '풍부하게']], use: '기획 단계에서 기능을 넣을지 뺄지 고를 때 씁니다' },
+  { key: 'pace', title: T('무엇이 더 중요한가요?'), options: [['fast', T('빨리 완성')], ['balanced', T('균형')], ['quality', T('완성도')]], use: T('조각을 얼마나 다듬을지, 대리인이 얼마나 확신해야 그냥 진행할지에 씁니다') },
+  { key: 'mood', title: T('어떤 분위기를 원하나요?'), options: [['warm', T('따뜻하고 친근')], ['minimal', T('깔끔하고 미니멀')], ['bold', T('선명하고 대담')]], use: T('디자인 단계의 색, 글꼴, 배치를 고를 때 씁니다') },
+  { key: 'scope', title: T('기능은 어느 쪽이 좋나요?'), options: [['minimal', T('꼭 필요한 것만')], ['moderate', T('적당히')], ['rich', T('풍부하게')]], use: T('기획 단계에서 기능을 넣을지 뺄지 고를 때 씁니다') },
 ];
 const SPAWN_GRACE_MS = 120000;
 const NOW_AT = 0.9; // where "now" sits on the timeline once the window is full
@@ -92,11 +94,11 @@ async function post(route, body) {
     headers: { 'content-type': 'application/json', 'x-mx-token': token },
     body: JSON.stringify(body ?? {}),
   }).catch(() => {
-    throw new Error('서버에 닿지 못했습니다. 다시 연결되면 한 번 더 해 주세요.');
+    throw new Error(T('서버에 닿지 못했습니다. 다시 연결되면 한 번 더 해 주세요.'));
   });
   if (!res.ok) {
     const detail = await res.json().catch(() => ({}));
-    throw new Error(`반영하지 못했습니다${detail.error ? `: ${detail.error}` : ` (${res.status})`}`);
+    throw new Error(`${T('반영하지 못했습니다')}${detail.error ? `: ${detail.error}` : ` (${res.status})`}`);
   }
   return res.json();
 }
@@ -139,7 +141,8 @@ const shownNow = () => (connected || !lostAt ? serverNow() : lostAt + skew);
 // ---------------------------------------------------------------- words and numbers
 
 const nn = (n) => String(n).padStart(2, '0');
-const av = (n) => (n ? `<i class="an a${n}${n > 10 ? ' twin' : ''}">${nn(n)}</i>` : '<b>작업자</b>');
+const agentName = (n) => (n ? T('에이전트 {n}', { n: nn(n) }) : T('작업자'));
+const av = (n) => (n ? `<i class="an a${n}${n > 10 ? ' twin' : ''}">${nn(n)}</i>` : `<b>${T('작업자')}</b>`);
 /** Seconds since the project started, for a timestamp. */
 const at = (iso) => Math.max(0, (Date.parse(iso) - Date.parse(state.createdAt)) / 1000);
 function clock(sec) {
@@ -150,10 +153,10 @@ function clock(sec) {
 }
 function dur(sec) {
   const s = Math.max(1, Math.round(sec));
-  if (s < 60) return `${s}초`;
+  if (s < 60) return T('{s}초', { s });
   const m = Math.floor(s / 60);
-  if (m < 60) return s % 60 ? `${m}분 ${s % 60}초` : `${m}분`;
-  return `${Math.floor(m / 60)}시간 ${m % 60}분`;
+  if (m < 60) return s % 60 ? T('{m}분 {s}초', { m, s: s % 60 }) : T('{m}분', { m });
+  return T('{h}시간 {m}분', { h: Math.floor(m / 60), m: m % 60 });
 }
 
 function memoNumbers() {
@@ -191,21 +194,21 @@ function whereOf(task) {
   const el = (task.anchor?.source && task.anchor.tag) || task.anchor?.request ? (task.anchor.label ?? null) : null;
   if (piece) return `${piece.screen} › ${piece.name}${el && el !== piece.name ? ` › ${el}` : ''}`;
   if (el && task.anchor.screen) return `${task.anchor.screen} › ${el}`;
-  return task.anchor?.label ?? '전체';
+  return task.anchor?.label ?? T('전체');
 }
 /** What a task is called on the timeline and in the lists. */
 /** Where a check's error was seen: "빌드 오류 · src/components/Hero.tsx 12줄". */
 function checkWhere(t) {
   const kind = sourceWord(t.check?.source);
-  const at = t.file ? ` · ${t.file}${t.check?.line ? ` ${t.check.line}줄` : ''}` : t.anchor?.screen ? ` · ${t.anchor.screen} 화면` : '';
+  const at = t.file ? ` · ${t.file}${t.check?.line ? ` ${T('{n}줄', { n: t.check.line })}` : ''}` : t.anchor?.screen ? ` · ${T('{name} 화면', { name: t.anchor.screen })}` : '';
   return kind + at;
 }
 
 function taskName(task, numbers) {
-  if (task.kind === 'memo') return `메모 ${numbers.get(task.id)}`;
-  if (task.kind === 'redo') return '결정 변경';
-  if (task.kind === 'sync') return '계약 변경';
-  return '점검 고침';
+  if (task.kind === 'memo') return T('메모 {n}', { n: numbers.get(task.id) });
+  if (task.kind === 'redo') return T('결정 변경');
+  if (task.kind === 'sync') return T('계약 변경');
+  return T('점검 고침');
 }
 
 /** What one agent is doing now: the piece or task it holds, a line of words, and what was counted. */
@@ -214,32 +217,32 @@ function agentLine(n, numbers) {
   const task = state.tasks.find((t) => t.status === 'working' && t.agent === n);
   const piece = state.pieces.find((p) => p.agent === n && (p.status === 'building' || p.status === 'polishing'));
   const span = state.spans.findLast((x) => x.agent === n && x.to === null);
-  const count = `수정 ${span ? span.edits.length : 0}`;
+  const count = T('수정 {n}', { n: span ? span.edits.length : 0 });
   // Only questions about what it holds now: one left behind by an agent that ended does not count.
   const pending = state.decisions.filter((d) => d.askedBy === n && d.status !== 'decided' && (d.piece ?? null) === (piece?.id ?? null));
-  const asking = pending.some((d) => d.status === 'needs_user') ? '내 답을 기다리는 중' : pending.length ? '대리인에게 묻는 중' : '';
+  const asking = pending.some((d) => d.status === 'needs_user') ? T('내 답을 기다리는 중') : pending.length ? T('대리인에게 묻는 중') : '';
   const next = state.tasks.find((t) => t.status === 'waiting' && t.kind === 'memo' && t.file && piece && t.file === piece.file);
-  const tail = next ? ` · 다음은 메모 ${numbers.get(next.id)}` : '';
+  const tail = next ? ` · ${T('다음은 메모 {n}', { n: numbers.get(next.id) })}` : '';
   if (a?.live && task) {
     const target = task.piece ? pieceById(task.piece)?.name : null;
-    const what = task.kind === 'memo' ? `메모 ${numbers.get(task.id)} 고치는 중` : task.kind === 'redo' ? '바뀐 결정대로 다시 만드는 중' : task.kind === 'sync' ? '바뀐 계약에 맞추는 중' : '점검에서 나온 오류를 고치는 중';
-    return { name: target ?? (task.kind === 'memo' ? '전체' : taskName(task, numbers)), st: what, pg: task.kind === 'memo' ? '메모' : count, cls: task.kind === 'memo' || task.kind === 'redo' ? ' is-memo' : '' };
+    const what = task.kind === 'memo' ? T('메모 {n} 고치는 중', { n: numbers.get(task.id) }) : task.kind === 'redo' ? T('바뀐 결정대로 다시 만드는 중') : task.kind === 'sync' ? T('바뀐 계약에 맞추는 중') : T('점검에서 나온 오류를 고치는 중');
+    return { name: target ?? (task.kind === 'memo' ? T('전체') : taskName(task, numbers)), st: what, pg: task.kind === 'memo' ? T('메모') : count, cls: task.kind === 'memo' || task.kind === 'redo' ? ' is-memo' : '' };
   }
   if (a?.live && piece) {
-    const doing = piece.status === 'polishing' ? '다듬기' : '';
-    const st = asking || [doing, a.say || (doing ? '' : '만드는 중')].filter(Boolean).join(' · ');
+    const doing = piece.status === 'polishing' ? T('다듬기') : '';
+    const st = asking || [doing, a.say || (doing ? '' : T('만드는 중'))].filter(Boolean).join(' · ');
     return { name: piece.name, st: st + tail, pg: count, cls: asking ? ' is-ask' : '' };
   }
-  if (a?.live) return { name: '맡은 것 없음', st: asking || '다음 일을 받는 중', pg: '', cls: ' is-idle' };
-  if (a?.spawnedAt && serverNow() - Date.parse(a.spawnedAt) < SPAWN_GRACE_MS) return { name: '시작하는 중', st: '작업자가 부르는 중', pg: '', cls: ' is-idle' };
+  if (a?.live) return { name: T('맡은 것 없음'), st: asking || T('다음 일을 받는 중'), pg: '', cls: ' is-idle' };
+  if (a?.spawnedAt && serverNow() - Date.parse(a.spawnedAt) < SPAWN_GRACE_MS) return { name: T('시작하는 중'), st: T('작업자가 부르는 중'), pg: '', cls: ' is-idle' };
   const last = state.spans.findLast((x) => x.agent === n);
-  if (n > state.settings.agents) return { name: '빠짐', st: '에이전트 수를 줄여서 빠졌습니다', pg: '쉼', cls: ' gone' };
-  if (!last) return { name: '쉬는 중', st: planning() ? '디자인 단계부터 일합니다' : '일이 생기면 작업자가 부릅니다', pg: '쉼', cls: ' is-idle' };
-  return { name: spanName(last, numbers), st: '끝냈습니다', pg: '끝', cls: ' is-idle' };
+  if (n > state.settings.agents) return { name: T('빠짐'), st: T('에이전트 수를 줄여서 빠졌습니다'), pg: T('쉼'), cls: ' gone' };
+  if (!last) return { name: T('쉬는 중'), st: planning() ? T('디자인 단계부터 일합니다') : T('일이 생기면 작업자가 부릅니다'), pg: T('쉼'), cls: ' is-idle' };
+  return { name: spanName(last, numbers), st: T('끝냈습니다'), pg: T('끝'), cls: ' is-idle' };
 }
 function spanName(span, numbers) {
-  if (span.kind === 'plan') return '기획서';
-  if (span.kind === 'write' || span.kind === 'polish') return pieceById(span.target)?.name ?? '조각';
+  if (span.kind === 'plan') return T('기획서');
+  if (span.kind === 'write' || span.kind === 'polish') return pieceById(span.target)?.name ?? T('조각');
   const task = state.tasks.find((t) => t.id === span.target);
   if (!task) return SPAN_NAMES[span.kind];
   const piece = task.piece ? pieceById(task.piece) : null;
@@ -253,10 +256,10 @@ function render() {
   if (!state) {
     app.dataset.view = everConnected ? 'none' : 'loading';
     $('blank-text').textContent = everConnected
-      ? `아직 프로젝트가 없습니다. Claude Code에서 ${COMMAND} "만들고 싶은 것"을 실행하세요.`
+      ? T('아직 프로젝트가 없습니다. Claude Code에서 {command} "만들고 싶은 것"을 실행하세요.', { command: COMMAND })
       : !token || refused
-        ? '이 주소로는 열 수 없습니다. Claude Code가 알려 준 주소로 다시 열어 주세요.'
-        : '불러오는 중…';
+        ? T('이 주소로는 열 수 없습니다. Claude Code가 알려 준 주소로 다시 열어 주세요.')
+        : T('불러오는 중…');
     return;
   }
   app.dataset.view = 'work';
@@ -286,7 +289,7 @@ function renderTop() {
     .map((s, i) => `<li class="${i < now ? 'past' : i === now ? 'now' : ''}"${i === now ? ' aria-current="step"' : ''}>${STAGE_NAMES[s]}</li>`)
     .join(''));
   $('finish').disabled = state.finished;
-  $('finish').textContent = state.finished ? '완료함' : '완료';
+  $('finish').textContent = state.finished ? T('완료함') : T('완료');
 
   const band = $('band');
   let html = '';
@@ -294,12 +297,12 @@ function renderTop() {
   if (!connected && state.finished) {
     // After finish the session may simply have ended: that is not a fault, and nothing is being retried in vain.
     calm = true;
-    html = `<b>완료했습니다</b><span>Claude Code 세션이 끝나 연결이 닫혔습니다. 화면과 기록은 마지막 모습이고, 만든 것은 프로젝트 폴더에 있습니다.</span><span>더 고치려면 같은 폴더에서 <code>${COMMAND}</code> 를 다시 실행하세요.</span>`;
+    html = `<b>${T('완료했습니다')}</b><span>${T('Claude Code 세션이 끝나 연결이 닫혔습니다. 화면과 기록은 마지막 모습이고, 만든 것은 프로젝트 폴더에 있습니다.')}</span><span>${T('더 고치려면 같은 폴더에서 {command} 를 다시 실행하세요.', { command: `<code>${COMMAND}</code>` })}</span>`;
   } else if (!connected) {
-    html = `<b>연결이 끊겼습니다</b><span>다시 연결하는 중입니다. 화면은 끊기기 전 모습입니다.</span><span>Claude Code를 닫았다면 같은 폴더에서 <code>${COMMAND}</code> 를 다시 실행하면 이어서 합니다.</span>`;
+    html = `<b>${T('연결이 끊겼습니다')}</b><span>${T('다시 연결하는 중입니다. 화면은 끊기기 전 모습입니다.')}</span><span>${T('Claude Code를 닫았다면 같은 폴더에서 {command} 를 다시 실행하면 이어서 합니다.', { command: `<code>${COMMAND}</code>` })}</span>`;
   } else if (state.finished) {
     calm = true;
-    html = `<b>완료했습니다</b><span>만든 것은 프로젝트 폴더에 있습니다. 더 고치려면 Claude Code에서 <code>${COMMAND}</code> 를 다시 실행하세요.</span>`;
+    html = `<b>${T('완료했습니다')}</b><span>${T('만든 것은 프로젝트 폴더에 있습니다. 더 고치려면 Claude Code에서 {command} 를 다시 실행하세요.', { command: `<code>${COMMAND}</code>` })}</span>`;
   }
   band.hidden = !html;
   band.classList.toggle('calm', calm);
@@ -347,15 +350,15 @@ function renderPreview(numbers) {
     ui.tabChosen = false;
   }
 
-  const label = { start: '시작 질문', plan: '기획서', pieces: '조각', api: 'API', record: '기록' };
+  const label = { start: T('시작 질문'), plan: T('기획서'), pieces: T('조각'), api: 'API', record: T('기록') };
   setHtml($('tabs'), tabs
     .flatMap((id) => {
       if (id === 'app') {
         // One tab per screen of the app, once the app has said which screens it has.
-        if (!appOpen) return ['<button type="button" role="tab" class="tab scr first" data-tab="app" aria-controls="appv" aria-selected="false" tabindex="-1" disabled title="디자인 단계에서 앱이 뜨면 열립니다">미리보기</button>'];
+        if (!appOpen) return [`<button type="button" role="tab" class="tab scr first" data-tab="app" aria-controls="appv" aria-selected="false" tabindex="-1" disabled title="${T('디자인 단계에서 앱이 뜨면 열립니다')}">${T('미리보기')}</button>`];
         // Until the app is on screen the one tab says, in a word, what it is waiting for.
-        const wait = appLive() ? '' : preview.status === 'failed' ? '<span class="tn bad">멈춤</span>' : preview.status === 'copying' || preview.status === 'installing' ? '<span class="tn">설치 중</span>' : preview.status === 'starting' ? '<span class="tn">띄우는 중</span>' : '';
-        const screens = appLive() && pv.screens.length ? pv.screens : [{ name: '미리보기', path: null }];
+        const wait = appLive() ? '' : preview.status === 'failed' ? `<span class="tn bad">${T('멈춤')}</span>` : preview.status === 'copying' || preview.status === 'installing' ? `<span class="tn">${T('설치 중')}</span>` : preview.status === 'starting' ? `<span class="tn">${T('띄우는 중')}</span>` : '';
+        const screens = appLive() && pv.screens.length ? pv.screens : [{ name: T('미리보기'), path: null }];
         const here = screens.some((s) => s.path === pv.path) ? pv.path : screens[0].path;
         return screens.map((s, i) => {
           const on = ui.tab === 'app' && s.path === here;
@@ -368,9 +371,9 @@ function renderPreview(numbers) {
         id === 'pieces' && hasPieces
           ? `<span class="tn">${state.pieces.filter((p) => p.stage === boardStage()).length}</span>`
           : id === 'api' && (failing || preview?.api?.status === 'down')
-            ? `<span class="tn bad">${preview?.api?.status === 'down' ? '멈춤' : `오류 ${failing}`}</span>`
+            ? `<span class="tn bad">${preview?.api?.status === 'down' ? T('멈춤') : T('오류 {n}', { n: failing })}</span>`
             : '';
-      return [`<button type="button" role="tab" class="tab${id === 'record' ? ' rtab' : ''}" data-tab="${id}" aria-controls="body" aria-selected="${ui.tab === id}" tabindex="${ui.tab === id ? 0 : -1}"${off ? ' disabled title="디자인 단계에서 조각을 나누면 열립니다"' : ''}>${label[id]}${n}</button>`];
+      return [`<button type="button" role="tab" class="tab${id === 'record' ? ' rtab' : ''}" data-tab="${id}" aria-controls="body" aria-selected="${ui.tab === id}" tabindex="${ui.tab === id ? 0 : -1}"${off ? ` disabled title="${T('디자인 단계에서 조각을 나누면 열립니다')}"` : ''}>${label[id]}${n}</button>`];
     })
     .join(''));
 
@@ -379,17 +382,17 @@ function renderPreview(numbers) {
   const done = mine.filter((p) => p.status === 'done' || p.status === 'polishing').length;
   const working = state.agents.some((a) => a.live);
   let st;
-  if (state.finished) st = '완료';
-  else if (state.resting) st = '쉬는 중';
-  else if (planning()) st = state.profile ? '기획서 쓰는 중' : '기획서 쓰는 중 · 답하지 않아도 진행합니다';
-  else if (state.stage === 'done') st = working ? '메모를 반영하는 중' : '다 만들었습니다';
-  else st = mine.length && done === mine.length ? '다듬는 중' : `${STAGE_NAMES[state.stage]} 중`;
+  if (state.finished) st = T('완료|상태');
+  else if (state.resting) st = T('쉬는 중');
+  else if (planning()) st = state.profile ? T('기획서 쓰는 중') : T('기획서 쓰는 중 · 답하지 않아도 진행합니다');
+  else if (state.stage === 'done') st = working ? T('메모를 반영하는 중') : T('다 만들었습니다');
+  else st = mine.length && done === mine.length ? T('다듬는 중') : T('{stage} 중', { stage: STAGE_NAMES[state.stage] });
   const stagesWithPieces = ['design', 'develop'].filter((s) => state.pieces.some((p) => p.stage === s));
   const seg = ui.tab === 'pieces' && stagesWithPieces.length > 1
-    ? `<span class="seg" role="group" aria-label="어느 단계의 조각을 볼지">${stagesWithPieces.map((s) => `<button type="button" data-board="${s}" aria-pressed="${stage === s}">${STAGE_NAMES[s]}</button>`).join('')}</span>`
+    ? `<span class="seg" role="group" aria-label="${T('어느 단계의 조각을 볼지')}">${stagesWithPieces.map((s) => `<button type="button" data-board="${s}" aria-pressed="${stage === s}">${STAGE_NAMES[s]}</button>`).join('')}</span>`
     : '';
   const bar = mine.length
-    ? `<span>만든 조각 ${done}/${mine.length}</span><span class="pbar" aria-hidden="true">${mine
+    ? `<span>${T('만든 조각 {n}', { n: `${done}/${mine.length}` })}</span><span class="pbar" aria-hidden="true">${mine
         .map((p) => `<i class="${p.status === 'done' ? 'done' : p.status === 'waiting' ? '' : `on a${p.agent}`}" title="${esc(p.name)} · ${PIECE_STATUS[p.status]}"></i>`)
         .join('')}</span>`
     : '';
@@ -420,40 +423,40 @@ function boardStage() {
 
 function startSheet() {
   const count = state.settings.agents;
-  return `<div class="doc"><div class="doc-h"><h1>작업은 이미 시작됐습니다</h1><p>세 가지를 알려 주시면 대리인이 그 기준으로 고릅니다. 답하지 않아도 진행합니다.</p></div>
-    ${QUESTIONS.map((q, i) => `<section class="sec"><h3>질문 ${i + 1}</h3><div class="q"><b id="q-${q.key}">${q.title}</b><div class="choice" role="group" aria-labelledby="q-${q.key}">${[...q.options, ['auto', '알아서']]
+  return `<div class="doc"><div class="doc-h"><h1>${T('작업은 이미 시작됐습니다')}</h1><p>${T('세 가지를 알려 주시면 대리인이 그 기준으로 고릅니다. 답하지 않아도 진행합니다.')}</p></div>
+    ${QUESTIONS.map((q, i) => `<section class="sec"><h3>${T('질문 {n}', { n: i + 1 })}</h3><div class="q"><b id="q-${q.key}">${q.title}</b><div class="choice" role="group" aria-labelledby="q-${q.key}">${[...q.options, ['auto', T('알아서')]]
       .map(([value, text]) => `<button type="button" data-q="${q.key}" data-v="${value}" aria-pressed="${ui.answers[q.key] === value}">${text}</button>`)
       .join('')}</div><small>${q.use}</small></div></section>`).join('')}
-    <section class="sec"><h3>에이전트</h3><div class="q"><b id="q-count">동시에 몇 명이 만들까요?</b><span class="count" role="group" aria-labelledby="q-count"><button type="button" data-count="-1" aria-label="에이전트 한 명 줄이기"${count <= 1 ? ' disabled' : ''}>−</button><output>${count}</output><button type="button" data-count="1" aria-label="에이전트 한 명 늘리기"${count >= 20 ? ' disabled' : ''}>+</button></span><small>1명에서 20명까지. 늘리면 빨리 끝나지만 구독 사용량도 그만큼 빨리 줄어듭니다. 아래 칸에서 언제든 바꿀 수 있습니다.</small></div></section>
-    <section class="sec"><h3></h3><div class="go"><button type="button" class="ok" id="go">이대로 진행</button><button type="button" class="tb" id="skip">건너뛰기</button></div></section></div>`;
+    <section class="sec"><h3>${T('에이전트')}</h3><div class="q"><b id="q-count">${T('동시에 몇 명이 만들까요?')}</b><span class="count" role="group" aria-labelledby="q-count"><button type="button" data-count="-1" aria-label="${T('에이전트 한 명 줄이기')}"${count <= 1 ? ' disabled' : ''}>−</button><output>${count}</output><button type="button" data-count="1" aria-label="${T('에이전트 한 명 늘리기')}"${count >= 20 ? ' disabled' : ''}>+</button></span><small>${T('1명에서 20명까지. 늘리면 빨리 끝나지만 구독 사용량도 그만큼 빨리 줄어듭니다. 아래 칸에서 언제든 바꿀 수 있습니다.')}</small></div></section>
+    <section class="sec"><h3></h3><div class="go"><button type="button" class="ok" id="go">${T('이대로 진행')}</button><button type="button" class="tb" id="skip">${T('건너뛰기')}</button></div></section></div>`;
 }
 
 /** Memos left on one line of the plan, as number marks. */
 function planMarks(label, numbers) {
   return state.tasks
     .filter((t) => t.kind === 'memo' && !t.piece && t.anchor?.label === label)
-    .map((t) => `<i class="no${t.status === 'done' ? ' done' : ''}" title="메모 ${numbers.get(t.id)}">${numbers.get(t.id)}</i>${t.status === 'done' ? '' : `<span class="new">메모 ${numbers.get(t.id)} ${t.status === 'working' ? '반영 중' : '기다리는 중'}</span>`}`)
+    .map((t) => `<i class="no${t.status === 'done' ? ' done' : ''}" title="${T('메모 {n}', { n: numbers.get(t.id) })}">${numbers.get(t.id)}</i>${t.status === 'done' ? '' : `<span class="new">${T('메모 {n}', { n: numbers.get(t.id) })} ${t.status === 'working' ? T('반영 중') : T('기다리는 중')}</span>`}`)
     .join('');
 }
 function planSheet(numbers) {
   const plan = state.plan;
-  const writing = planning() && !state.finished && !state.resting ? '<p class="writing">작업자가 쓰는 중</p>' : '';
-  if (!plan) return `<div class="doc"><section class="sec"><h3>한 줄 정의</h3><div>${writing || '<p class="writing">기획서가 없습니다</p>'}</div></section></div>`;
+  const writing = planning() && !state.finished && !state.resting ? `<p class="writing">${T('작업자가 쓰는 중')}</p>` : '';
+  if (!plan) return `<div class="doc"><section class="sec"><h3>${T('한 줄 정의')}</h3><div>${writing || `<p class="writing">${T('기획서가 없습니다')}</p>`}</div></section></div>`;
   const row = (group, text, i) => {
-    const label = `기획서 › ${group} › ${text}`.slice(0, 120);
+    const label = `${T('기획서')} › ${group} › ${text}`.slice(0, 120);
     const picked = ui.target?.label === label;
-    return `<li class="${picked ? 'picked' : ''}"><span class="ix">${i + 1}</span><span class="tx">${esc(text)}</span>${planMarks(label, numbers)}<button type="button" class="mbtn" data-memo-label="${esc(label)}" aria-label="${esc(text)}에 메모 남기기">메모</button></li>`;
+    return `<li class="${picked ? 'picked' : ''}"><span class="ix">${i + 1}</span><span class="tx">${esc(text)}</span>${planMarks(label, numbers)}<button type="button" class="mbtn" data-memo-label="${esc(label)}" aria-label="${esc(T('{name}에 메모 남기기', { name: text }))}">${T('메모')}</button></li>`;
   };
   const list = (title, group, items, cls = '') =>
-    items.length ? `<section class="sec"><h3>${title}<small>${items.length}개</small></h3><ol class="rows${cls}">${items.map((x, i) => row(group, x, i)).join('')}</ol></section>` : '';
+    items.length ? `<section class="sec"><h3>${title}<small>${T('{n}개', { n: items.length })}</small></h3><ol class="rows${cls}">${items.map((x, i) => row(group, x, i)).join('')}</ol></section>` : '';
   const must = plan.features.filter((f) => f.status === 'must').map((f) => f.label);
   const out = plan.features.filter((f) => f.status === 'excluded').map((f) => f.label);
   const checks = plan.checks.map((c) => `<dt>“${esc(c.quote)}”</dt><dd>${esc(c.reflectedAs)}</dd>`).join('');
   return `<div class="doc">
-    <section class="sec"><h3>한 줄 정의</h3><div>${plan.summary ? `<p class="sum">${esc(plan.summary)}</p>` : writing}</div></section>
-    ${list('화면', '화면', plan.screens)}${list('넣을 것', '넣을 것', must)}${list('이번에는 뺄 것', '이번에는 뺄 것', out, ' out')}
-    ${list('저장하는 것', '저장하는 것', plan.data ?? [])}${list('API', 'API', (plan.api ?? []).map((r) => `${r.method} ${r.path} · ${r.what}`), ' api')}
-    ${checks || writing ? `<section class="sec"><h3>요청 대조<small>요청의 말 → 기획</small></h3><div>${checks ? `<dl class="chk">${checks}</dl>` : ''}${checks ? '' : writing}</div></section>` : ''}
+    <section class="sec"><h3>${T('한 줄 정의')}</h3><div>${plan.summary ? `<p class="sum">${esc(plan.summary)}</p>` : writing}</div></section>
+    ${list(T('화면'), T('화면'), plan.screens)}${list(T('넣을 것'), T('넣을 것'), must)}${list(T('이번에는 뺄 것'), T('이번에는 뺄 것'), out, ' out')}
+    ${list(T('저장하는 것'), T('저장하는 것'), plan.data ?? [])}${list('API', 'API', (plan.api ?? []).map((r) => `${r.method} ${r.path} · ${r.what}`), ' api')}
+    ${checks || writing ? `<section class="sec"><h3>${T('요청 대조')}<small>${T('요청의 말 → 기획')}</small></h3><div>${checks ? `<dl class="chk">${checks}</dl>` : ''}${checks ? '' : writing}</div></section>` : ''}
     ${checks && writing ? `<section class="sec"><h3></h3><div>${writing}</div></section>` : ''}</div>`;
 }
 
@@ -467,25 +470,25 @@ function boardSheet(numbers, stage) {
     const editing = active && agent?.editing && agent.file === p.file;
     const memos = state.tasks.filter((t) => t.kind === 'memo' && t.piece === p.id);
     const open = memos.find((t) => t.status === 'working') ?? memos.find((t) => t.status === 'waiting');
-    const marks = memos.map((t) => `<i class="no${t.status === 'done' ? ' done' : ''}" title="메모 ${numbers.get(t.id)}">${numbers.get(t.id)}</i>`).join('');
+    const marks = memos.map((t) => `<i class="no${t.status === 'done' ? ' done' : ''}" title="${T('메모 {n}', { n: numbers.get(t.id) })}">${numbers.get(t.id)}</i>`).join('');
     let doing = '';
-    if (open?.status === 'working') doing = `${av(open.agent)}메모 ${numbers.get(open.id)} 고치는 중`;
-    else if (open) doing = `메모 ${numbers.get(open.id)} · ${esc(waitReason(open))}`;
-    else if (active) doing = esc([p.status === 'polishing' ? '다듬기' : '', agent?.say].filter(Boolean).join(' · '));
+    if (open?.status === 'working') doing = `${av(open.agent)}${T('메모 {n} 고치는 중', { n: numbers.get(open.id) })}`;
+    else if (open) doing = `${T('메모 {n}', { n: numbers.get(open.id) })} · ${esc(waitReason(open))}`;
+    else if (active) doing = esc([p.status === 'polishing' ? T('다듬기') : '', agent?.say].filter(Boolean).join(' · '));
     else if (p.summary) doing = esc(p.summary);
     return `<div class="pr s-${p.status}${open ? ' has-memo' : ''}${editing ? ' editing' : ''}${p.agent ? ` a${p.agent}` : ''}${ui.target?.piece === p.id ? ' picked' : ''}" data-piece="${esc(p.id)}"${active && p.agent ? ` data-a="${p.agent}"` : ''}>
-      <span class="nm"><span>${esc(p.name)}</span>${marks}</span><span class="fl" title="${esc(p.file)}"><bdi>${esc(p.file)}</bdi></span><span class="sx">${PIECE_STATUS[p.status]}</span><span class="ac">${p.agent ? av(p.agent) : ''}</span><span class="sy">${doing}</span><span class="ed">${p.edits || ''}</span><button type="button" class="mbtn" data-memo-piece="${esc(p.id)}" aria-label="${esc(p.name)} 조각에 메모 남기기">메모</button></div>`;
+      <span class="nm"><span>${esc(p.name)}</span>${marks}</span><span class="fl" title="${esc(p.file)}"><bdi>${esc(p.file)}</bdi></span><span class="sx">${PIECE_STATUS[p.status]}</span><span class="ac">${p.agent ? av(p.agent) : ''}</span><span class="sy">${doing}</span><span class="ed">${p.edits || ''}</span><button type="button" class="mbtn" data-memo-piece="${esc(p.id)}" aria-label="${esc(T('{name} 조각에 메모 남기기', { name: p.name }))}">${T('메모')}</button></div>`;
   };
-  return `<div class="pb"><div class="pb-top"><span>조각</span><span class="c-fl">파일</span><span>상태</span><span>에이전트</span><span class="c-sy">지금 하는 일</span><span class="r">수정</span><span></span></div>
+  return `<div class="pb"><div class="pb-top"><span>${T('조각')}</span><span class="c-fl">${T('파일')}</span><span>${T('상태')}</span><span>${T('에이전트|열')}</span><span class="c-sy">${T('지금 하는 일')}</span><span class="r">${T('수정')}</span><span></span></div>
     ${groups
       .map((g) => {
         const list = mine.filter((p) => p.screen === g);
         const count = (s) => list.filter((p) => p.status === s).length;
-        const parts = [`조각 ${list.length}`, ...['done', 'polishing', 'building', 'waiting'].map((s) => (count(s) ? `${PIECE_STATUS[s]} ${count(s)}` : ''))];
+        const parts = [T('조각 {n}', { n: list.length }), ...['done', 'polishing', 'building', 'waiting'].map((s) => (count(s) ? `${PIECE_STATUS[s]} ${count(s)}` : ''))];
         return `<div class="pg-h"><b>${esc(g)}</b><span>${parts.filter(Boolean).join(' · ')}</span></div>${list.map(row).join('')}`;
       })
       .join('')}
-    <p class="pb-foot">${STAGE_NAMES[stage]} 단계의 조각입니다. 한 파일은 한 조각만 고칩니다. 화면에 보이지 않는 조각에도 여기에서 메모를 남길 수 있습니다.</p></div>`;
+    <p class="pb-foot">${T('{stage} 단계의 조각입니다. 한 파일은 한 조각만 고칩니다. 화면에 보이지 않는 조각에도 여기에서 메모를 남길 수 있습니다.', { stage: STAGE_NAMES[stage] })}</p></div>`;
 }
 
 // ---- the app's server: its API as planned, and the requests the app sent it
@@ -506,7 +509,7 @@ const hms = (iso) => {
   const d = new Date(iso);
   return [d.getHours(), d.getMinutes(), d.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':');
 };
-const API_STATUS = { off: '서버 없음', starting: '서버를 켜는 중', up: '서버 켜짐', down: '서버 멈춤' };
+const API_STATUS = { off: T('서버 없음'), starting: T('서버를 켜는 중'), up: T('서버 켜짐'), down: T('서버 멈춤') };
 /** Requests that failed since the app's server last started: a fix starts it again, and they no longer count. */
 const failingNow = () => {
   const since = preview?.api?.since ?? '';
@@ -519,9 +522,9 @@ function apiSheet() {
   const requests = [...(preview?.requests ?? [])].reverse();
   const failing = failingNow();
   const where = (e) => (e?.file ? `${e.file}${e.line ? `:${e.line}` : ''}` : '');
-  const status = !appLive() && preview?.status !== 'ready' ? '앱이 아직 뜨지 않았습니다' : API_STATUS[api?.status ?? 'off'];
-  const head = `<div class="api-st"><span class="dot ${api?.status ?? 'off'}" aria-hidden="true"></span><b>${status}</b>${requests.length ? `<span>요청 ${requests.length}${failing ? ` · <em class="bad">오류 ${failing}</em>` : ''}</span>` : ''}
-    <button type="button" class="tb" id="api-reset" ${api?.status === 'up' ? '' : 'disabled'} title="데이터베이스를 지우고 처음 넣는 예시 데이터로 되돌립니다">데이터 비우기</button></div>
+  const status = !appLive() && preview?.status !== 'ready' ? T('앱이 아직 뜨지 않았습니다') : API_STATUS[api?.status ?? 'off'];
+  const head = `<div class="api-st"><span class="dot ${api?.status ?? 'off'}" aria-hidden="true"></span><b>${status}</b>${requests.length ? `<span>${T('요청 {n}', { n: requests.length })}${failing ? ` · <em class="bad">${T('오류 {n}', { n: failing })}</em>` : ''}</span>` : ''}
+    <button type="button" class="tb" id="api-reset" ${api?.status === 'up' ? '' : 'disabled'} title="${T('데이터베이스를 지우고 처음 넣는 예시 데이터로 되돌립니다')}">${T('데이터 비우기')}</button></div>
     ${api?.status === 'down' && api.error ? `<div class="api-down"><p><b>${esc(api.error.message)}</b>${where(api.error) ? ` <span class="mono">${esc(where(api.error))}</span>` : ''}</p>${api.error.log?.length ? `<pre>${esc(api.error.log.join('\n'))}</pre>` : ''}</div>` : ''}`;
 
   const routeRow = (r) => {
@@ -530,7 +533,7 @@ function apiSheet() {
     const last = requests.find((q) => q.method === r.method && fits(r.path, q.path));
     const active = piece && (piece.status === 'building' || piece.status === 'polishing');
     const editing = active && state.agents.some((a) => a.n === piece.agent && a.editing && a.file === file);
-    return `<div class="ar${active && piece.agent ? ` a${piece.agent}` : ''}${editing ? ' editing' : ''}"><span class="vb m-${r.method}">${r.method}</span><span class="pa mono"><bdi>${esc(r.path)}</bdi></span><span class="wh">${esc(r.what)}${r.screens?.length ? `<small>${esc(r.screens.join(' · '))}</small>` : ''}</span><span class="fl mono" title="${esc(file ?? '')}">${esc(file ? file.replace('backend/routes/', '') : '')}</span><span class="sx">${piece ? `${piece.agent && active ? av(piece.agent) : ''}${PIECE_STATUS[piece.status]}` : '<span class="dim">조각 없음</span>'}</span><span class="lc">${last ? `<b class="${codeClass(last.status)}">${last.status || '—'}</b> <span>${last.ms}ms</span>` : '<span class="dim">요청 없음</span>'}</span></div>`;
+    return `<div class="ar${active && piece.agent ? ` a${piece.agent}` : ''}${editing ? ' editing' : ''}"><span class="vb m-${r.method}">${r.method}</span><span class="pa mono"><bdi>${esc(r.path)}</bdi></span><span class="wh">${esc(r.what)}${r.screens?.length ? `<small>${esc(r.screens.join(' · '))}</small>` : ''}</span><span class="fl mono" title="${esc(file ?? '')}">${esc(file ? file.replace('backend/routes/', '') : '')}</span><span class="sx">${piece ? `${piece.agent && active ? av(piece.agent) : ''}${PIECE_STATUS[piece.status]}` : `<span class="dim">${T('조각 없음')}</span>`}</span><span class="lc">${last ? `<b class="${codeClass(last.status)}">${last.status || '—'}</b> <span>${last.ms}ms</span>` : `<span class="dim">${T('요청 없음')}</span>`}</span></div>`;
   };
 
   const open = ui.api.open;
@@ -540,22 +543,22 @@ function apiSheet() {
     const detail = on
       ? `<div class="aq-d">${
           d
-            ? `${q.error ? `<p class="aq-e"><b>서버 오류</b> ${esc(q.error.message)}${where(q.error) ? ` <span class="mono">${esc(where(q.error))}</span>` : ''}</p>` : ''}
-              <div class="aq-b"><div><h4>보낸 것</h4><pre>${esc(d.sent || '(없음)')}</pre></div><div><h4>받은 것</h4><pre>${esc(d.got || '(없음)')}</pre></div></div>
-              <div class="aq-x"><button type="button" class="tb" data-replay="${esc(q.id)}">다시 보내기</button><button type="button" class="tb" data-req-memo="${esc(q.id)}">이 요청에 메모</button></div>`
-            : '<p class="dim">불러오는 중</p>'
+            ? `${q.error ? `<p class="aq-e"><b>${T('서버 오류')}</b> ${esc(q.error.message)}${where(q.error) ? ` <span class="mono">${esc(where(q.error))}</span>` : ''}</p>` : ''}
+              <div class="aq-b"><div><h4>${T('보낸 것')}</h4><pre>${esc(d.sent || T('(없음)'))}</pre></div><div><h4>${T('받은 것')}</h4><pre>${esc(d.got || T('(없음)'))}</pre></div></div>
+              <div class="aq-x"><button type="button" class="tb" data-replay="${esc(q.id)}">${T('다시 보내기')}</button><button type="button" class="tb" data-req-memo="${esc(q.id)}">${T('이 요청에 메모')}</button></div>`
+            : `<p class="dim">${T('불러오는 중')}</p>`
         }</div>`
       : '';
-    return `<div class="aq${on ? ' open' : ''}${q.error ? ' fail' : ''}"><button type="button" class="aq-r" data-req="${esc(q.id)}" aria-expanded="${on}"><span class="tm">${hms(q.at)}</span><span class="vb m-${esc(q.method)}">${esc(q.method)}</span><span class="pa mono"><bdi>${esc(q.path)}</bdi></span><b class="cd ${codeClass(q.status)}">${q.status || '—'}</b><span class="aq-ms">${q.ms}ms</span><span class="er mono" title="${esc(where(q.error))}">${q.error ? esc(where(q.error).split('/').pop() || '서버 오류') : ''}</span></button>${detail}</div>`;
+    return `<div class="aq${on ? ' open' : ''}${q.error ? ' fail' : ''}"><button type="button" class="aq-r" data-req="${esc(q.id)}" aria-expanded="${on}"><span class="tm">${hms(q.at)}</span><span class="vb m-${esc(q.method)}">${esc(q.method)}</span><span class="pa mono"><bdi>${esc(q.path)}</bdi></span><b class="cd ${codeClass(q.status)}">${q.status || '—'}</b><span class="aq-ms">${q.ms}ms</span><span class="er mono" title="${esc(where(q.error))}">${q.error ? esc(where(q.error).split('/').pop() || T('서버 오류')) : ''}</span></button>${detail}</div>`;
   };
 
   return `<div class="pb apis">${head}
-    <div class="pg-h"><b>API</b><span>기획서의 ${routes.length}개 · 파일은 backend/routes/</span></div>
-    <div class="ar ar-top"><span>방식</span><span>주소</span><span>하는 일</span><span>파일</span><span>조각</span><span>마지막 응답</span></div>
+    <div class="pg-h"><b>API</b><span>${T('기획서의 {n}개 · 파일은 backend/routes/', { n: routes.length })}</span></div>
+    <div class="ar ar-top"><span>${T('방식')}</span><span>${T('주소')}</span><span>${T('하는 일')}</span><span>${T('파일')}</span><span>${T('조각')}</span><span>${T('마지막 응답')}</span></div>
     ${routes.map(routeRow).join('')}
-    <div class="pg-h"><b>요청</b><span>${requests.length ? '앱이 보낸 순서, 새것이 위 · 누르면 보낸 것과 받은 것' : '앱에서 화면을 쓰면 여기에 쌓입니다'}</span></div>
+    <div class="pg-h"><b>${T('요청')}</b><span>${requests.length ? T('앱이 보낸 순서, 새것이 위 · 누르면 보낸 것과 받은 것') : T('앱에서 화면을 쓰면 여기에 쌓입니다')}</span></div>
     ${requests.map(reqRow).join('')}
-    <p class="pb-foot">요청은 미리보기의 개발 서버를 거쳐 앱의 서버로 갑니다. 비밀번호와 키 같은 값은 가려서 보여 줍니다. 오류가 남아 있으면 그 파일을 맡은 에이전트에게 점검으로 갑니다.</p></div>`;
+    <p class="pb-foot">${T('요청은 미리보기의 개발 서버를 거쳐 앱의 서버로 갑니다. 비밀번호와 키 같은 값은 가려서 보여 줍니다. 오류가 남아 있으면 그 파일을 맡은 에이전트에게 점검으로 갑니다.')}</p></div>`;
 }
 
 /** Open or close one request, and fetch what was sent and answered the first time. */
@@ -570,7 +573,7 @@ function toggleRequest(id) {
           render();
         },
         () => {
-          ui.api.detail[id] = { sent: '(더 이상 남아 있지 않습니다)', got: '' };
+          ui.api.detail[id] = { sent: T('(더 이상 남아 있지 않습니다)'), got: '' };
           render();
         },
       );
@@ -582,17 +585,17 @@ function toggleRequest(id) {
 
 /** Why a waiting memo has not been picked up yet, and who will. */
 function waitReason(t) {
-  if (state.finished) return '완료를 눌러 아무도 맡지 않습니다';
-  if (t.capturing) return '참고 사이트를 찍는 중입니다';
-  if (state.resting) return '쉬던 작업자를 깨우는 중입니다';
-  if (t.for === 'worker') return '작업자가 곧 봅니다';
+  if (state.finished) return T('완료를 눌러 아무도 맡지 않습니다');
+  if (t.capturing) return T('참고 사이트를 찍는 중입니다');
+  if (state.resting) return T('쉬던 작업자를 깨우는 중입니다');
+  if (t.for === 'worker') return T('작업자가 곧 봅니다');
   const owner = t.file ? state.pieces.find((p) => p.file === t.file && (p.status === 'building' || p.status === 'polishing'))?.agent : null;
-  if (owner) return '하던 편집을 끝내면 바로 고칩니다';
+  if (owner) return T('하던 편집을 끝내면 바로 고칩니다');
   const fixer = t.file ? state.tasks.find((x) => x.status === 'working' && x.file === t.file && x.agent > 0)?.agent : null;
-  if (fixer) return '같은 파일을 고치는 일이 끝나면 맡습니다';
-  if (t.file && state.pieces.some((p) => p.file === t.file && p.status === 'waiting' && p.stage === state.stage)) return '그 조각을 만들 때 함께 반영합니다';
-  if (state.paused) return '멈춤을 풀면 먼저 끝나는 에이전트가 맡습니다';
-  return '먼저 손이 비는 에이전트가 맡습니다';
+  if (fixer) return T('같은 파일을 고치는 일이 끝나면 맡습니다');
+  if (t.file && state.pieces.some((p) => p.file === t.file && p.status === 'waiting' && p.stage === state.stage)) return T('그 조각을 만들 때 함께 반영합니다');
+  if (state.paused) return T('멈춤을 풀면 먼저 끝나는 에이전트가 맡습니다');
+  return T('먼저 손이 비는 에이전트가 맡습니다');
 }
 function waitOwner(t) {
   if (!t.file || state.resting || state.finished) return 0;
@@ -605,34 +608,34 @@ function waitOwner(t) {
 
 function decisionCard(d) {
   const redo = state.tasks.find((t) => t.kind === 'redo' && t.decision === d.id && t.status !== 'done');
-  const who = d.askedBy ? `에이전트 ${nn(d.askedBy)}` : '작업자';
-  const pct = d.proxy ? `대리인의 확신 ${Math.round(d.proxy.confidence * 100)}%` : `${who}의 결정`;
+  const who = agentName(d.askedBy);
+  const pct = d.proxy ? T('대리인의 확신 {pct}%', { pct: Math.round(d.proxy.confidence * 100) }) : T('{who}의 결정', { who });
   let cls = ' plain';
   let head = pct;
   let why;
   if (d.status === 'needs_user') {
     cls = '';
-    head = d.unsure === 'disagreement' ? '내 답을 기다립니다 · 의견이 갈렸습니다' : `내 답을 기다립니다 · ${pct}`;
-    why = `${who}가 물었고, 이 조각은 답을 기다리는 중입니다. 다른 조각은 계속 만듭니다.`;
+    head = d.unsure === 'disagreement' ? T('내 답을 기다립니다 · 의견이 갈렸습니다') : `${T('내 답을 기다립니다')} · ${pct}`;
+    why = T('{who}가 물었고, 이 조각은 답을 기다리는 중입니다. 다른 조각은 계속 만듭니다.', { who });
   } else if (redo) {
     cls = ' mine-d';
-    head = '내가 바꾼 결정';
-    why = redo.status === 'working' ? `바꾼 대로 그 부분만 다시 만드는 중입니다 · ${redo.agent ? `에이전트 ${nn(redo.agent)}` : '작업자'}` : '바꾼 대로 다시 만들 차례를 기다리는 중입니다.';
+    head = T('내가 바꾼 결정');
+    why = redo.status === 'working' ? `${T('바꾼 대로 그 부분만 다시 만드는 중입니다')} · ${agentName(redo.agent)}` : T('바꾼 대로 다시 만들 차례를 기다리는 중입니다.');
   } else if (d.flags.includes('unsure') && d.decidedBy !== 'user') {
     cls = '';
     const split = d.unsure === 'disagreement';
-    head = split ? '확인 필요 · 의견이 갈렸습니다' : `확인 필요 · ${pct}`;
-    why = `${split ? `${who}는 ${esc(d.recommendation)}를 권했고 대리인은 ${esc(d.proxy.choice)}를 골랐습니다.` : `${who}가 물었습니다.`} 기다리지 않고 ${esc(d.chosen)}로 만들었습니다. 바꾸면 그 부분만 다시 만듭니다.`;
+    head = split ? T('확인 필요 · 의견이 갈렸습니다') : `${T('확인 필요')} · ${pct}`;
+    why = `${split ? T('{who}는 {rec}를 권했고 대리인은 {pick}를 골랐습니다.', { who, rec: esc(d.recommendation), pick: esc(d.proxy.choice) }) : T('{who}가 물었습니다.', { who })} ${T('기다리지 않고 {chosen}로 만들었습니다. 바꾸면 그 부분만 다시 만듭니다.', { chosen: esc(d.chosen) })}`;
   } else {
-    why = d.decidedBy === 'user' ? '내가 골랐습니다.' : d.proxy ? esc(d.proxy.reason) : '대리인에게 묻지 않고 정했습니다.';
+    why = d.decidedBy === 'user' ? T('내가 골랐습니다.') : d.proxy ? esc(d.proxy.reason) : T('대리인에게 묻지 않고 정했습니다.');
   }
   const options = d.options
     .map((o) => {
       const chosen = d.chosen === o.key;
       let note;
-      if (chosen) note = d.decidedBy === 'user' ? '내가 고름' : '지금 이대로';
-      else if (d.status === 'needs_user') note = d.proxy?.choice === o.key ? '대리인의 의견' : '이걸로 정하기';
-      else note = d.proxy?.choice === o.key && d.decidedBy === 'user' ? '대리인이 골랐던 것' : '이걸로 바꾸기';
+      if (chosen) note = d.decidedBy === 'user' ? T('내가 고름') : T('지금 이대로');
+      else if (d.status === 'needs_user') note = d.proxy?.choice === o.key ? T('대리인의 의견') : T('이걸로 정하기');
+      else note = d.proxy?.choice === o.key && d.decidedBy === 'user' ? T('대리인이 골랐던 것') : T('이걸로 바꾸기');
       return `<button type="button" class="${chosen ? 'cur-pick' : ''}" data-decision="${esc(d.id)}" data-choice="${esc(o.key)}" aria-pressed="${chosen}"${o.tradeoff ? ` title="${esc(o.tradeoff)}"` : ''}><b>${esc(o.key)} ${esc(o.label)}</b><span>${note}</span></button>`;
     })
     .join('');
@@ -642,10 +645,10 @@ function decisionCard(d) {
 function renderMine(numbers) {
   const memos = state.tasks.filter(ownMemo).map(withParts);
   const open = memos.filter((t) => t.status !== 'done').length;
-  $('memo-n').textContent = memos.length ? (open ? `처리 중 ${open}` : '모두 반영') : '';
+  $('memo-n').textContent = memos.length ? (open ? T('처리 중 {n}', { n: open }) : T('모두 반영')) : '';
   const low = $('low');
   low.setAttribute('aria-pressed', String(state.settings.stopOnLowConfidence));
-  setHtml(low, `확신이 낮으면 멈춤 <b>${state.settings.stopOnLowConfidence ? '켬' : '끔'}</b>`);
+  setHtml(low, `${T('확신이 낮으면 멈춤')} <b>${state.settings.stopOnLowConfidence ? T('켬') : T('끔')}</b>`);
 
   const settled = state.decisions.filter((d) => d.status !== 'open');
   const redoing = (d) => state.tasks.some((t) => t.kind === 'redo' && t.decision === d.id && t.status !== 'done');
@@ -655,7 +658,7 @@ function renderMine(numbers) {
     .sort((a, b) => Number(b.status === 'needs_user') - Number(a.status === 'needs_user'));
   const rest = settled.filter((d) => !mine.includes(d));
   const more = rest.length
-    ? `<button type="button" class="dmore" id="dmore" aria-expanded="${ui.allDecisions}"><span>${mine.length ? '그 밖에 ' : ''}정해진 결정 ${rest.length}건</span><span>${ui.allDecisions ? '접기' : '보기 · 바꾸기'}</span></button>${ui.allDecisions ? rest.toReversed().map(decisionCard).join('') : ''}`
+    ? `<button type="button" class="dmore" id="dmore" aria-expanded="${ui.allDecisions}"><span>${mine.length ? T('그 밖에 정해진 결정 {n}건', { n: rest.length }) : T('정해진 결정 {n}건', { n: rest.length })}</span><span>${ui.allDecisions ? T('접기') : T('보기 · 바꾸기')}</span></button>${ui.allDecisions ? rest.toReversed().map(decisionCard).join('') : ''}`
     : '';
   setHtml($('decide'), mine.map(decisionCard).join('') + more);
 
@@ -667,9 +670,9 @@ function renderMine(numbers) {
           const n = numbers.get(t.id);
           let st;
           if (t.status === 'done') {
-            st = `<span class="ms">${av(t.agent)}<span>고쳤습니다 · ${dur((Date.parse(t.doneAt) - Date.parse(t.createdAt)) / 1000)}</span></span>${t.summary ? `<p class="msum">${esc(t.summary)}</p>` : ''}`;
+            st = `<span class="ms">${av(t.agent)}<span>${T('고쳤습니다')} · ${dur((Date.parse(t.doneAt) - Date.parse(t.createdAt)) / 1000)}</span></span>${t.summary ? `<p class="msum">${esc(t.summary)}</p>` : ''}`;
           } else if (t.status === 'working') {
-            st = `<span class="ms">${av(t.agent)}<span>고치는 중 · ${dur((now - Date.parse(t.takenAt)) / 1000)}째</span></span>`;
+            st = `<span class="ms">${av(t.agent)}<span>${T('고치는 중 · {t}째', { t: dur((now - Date.parse(t.takenAt)) / 1000) })}</span></span>`;
           } else {
             const owner = waitOwner(t);
             const held = state.resting || state.finished;
@@ -677,32 +680,32 @@ function renderMine(numbers) {
           }
           // A memo left on the page leads back to it. One whose element is gone says so.
           const onPage = Boolean(t.anchor?.source && t.anchor.tag);
-          const gone = onPage && t.status !== 'done' && lost.has(t.id) ? ' · <span class="gone">위치 없음</span>' : '';
+          const gone = onPage && t.status !== 'done' && lost.has(t.id) ? ` · <span class="gone">${T('위치 없음')}</span>` : '';
           const where = onPage
-            ? `<button type="button" class="mw mwb" data-show-memo="${esc(t.id)}" title="화면에서 보기">${esc(whereOf(t))}${gone}</button>`
+            ? `<button type="button" class="mw mwb" data-show-memo="${esc(t.id)}" title="${T('화면에서 보기')}">${esc(whereOf(t))}${gone}</button>`
             : `<span class="mw">${esc(whereOf(t))}</span>`;
           // The sites the memo points at, and whether the agent was given a picture of them.
           const shots = (t.refs ?? []).filter((r) => r.shot).length;
-          const refs = t.refs?.length ? `<span class="mw">참고 사이트 ${t.refs.length}곳 · ${shots ? `화면 ${shots}장을 찍어 넘김` : '화면을 찍지 못해 주소만 넘김'}</span>` : '';
+          const refs = t.refs?.length ? `<span class="mw">${T('참고 사이트 {n}곳', { n: t.refs.length })} · ${shots ? T('화면 {n}장을 찍어 넘김', { n: shots }) : T('화면을 찍지 못해 주소만 넘김')}</span>` : '';
           return `<div class="memo${t.status === 'done' ? ' done' : ''}${ui.litMemo === t.id ? ' lit' : ''}" data-memo="${esc(t.id)}"><span class="no${t.status === 'done' ? ' done' : ''}">${t.status === 'done' ? CHECK : n}</span><span class="mb"><span class="mt">${esc(t.text)}</span>${where}${refs}</span>${st}</div>`;
         })
         .join('')
-    : '<p class="empty">아직 남긴 메모가 없습니다. 미리보기에서 고칠 곳을 누르거나, 기획서의 항목이나 조각 옆의 “메모”를 누르거나, 아래에 적으면 작업을 멈추지 않고 반영합니다.</p>');
+    : `<p class="empty">${T('아직 남긴 메모가 없습니다. 미리보기에서 고칠 곳을 누르거나, 기획서의 항목이나 조각 옆의 “메모”를 누르거나, 아래에 적으면 작업을 멈추지 않고 반영합니다.')}</p>`);
 
   // Under my memos: what the app itself reported and an agent was given to fix. Not mine, so not orange.
   const checks = state.tasks.filter((t) => t.kind === 'check');
   const shownChecks = [...checks].reverse().sort((a, b) => Number(a.status === 'done') - Number(b.status === 'done')).slice(0, 8);
   setHtml($('checks'), shownChecks.length
-    ? `<p class="ckh"><b>점검</b><span>앱이 알린 오류 · ${checks.filter((t) => t.status !== 'done').length ? `고치는 중 ${checks.filter((t) => t.status !== 'done').length}` : '모두 고침'}</span></p>` +
+    ? `<p class="ckh"><b>${T('점검')}</b><span>${T('앱이 알린 오류')} · ${checks.filter((t) => t.status !== 'done').length ? T('고치는 중 {n}', { n: checks.filter((t) => t.status !== 'done').length }) : T('모두 고침')}</span></p>` +
       shownChecks
         .map((t) => {
           let st;
           if (t.status === 'done') {
             st = t.agent
-              ? `<span class="ms">${av(t.agent)}<span>고쳤습니다 · ${dur((Date.parse(t.doneAt) - Date.parse(t.createdAt)) / 1000)}</span></span>${t.summary ? `<p class="msum">${esc(t.summary)}</p>` : ''}`
-              : '<span class="ms"><span>다음 저장에서 사라졌습니다</span></span>';
+              ? `<span class="ms">${av(t.agent)}<span>${T('고쳤습니다')} · ${dur((Date.parse(t.doneAt) - Date.parse(t.createdAt)) / 1000)}</span></span>${t.summary ? `<p class="msum">${esc(t.summary)}</p>` : ''}`
+              : `<span class="ms"><span>${T('다음 저장에서 사라졌습니다')}</span></span>`;
           } else if (t.status === 'working') {
-            st = `<span class="ms">${av(t.agent)}<span>고치는 중 · ${dur((now - Date.parse(t.takenAt)) / 1000)}째</span></span>`;
+            st = `<span class="ms">${av(t.agent)}<span>${T('고치는 중 · {t}째', { t: dur((now - Date.parse(t.takenAt)) / 1000) })}</span></span>`;
           } else {
             const owner = waitOwner(t);
             st = `<span class="ms ${state.resting || state.finished ? 'held' : 'wait'}">${owner ? av(owner) : ''}<span>${esc(waitReason(t))}</span></span>`;
@@ -717,8 +720,8 @@ function renderMine(numbers) {
   const target = $('target');
   const name = ui.target?.piece ? `${pieceById(ui.target.piece).screen} › ${pieceById(ui.target.piece).name}` : ui.target?.label;
   target.hidden = !name;
-  setHtml(target, name ? `<span><b>${esc(name)}</b>에 남깁니다</span><button type="button" class="tb" id="untarget">전체로</button>` : '');
-  $('whole').placeholder = name ? '여기에 남길 메모' : '전체에 남길 메모';
+  setHtml(target, name ? `<span>${T('{name}에 남깁니다', { name: `<b>${esc(name)}</b>` })}</span><button type="button" class="tb" id="untarget">${T('전체로')}</button>` : '');
+  $('whole').placeholder = name ? T('여기에 남길 메모') : T('전체에 남길 메모');
 }
 
 // ---- who did what, when
@@ -727,12 +730,12 @@ function renderTimeline(numbers) {
   const pause = $('pause');
   pause.setAttribute('aria-pressed', String(state.paused));
   pause.disabled = state.finished;
-  $('pause-l').textContent = state.paused ? '이어서 하기' : '잠시 멈춤';
+  $('pause-l').textContent = state.paused ? T('이어서 하기') : T('잠시 멈춤');
   const now = shownNow();
   const nowSec = (now - Date.parse(state.createdAt)) / 1000;
   $('clock-t').textContent = clock(nowSec);
   const working = state.agents.some((a) => a.live) || planning();
-  $('clock-l').textContent = !connected ? '끊김' : state.finished ? '완료' : state.resting ? '쉬는 중' : state.paused ? '멈춤' : working ? '작업 중' : '기다리는 중';
+  $('clock-l').textContent = !connected ? T('끊김') : state.finished ? T('완료|상태') : state.resting ? T('쉬는 중') : state.paused ? T('멈춤|일시') : working ? T('작업 중') : T('기다리는 중');
   const count = state.settings.agents;
   $('count').textContent = String(count);
   $('dec').disabled = count <= 1;
@@ -742,14 +745,14 @@ function renderTimeline(numbers) {
   const resting = state.resting && !state.finished;
   lead.classList.toggle('rest', resting);
   if (resting) {
-    setHtml(lead, `<b>작업자 쉬는 중</b><span>메모를 남기면 깨어나 이어서 처리합니다. 깨어나지 않으면 터미널에서 <code>${COMMAND}</code></span><button type="button" class="cp" id="copy">${Date.now() - ui.copied < 2000 ? '복사했습니다' : '명령 복사'}</button>`);
+    setHtml(lead, `<b>${T('작업자 쉬는 중')}</b><span>${T('메모를 남기면 깨어나 이어서 처리합니다. 깨어나지 않으면 터미널에서 {command}', { command: `<code>${COMMAND}</code>` })}</span><button type="button" class="cp" id="copy">${Date.now() - ui.copied < 2000 ? T('복사했습니다') : T('명령 복사')}</button>`);
   } else {
     const last = state.feed.findLast((f) => f.who === 'worker');
-    setHtml(lead, `<b>작업자</b><span>${last ? esc(feedWords(last, numbers).line) : '기획을 시작합니다'}</span>`);
+    setHtml(lead, `<b>${T('작업자')}</b><span>${last ? esc(feedWords(last, numbers).line) : T('기획을 시작합니다')}</span>`);
   }
   const stage = buildStage();
   const waiting = state.pieces.filter((p) => p.stage === stage && p.status === 'waiting');
-  setHtml($('waitlist'), waiting.length ? `<b>대기 ${waiting.length}</b>${waiting.slice(0, 6).map((p) => `<i>${esc(p.name)}</i>`).join('')}` : '');
+  setHtml($('waitlist'), waiting.length ? `<b>${T('대기 {n}', { n: waiting.length })}</b>${waiting.slice(0, 6).map((p) => `<i>${esc(p.name)}</i>`).join('')}` : '');
   for (const b of $('win').querySelectorAll('button')) b.setAttribute('aria-pressed', String(String(ui.window) === b.dataset.win));
 
   // The window: its length is fixed, and "now" stays near the right edge once enough time has passed.
@@ -770,7 +773,7 @@ function renderTimeline(numbers) {
   const live = pan.querySelector('[data-pan="now"]');
   live.disabled = ui.window === 'all';
   live.setAttribute('aria-pressed', String(ui.tlAt === null));
-  live.textContent = ui.tlAt === null ? '지금' : `${clock(end)} · 지금으로`;
+  live.textContent = ui.tlAt === null ? T('지금') : `${clock(end)} · ${T('지금으로')}`;
   body.classList.toggle('can-pan', movable);
 
   // Rows: the Worker alone while it plans; then one per agent. An agent above the count stays, dimmed, while it still shows.
@@ -785,14 +788,14 @@ function renderTimeline(numbers) {
       if (n === 0) {
         const task = state.tasks.find((t) => t.status === 'working' && t.agent === 0);
         const open = state.spans.findLast((s) => s.agent === 0 && s.to === null);
-        const st = task ? (task.kind === 'memo' ? `메모 ${numbers.get(task.id)} 반영하는 중` : '바뀐 결정대로 고치는 중') : state.plan ? '기획서를 고쳐 쓰는 중' : '기획서를 쓰는 중';
+        const st = task ? (task.kind === 'memo' ? T('메모 {n} 반영하는 중', { n: numbers.get(task.id) }) : T('바뀐 결정대로 고치는 중')) : state.plan ? T('기획서를 고쳐 쓰는 중') : T('기획서를 쓰는 중');
         const saves = state.spans.filter((s) => s.agent === 0 && s.kind === 'plan').reduce((sum, s) => sum + s.edits.length, 0);
-        return `<button type="button" class="ag lead-row${task ? ' is-memo' : ''}${open ? '' : ' is-idle'}" data-a="0"><i class="sw"></i><span class="nn">00</span><span class="nm">작업자</span><span class="st">${open ? st : state.stage === 'start' ? '시작하는 중' : plans ? '쉬는 중' : '끝냈습니다'}</span><span class="pg">${plans && saves ? `저장 ${saves}` : ''}</span></button>`;
+        return `<button type="button" class="ag lead-row${task ? ' is-memo' : ''}${open ? '' : ' is-idle'}" data-a="0"><i class="sw"></i><span class="nn">00</span><span class="nm">${T('작업자')}</span><span class="st">${open ? st : state.stage === 'start' ? T('시작하는 중') : plans ? T('쉬는 중') : T('끝냈습니다')}</span><span class="pg">${plans && saves ? T('저장 {n}', { n: saves }) : ''}</span></button>`;
       }
       const line = agentLine(n, numbers);
       return `<button type="button" class="ag a${n}${n > 10 ? ' twin' : ''}${line.cls}" data-a="${n}"><i class="sw"></i><span class="nn">${nn(n)}</span><span class="nm">${esc(line.name)}</span><span class="st" title="${esc(line.st)}">${esc(line.st)}</span><span class="pg">${line.pg}</span></button>`;
     })
-    .join('') + (plans ? `<p class="tl-note">에이전트 ${count}명은 디자인 단계부터 일합니다.</p>` : ''));
+    .join('') + (plans ? `<p class="tl-note">${T('에이전트 {n}명은 디자인 단계부터 일합니다.', { n: count })}</p>` : ''));
 
   if (!W) return;
   const step = span <= 90 ? 10 : span <= 450 ? 30 : span <= 1800 ? 60 : span <= 7200 ? 300 : 1800;
@@ -811,8 +814,8 @@ function renderTimeline(numbers) {
     const hide = i % every !== 0 || px > W - 34 || Math.abs(px + 14 - x(nowSec)) < 38 || groups.some((g) => x(g.t) > px && x(g.t) - 20 < px + 44);
     ruler += `<span class="tk" data-x="${px.toFixed(1)}">${hide ? '' : clock(t)}</span>`;
   }
-  for (const g of groups) ruler += `<span class="flag" data-x="${x(g.t).toFixed(1)}" title="메모를 남긴 때">${g.from === g.to ? g.from : `${g.from}–${g.to}`}</span>`;
-  if (x(nowSec) <= W) ruler += `<span class="nowtag" data-x="${x(nowSec).toFixed(1)}">${connected ? '지금' : '끊긴 때'}</span>`;
+  for (const g of groups) ruler += `<span class="flag" data-x="${x(g.t).toFixed(1)}" title="${T('메모를 남긴 때')}">${g.from === g.to ? g.from : `${g.from}–${g.to}`}</span>`;
+  if (x(nowSec) <= W) ruler += `<span class="nowtag" data-x="${x(nowSec).toFixed(1)}">${connected ? T('지금') : T('끊긴 때')}</span>`;
   if (setHtml($('tl-ruler'), ruler)) place($('tl-ruler'));
 
   // The rows carry times, not pixels, so the markup stays the same from one second to the next
@@ -830,13 +833,13 @@ function renderTimeline(numbers) {
           const live = s.to === null;
           const from = at(s.from);
           const marks = ticks ? s.edits.map((e) => `<b class="e" data-t="${at(e).toFixed(1)}"></b>`).join('') : '';
-          const parts = [spanName(s, numbers), s.kind === 'write' || s.kind === 'polish' ? SPAN_NAMES[s.kind] : '', live ? '하는 중' : dur(at(s.to) - from), `${s.kind === 'plan' ? '저장' : '수정'} ${s.edits.length}`];
+          const parts = [spanName(s, numbers), s.kind === 'write' || s.kind === 'polish' ? SPAN_NAMES[s.kind] : '', live ? T('하는 중') : dur(at(s.to) - from), `${s.kind === 'plan' ? T('저장') : T('수정')} ${s.edits.length}`];
           return `<i class="clip c-${s.kind}${live ? ' live' : ''}${live && n > 10 ? ' twin' : ''}" data-f="${from.toFixed(1)}" data-e="${live ? '' : at(s.to).toFixed(1)}" title="${esc(parts.filter(Boolean).join(' · '))}">${marks}</i>`;
         })
         .join('');
       const asks = state.decisions
         .filter((d) => d.askedBy === n && at(d.createdAt) >= cut)
-        .map((d) => `<i class="ask${isUnsure(d) ? ' unsure' : ''}" data-t="${at(d.createdAt).toFixed(1)}" title="대리인에게 물은 때 · ${esc(d.question)}"></i>`)
+        .map((d) => `<i class="ask${isUnsure(d) ? ' unsure' : ''}" data-t="${at(d.createdAt).toFixed(1)}" title="${T('대리인에게 물은 때')} · ${esc(d.question)}"></i>`)
         .join('');
       return `<div class="trk a${n}${gone(n) ? ' gone' : ''}" data-a="${n}">${clips}${asks}</div>`;
     })
@@ -896,68 +899,68 @@ function feedWords(item, numbers) {
   const extra = d.text ? ` ${d.text}` : '';
   switch (item.kind) {
     case 'request':
-      return { head: '요청', line: d.text };
+      return { head: T('요청|처음'), line: d.text };
     case 'stage':
-      return { line: (d.stage === 'done' ? '모든 조각을 다 만들었습니다. 메모는 계속 받습니다.' : `${STAGE_NAMES[d.stage]} 단계를 시작합니다.`) + extra };
+      return { line: (d.stage === 'done' ? T('모든 조각을 다 만들었습니다. 메모는 계속 받습니다.') : T('{stage} 단계를 시작합니다.', { stage: STAGE_NAMES[d.stage] })) + extra };
     case 'split':
-      return { line: `‘${d.screen}’ 화면을 조각 ${d.pieces.length}개로 나눴습니다.${extra}`, sub: d.pieces.join(' · ') };
+      return { line: T('‘{screen}’ 화면을 조각 {n}개로 나눴습니다.', { screen: d.screen, n: d.pieces.length }) + extra, sub: d.pieces.join(' · ') };
     case 'say':
       return { line: d.text };
     case 'memo':
-      return { head: task ? `${name} · ${whereOf(task)}` : '메모', line: task?.text ?? '' };
+      return { head: task ? `${name} · ${whereOf(task)}` : T('메모'), line: task?.text ?? '' };
     case 'task_taken':
-      if (task?.kind === 'memo') return { line: `${name}를 맡았습니다.` };
-      return { line: task?.kind === 'check' ? '점검에서 나온 오류를 고칩니다.' : task?.kind === 'sync' ? '작업자가 바꾼 계약에 맞춥니다.' : '바뀐 결정에 맞춰 그 부분을 다시 만듭니다.', sub: task?.text };
+      if (task?.kind === 'memo') return { line: T('{name}를 맡았습니다.', { name }) };
+      return { line: task?.kind === 'check' ? T('점검에서 나온 오류를 고칩니다.') : task?.kind === 'sync' ? T('작업자가 바꾼 계약에 맞춥니다.') : T('바뀐 결정에 맞춰 그 부분을 다시 만듭니다.'), sub: task?.text };
     case 'sync':
-      return { head: '계약 변경', line: `공용 파일을 바꿔, 바뀐 것을 쓰는 조각 ${d.tasks.length}개를 거기에 맞춥니다.`, sub: `${d.file} · ${d.names.join(', ')}` };
+      return { head: T('계약 변경'), line: T('공용 파일을 바꿔, 바뀐 것을 쓰는 조각 {n}개를 거기에 맞춥니다.', { n: d.tasks.length }), sub: `${d.file} · ${d.names.join(', ')}` };
     case 'check':
-      return { head: '점검', line: `${sourceWord(d.source)}가 남아 있어 ${task?.for === 'worker' ? '작업자' : '에이전트'}에게 맡깁니다.`, sub: task ? `${d.file ? `${d.file} · ` : ''}${task.text}` : '' };
+      return { head: T('점검'), line: task?.for === 'worker' ? T('{error}가 남아 있어 작업자에게 맡깁니다.', { error: sourceWord(d.source) }) : T('{error}가 남아 있어 에이전트에게 맡깁니다.', { error: sourceWord(d.source) }), sub: task ? `${d.file ? `${d.file} · ` : ''}${task.text}` : '' };
     case 'task_passed':
-      if (d.from) return { line: `메모의 화면 쪽 일을 ${d.to ? `에이전트 ${nn(d.to)}` : '에이전트'}에게 맡깁니다.`, sub: `${d.file}${task?.note ? ` · ${task.note}` : ''}` };
-      if (d.to === 0) return { line: `${name}를 작업자에게 넘겼습니다.`, sub: '서버의 공용 파일을 바꿔야 해서, 작업자가 고칩니다.' };
-      return { line: `${name}를 에이전트 ${nn(d.to)}에게 넘겼습니다.`, sub: '고칠 파일을 그 에이전트가 만드는 중이라, 이어서 고칩니다.' };
+      if (d.from) return { line: T('메모의 화면 쪽 일을 {who}에게 맡깁니다.', { who: d.to ? agentName(d.to) : T('에이전트') }), sub: `${d.file}${task?.note ? ` · ${task.note}` : ''}` };
+      if (d.to === 0) return { line: T('{name}를 작업자에게 넘겼습니다.', { name }), sub: T('서버의 공용 파일을 바꿔야 해서, 작업자가 고칩니다.') };
+      return { line: T('{name}를 {who}에게 넘겼습니다.', { name, who: agentName(d.to) }), sub: T('고칠 파일을 그 에이전트가 만드는 중이라, 이어서 고칩니다.') };
     case 'task_done':
-      return { line: task?.kind === 'memo' ? `${name}를 고쳤습니다.` : task?.kind === 'check' ? '점검에서 나온 오류를 고쳤습니다.' : task?.kind === 'sync' ? '바뀐 계약에 맞췄습니다.' : '바뀐 결정대로 다시 만들었습니다.', sub: task?.summary };
+      return { line: task?.kind === 'memo' ? T('{name}를 고쳤습니다.', { name }) : task?.kind === 'check' ? T('점검에서 나온 오류를 고쳤습니다.') : task?.kind === 'sync' ? T('바뀐 계약에 맞췄습니다.') : T('바뀐 결정대로 다시 만들었습니다.'), sub: task?.summary };
     case 'changed':
-      return { head: '결정 변경', line: decision?.question ?? '', sub: `${d.from} → ${d.to}` };
+      return { head: T('결정 변경'), line: decision?.question ?? '', sub: `${d.from} → ${d.to}` };
     case 'confirmed':
-      return { head: '결정', line: `그대로 둡니다: ${decision?.question ?? ''}` };
+      return { head: T('결정'), line: T('그대로 둡니다: {q}', { q: decision?.question ?? '' }) };
     case 'count':
-      return { head: '에이전트 수', line: `${d.agents}명으로 바꿨습니다.` };
+      return { head: T('에이전트 수'), line: T('{n}명으로 바꿨습니다.', { n: d.agents }) };
     case 'pause':
-      return { head: d.on ? '잠시 멈춤' : '이어서 하기', line: d.on ? '새 일을 나눠 주지 않습니다. 에이전트는 하던 조각까지만 끝냅니다.' : '다시 일을 나눠 줍니다.' };
+      return { head: d.on ? T('잠시 멈춤') : T('이어서 하기'), line: d.on ? T('새 일을 나눠 주지 않습니다. 에이전트는 하던 조각까지만 끝냅니다.') : T('다시 일을 나눠 줍니다.') };
     case 'finished':
-      return { head: '완료', line: '완료를 눌렀습니다.' };
+      return { head: T('완료'), line: T('완료를 눌렀습니다.') };
     default:
       return { line: '' };
   }
 }
 
 function answerNest(d) {
-  if (d.status === 'open') return '<div class="ans"><p class="wait">대리인에게 묻는 중</p></div>';
+  if (d.status === 'open') return `<div class="ans"><p class="wait">${T('대리인에게 묻는 중')}</p></div>`;
   let html;
   if (!d.proxy) {
-    html = `<div class="ah"><b class="opt">${esc(optionLabel(d, d.chosen))}</b><span>${d.askedBy ? `에이전트 ${nn(d.askedBy)}` : '작업자'}가 정함</span></div><p>대리인에게 묻지 않고 정했습니다.</p>`;
+    html = `<div class="ah"><b class="opt">${esc(optionLabel(d, d.chosen))}</b><span>${T('{who}가 정함', { who: agentName(d.askedBy) })}</span></div><p>${T('대리인에게 묻지 않고 정했습니다.')}</p>`;
   } else {
-    const reason = d.unsure === 'disagreement' ? '물은 쪽이 권한 것과 달라' : '확신이 낮아';
-    const note = d.status === 'needs_user' ? ` ${reason} 이 조각은 내 답을 기다립니다.` : d.flags.includes('unsure') ? ` ${reason} 내 메모 칸 맨 위에 따로 올렸습니다.` : '';
-    html = `<div class="ah"><b class="opt">${esc(optionLabel(d, d.proxy.choice))}</b><span>대리인</span><span class="pct">확신 ${Math.round(d.proxy.confidence * 100)}%</span></div><p>${esc(d.proxy.reason)}${note}</p>`;
+    const reason = d.unsure === 'disagreement' ? T('물은 쪽이 권한 것과 달라') : T('확신이 낮아');
+    const note = d.status === 'needs_user' ? ` ${T('{reason} 이 조각은 내 답을 기다립니다.', { reason })}` : d.flags.includes('unsure') ? ` ${T('{reason} 내 메모 칸 맨 위에 따로 올렸습니다.', { reason })}` : '';
+    html = `<div class="ah"><b class="opt">${esc(optionLabel(d, d.proxy.choice))}</b><span>${T('대리인')}</span><span class="pct">${T('확신 {pct}%', { pct: Math.round(d.proxy.confidence * 100) })}</span></div><p>${esc(d.proxy.reason)}${note}</p>`;
   }
-  if (d.decidedBy === 'user' && d.chosen !== d.proxy?.choice) html += `<p class="mine-pick"><b>나</b> ${esc(optionLabel(d, d.chosen))}로 바꿨습니다.</p>`;
+  if (d.decidedBy === 'user' && d.chosen !== d.proxy?.choice) html += `<p class="mine-pick"><b>${T('나')}</b> ${T('{choice}로 바꿨습니다.', { choice: esc(optionLabel(d, d.chosen)) })}</p>`;
   return `<div class="ans${isUnsure(d) && d.decidedBy !== 'user' ? ' low' : ''}">${html}</div>`;
 }
 
 let lastFeedKey = '';
 function renderFeed(numbers) {
   const answered = state.decisions.filter((d) => d.proxy && d.decidedBy !== 'asker').length;
-  $('proxy-st').textContent = answered ? `대리인이 ${answered}건을 대신 답했습니다` : '';
+  $('proxy-st').textContent = answered ? T('대리인이 {n}건을 대신 답했습니다', { n: answered }) : '';
   // Decisions and tasks inside a line change after the line is written, so the key covers them too.
   const key = `${state.feedSeq}:${state.decisions.map((d) => `${d.status}${d.chosen}`).join()}:${state.tasks.map((t) => t.status).join()}`;
   if (key === lastFeedKey) return;
   lastFeedKey = key;
   const feed = $('feed');
   const atBottom = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 60;
-  const who = (item) => (item.who === 'user' ? '<b>나</b>' : item.who === 'worker' ? '<b>작업자</b>' : av(item.agent));
+  const who = (item) => (item.who === 'user' ? `<b>${T('나')}</b>` : item.who === 'worker' ? `<b>${T('작업자')}</b>` : av(item.agent));
   const line = (time, head, body, cls = '') => `<div class="fi${cls}"><time>${time}</time><div class="fb"><div class="fh">${head}</div>${body}</div></div>`;
   setHtml(feed, state.feed
     .map((item) => {
@@ -966,7 +969,7 @@ function renderFeed(numbers) {
         return item.data.decisions
           .map((id) => state.decisions.find((x) => x.id === id))
           .filter(Boolean)
-          .map((d) => line(time, `${who(item)}<span>대리인에게</span>`, `<p>${esc(d.question)}</p>${answerNest(d)}`))
+          .map((d) => line(time, `${who(item)}<span>${T('대리인에게')}</span>`, `<p>${esc(d.question)}</p>${answerNest(d)}`))
           .join('');
       }
       const w = feedWords(item, numbers);
@@ -1024,7 +1027,7 @@ function syncFrame() {
   Object.assign(pv, { frame: null, origin: want, hello: false, left: false, awaiting: false, height: 0, measuring: 0, stale: true, stretch: false });
   if (!want) return;
   const frame = document.createElement('iframe');
-  frame.title = '만들어지는 앱';
+  frame.title = T('만들어지는 앱');
   // The app may run scripts and keep its own storage, but it cannot take over the page around it.
   frame.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms allow-modals allow-popups allow-downloads');
   frame.addEventListener('load', () => {
@@ -1184,39 +1187,39 @@ function goScreen(path) {
   tellFrame({ type: 'go', path });
 }
 
-const STEPS = ['바탕 넣기', '패키지 설치', '앱 띄우기'];
+const STEPS = [T('바탕 넣기'), T('패키지 설치'), T('앱 띄우기')];
 const steps = (now) => `<ol class="steps">${STEPS.map((s, i) => `<li class="${i < now ? 'past' : i === now ? 'now' : ''}">${s}</li>`).join('')}</ol>`;
 const FAILS = {
-  node: ['Node.js가 오래되어 앱을 띄울 수 없습니다', '미리보기에는 Node 20.19 이상이나 22.12 이상이 필요합니다. Node를 올린 뒤 Claude Code를 다시 열어 주세요.'],
-  not_vite: ['이 폴더에는 이미 다른 프로젝트가 있습니다', 'Vite로 만든 앱만 미리 볼 수 있습니다. 빈 폴더에서 시작하면 앱의 바탕을 넣어 드립니다.'],
-  deps: ['패키지가 설치되어 있지 않습니다', '이 프로젝트의 패키지는 바탕과 달라서 대신 설치하지 않았습니다. 프로젝트 폴더에서 npm install 을 실행한 뒤 다시 시도해 주세요.'],
-  install: ['패키지를 설치하지 못했습니다', '인터넷 연결을 확인한 뒤 다시 시도해 주세요.'],
-  port: ['미리보기 주소를 다른 프로그램이 쓰고 있습니다', '다시 시도하면 비어 있는 주소를 찾아 띄웁니다.'],
-  start: ['앱을 띄우지 못했습니다', 'vite.config 나 package.json 에 문제가 있을 수 있습니다.'],
-  crash: ['앱이 꺼졌습니다', '개발 서버가 멈췄습니다. 다시 시도하면 다시 띄웁니다.'],
+  node: [T('Node.js가 오래되어 앱을 띄울 수 없습니다'), T('미리보기에는 Node 20.19 이상이나 22.12 이상이 필요합니다. Node를 올린 뒤 Claude Code를 다시 열어 주세요.')],
+  not_vite: [T('이 폴더에는 이미 다른 프로젝트가 있습니다'), T('Vite로 만든 앱만 미리 볼 수 있습니다. 빈 폴더에서 시작하면 앱의 바탕을 넣어 드립니다.')],
+  deps: [T('패키지가 설치되어 있지 않습니다'), T('이 프로젝트의 패키지는 바탕과 달라서 대신 설치하지 않았습니다. 프로젝트 폴더에서 npm install 을 실행한 뒤 다시 시도해 주세요.')],
+  install: [T('패키지를 설치하지 못했습니다'), T('인터넷 연결을 확인한 뒤 다시 시도해 주세요.')],
+  port: [T('미리보기 주소를 다른 프로그램이 쓰고 있습니다'), T('다시 시도하면 비어 있는 주소를 찾아 띄웁니다.')],
+  start: [T('앱을 띄우지 못했습니다'), T('vite.config 나 package.json 에 문제가 있을 수 있습니다.')],
+  crash: [T('앱이 꺼졌습니다'), T('개발 서버가 멈췄습니다. 다시 시도하면 다시 띄웁니다.')],
 };
 
 /** What is said in place of the app while there is none to show. */
 function previewState() {
   const since = preview ? Math.max(0, (shownNow() - Date.parse(preview.since)) / 1000) : 0;
-  const board = state.pieces.length ? '<p>에이전트는 기다리지 않고 만들고 있습니다. 진행은 조각 탭에서 볼 수 있습니다.</p>' : '';
+  const board = state.pieces.length ? `<p>${T('에이전트는 기다리지 않고 만들고 있습니다. 진행은 조각 탭에서 볼 수 있습니다.')}</p>` : '';
   const status = preview?.status ?? 'off';
   if (status === 'failed' && preview.error) {
     const [title, help] = FAILS[preview.error.kind] ?? FAILS.start;
-    const log = preview.error.log.length ? `<p class="said">마지막으로 남긴 말</p><pre tabindex="0">${esc(preview.error.log.join('\n'))}</pre>` : '';
-    return `<h1 class="bad">${title}</h1><p>${help}</p><p>에이전트의 작업은 멈추지 않습니다. 만든 것은 프로젝트 폴더에 그대로 쌓입니다.</p>
-      <p class="said">${esc(preview.error.detail)}</p>${log}<div class="go"><button type="button" class="ok" id="retry">다시 시도</button></div>`;
+    const log = preview.error.log.length ? `<p class="said">${T('마지막으로 남긴 말')}</p><pre tabindex="0">${esc(preview.error.log.join('\n'))}</pre>` : '';
+    return `<h1 class="bad">${title}</h1><p>${help}</p><p>${T('에이전트의 작업은 멈추지 않습니다. 만든 것은 프로젝트 폴더에 그대로 쌓입니다.')}</p>
+      <p class="said">${esc(preview.error.detail)}</p>${log}<div class="go"><button type="button" class="ok" id="retry">${T('다시 시도')}</button></div>`;
   }
   if (status === 'copying' || status === 'installing') {
-    return `<h1 class="busy">패키지를 설치하는 중</h1><p>처음 한 번만 합니다. 보통 1분 안에 끝납니다 · ${clock(since)}</p>${board}${steps(1)}`;
+    return `<h1 class="busy">${T('패키지를 설치하는 중')}</h1><p>${T('처음 한 번만 합니다. 보통 1분 안에 끝납니다')} · ${clock(since)}</p>${board}${steps(1)}`;
   }
-  if (status === 'starting') return `<h1 class="busy">앱을 띄우는 중</h1><p>곧 여기에 나타납니다 · ${clock(since)}</p>${board}${steps(2)}`;
+  if (status === 'starting') return `<h1 class="busy">${T('앱을 띄우는 중')}</h1><p>${T('곧 여기에 나타납니다')} · ${clock(since)}</p>${board}${steps(2)}`;
   if (status === 'ready') {
-    if (pv.frame && pv.hello) return `<h1>앱이 떴습니다. 아직 화면이 없습니다</h1><p>작업자가 첫 화면의 뼈대를 쓰면 여기에 나타납니다.</p>${board}`;
-    if (pv.left) return `<h1>앱이 다른 곳으로 나가려 했습니다</h1><p>앱 안의 링크가 바깥 주소를 열었습니다. 이 칸에는 만들고 있는 앱만 보여 줍니다. 위의 미리보기 탭을 누르면 앱으로 돌아옵니다.</p>`;
-    return `<h1 class="busy">앱을 여는 중</h1><p>잠시 뒤에도 나타나지 않으면 이 페이지를 새로 고쳐 주세요.</p>`;
+    if (pv.frame && pv.hello) return `<h1>${T('앱이 떴습니다. 아직 화면이 없습니다')}</h1><p>${T('작업자가 첫 화면의 뼈대를 쓰면 여기에 나타납니다.')}</p>${board}`;
+    if (pv.left) return `<h1>${T('앱이 다른 곳으로 나가려 했습니다')}</h1><p>${T('앱 안의 링크가 바깥 주소를 열었습니다. 이 칸에는 만들고 있는 앱만 보여 줍니다. 위의 미리보기 탭을 누르면 앱으로 돌아옵니다.')}</p>`;
+    return `<h1 class="busy">${T('앱을 여는 중')}</h1><p>${T('잠시 뒤에도 나타나지 않으면 이 페이지를 새로 고쳐 주세요.')}</p>`;
   }
-  return `<h1 class="busy">미리보기를 준비하는 중</h1><p>디자인 단계가 시작되면 앱의 바탕을 넣고 띄웁니다.</p>`;
+  return `<h1 class="busy">${T('미리보기를 준비하는 중')}</h1><p>${T('디자인 단계가 시작되면 앱의 바탕을 넣고 띄웁니다.')}</p>`;
 }
 
 function renderApp() {
@@ -1233,22 +1236,22 @@ function renderApp() {
   if (!live) return;
 
   const screen = screenNow();
-  $('sheet-name').textContent = screen?.name ?? '미리보기';
+  $('sheet-name').textContent = screen?.name ?? T('미리보기');
   const seg = (group, key, options) =>
     `<div class="seg" role="group" aria-label="${group}">${options.map(([value, text]) => `<button type="button" data-${key}="${value}" aria-pressed="${String(pv[key]) === String(value)}">${text}</button>`).join('')}</div>`;
   const address = `${pv.origin}/${pv.path !== '/' ? `#${pv.path}` : ''}`;
   setHtml($('nv-c'), `
-    <div class="nv-g"><span class="nv-l">배율</span>${seg('배율', 'scale', [['fit', '맞춤'], ['50', '50'], ['100', '100']])}</div>
-    <div class="nv-g"><span class="nv-l">너비</span>${seg('너비', 'width', [['desktop', '데스크톱'], ['phone', '휴대폰']])}</div>
-    <div class="nv-g"><span class="nv-l">누르면</span>${seg('앱을 누르면', 'press', [['memo', '메모'], ['use', '눌러 보기']])}</div>
-    ${screen ? `<div class="nv-g"><span class="nv-l">메모</span><button type="button" class="nv-b" data-memo-label="${esc(screen.name)} 화면" data-memo-screen="${esc(screen.name)}">이 화면에 메모</button></div>` : ''}
-    <div class="nv-g"><span class="nv-l">앱</span><a class="nv-b nv-a" href="${esc(address)}" target="_blank" rel="noopener" title="${esc(address)}">새 탭으로 열기 ↗</a></div>`);
+    <div class="nv-g"><span class="nv-l">${T('배율')}</span>${seg(T('배율'), 'scale', [['fit', T('맞춤')], ['50', '50'], ['100', '100']])}</div>
+    <div class="nv-g"><span class="nv-l">${T('너비')}</span>${seg(T('너비'), 'width', [['desktop', T('데스크톱')], ['phone', T('휴대폰')]])}</div>
+    <div class="nv-g"><span class="nv-l">${T('누르면')}</span>${seg(T('앱을 누르면'), 'press', [['memo', T('메모')], ['use', T('눌러 보기')]])}</div>
+    ${screen ? `<div class="nv-g"><span class="nv-l">${T('메모')}</span><button type="button" class="nv-b" data-memo-label="${esc(T('{name} 화면', { name: screen.name }))}" data-memo-screen="${esc(screen.name)}">${T('이 화면에 메모')}</button></div>` : ''}
+    <div class="nv-g"><span class="nv-l">${T('앱')}</span><a class="nv-b nv-a" href="${esc(address)}" target="_blank" rel="noopener" title="${esc(address)}">${T('새 탭으로 열기')} ↗</a></div>`);
   $('nv-hint').classList.toggle('warn', pv.stretch);
   $('nv-hint').textContent = pv.stretch
-    ? '창 높이에 맞춘 부분이 있어 실제보다 길게 보일 수 있습니다.'
+    ? T('창 높이에 맞춘 부분이 있어 실제보다 길게 보일 수 있습니다.')
     : picking()
-      ? '고칠 곳을 누르면 메모가 됩니다. 작업은 멈추지 않습니다.'
-      : '눌러 볼 수 있는 실제 앱입니다.';
+      ? T('고칠 곳을 누르면 메모가 됩니다. 작업은 멈추지 않습니다.')
+      : T('눌러 볼 수 있는 실제 앱입니다.');
   layoutFrame();
   if (pv.stale) measure();
 }
@@ -1307,7 +1310,7 @@ function whereabouts() {
   }
   return out;
 }
-const taskLabel = (task) => (task.kind === 'memo' ? `메모 ${memoNumbers().get(task.id) ?? ''}`.trim() : task.kind === 'redo' ? '결정 변경' : task.kind === 'sync' ? '계약 변경' : '점검');
+const taskLabel = (task) => (task.kind === 'memo' ? T('메모 {n}', { n: memoNumbers().get(task.id) ?? '' }).trim() : task.kind === 'redo' ? T('결정 변경') : task.kind === 'sync' ? T('계약 변경') : T('점검'));
 /** The screen a file belongs to, as the Worker registered it with the piece. */
 const screenOfFile = (file) => state.pieces.findLast((p) => p.file === file)?.screen ?? null;
 
@@ -1388,7 +1391,7 @@ function syncHands() {
       const screen = w.file ? screenOfFile(w.file) : null;
       const shown = screenNow()?.name ?? null;
       const path = screen && screen !== shown ? (pv.screens.find((s) => s.name === screen)?.path ?? null) : null;
-      away.push({ n: w.n, group: !screen ? '화면 밖' : screen === shown ? '아직 화면에 없음' : `${screen} 화면`, path, name: w.name });
+      away.push({ n: w.n, group: !screen ? T('화면 밖') : screen === shown ? T('아직 화면에 없음') : T('{name} 화면', { name: screen }), path, name: w.name });
       continue;
     }
     here.add(w.n);
@@ -1414,7 +1417,7 @@ function syncHands() {
     h.done = !w.editing;
     h.spot = spot;
     h.sel.classList.toggle('mine', w.task?.kind === 'memo');
-    setHtml(h.lb, `${w.n ? nn(w.n) : '작업자'}${w.task ? `<em>${esc(w.name)}</em>` : ''}${!w.task && w.name && w.n ? `<span>${esc(w.name)}</span>` : ''}`);
+    setHtml(h.lb, `${w.n ? nn(w.n) : T('작업자')}${w.task ? `<em>${esc(w.name)}</em>` : ''}${!w.task && w.name && w.n ? `<span>${esc(w.name)}</span>` : ''}`);
   }
   for (const [n, h] of hands) {
     if (here.has(n)) continue;
@@ -1459,7 +1462,7 @@ function onDrawing(m) {
   h.draw = { until: now + (m.done ? 900 : 1600) };
   if (fresh || !h.lb.textContent) {
     const name = working?.name ?? pieceOfFile(m.file)?.name ?? '';
-    setHtml(h.lb, `${n ? nn(n) : '작업자'}${name && n ? `<span>${esc(name)}</span>` : ''}`);
+    setHtml(h.lb, `${n ? nn(n) : T('작업자')}${name && n ? `<span>${esc(name)}</span>` : ''}`);
   }
   clearTimeout(h.drawEnd);
   h.drawEnd = setTimeout(() => {
@@ -1568,7 +1571,7 @@ function drawEdges() {
   const chips = (list, arrow) =>
     list
       .sort((a, b) => a - b)
-      .map((n) => `<button type="button" class="eg a${n}${n > 10 ? ' twin' : ''}" data-hand="${n}" title="${n ? `에이전트 ${nn(n)}` : '작업자'}이 일하는 곳으로">${n ? nn(n) : '작업자'} ${arrow}</button>`)
+      .map((n) => `<button type="button" class="eg a${n}${n > 10 ? ' twin' : ''}" data-hand="${n}" title="${T('{who}이 일하는 곳으로', { who: agentName(n) })}">${n ? nn(n) : T('작업자')} ${arrow}</button>`)
       .join('');
   setHtml($('edge-up'), chips(up, '↑'));
   setHtml($('edge-down'), chips(down, '↓'));
@@ -1584,10 +1587,10 @@ function drawBroke() {
     ? ''
     : // An error that stayed long enough to become a check is not somebody's half-done edit.
       state.tasks.some((t) => t.kind === 'check' && t.status !== 'done')
-      ? '앱이 그려지지 않습니다 · 점검이 이 오류를 에이전트에게 맡겼습니다'
+      ? T('앱이 그려지지 않습니다 · 점검이 이 오류를 에이전트에게 맡겼습니다')
       : whereabouts().length
-        ? '에이전트가 파일을 고치는 중이라 앱이 잠깐 멈췄습니다 · 다음 저장에서 돌아옵니다'
-        : '앱이 그려지지 않습니다 · 오류가 남아 있으면 점검이 에이전트에게 맡깁니다';
+        ? T('에이전트가 파일을 고치는 중이라 앱이 잠깐 멈췄습니다 · 다음 저장에서 돌아옵니다')
+        : T('앱이 그려지지 않습니다 · 오류가 남아 있으면 점검이 에이전트에게 맡깁니다');
   setHtml($('broke'), on ? `<span class="eg why" title="${esc(pv.broken.message)}">${words}</span>` : '');
 }
 
@@ -1598,13 +1601,13 @@ function renderAway() {
     if (!groups.has(a.group)) groups.set(a.group, { path: a.path, list: [] });
     groups.get(a.group).list.push(a);
   }
-  const marks = (list) => list.map((a) => (a.n ? `<i class="an a${a.n}${a.n > 10 ? ' twin' : ''}" title="${esc(a.name)}">${nn(a.n)}</i>` : '<i class="an a0">작업자</i>')).join('');
+  const marks = (list) => list.map((a) => (a.n ? `<i class="an a${a.n}${a.n > 10 ? ' twin' : ''}" title="${esc(a.name)}">${nn(a.n)}</i>` : `<i class="an a0">${T('작업자')}</i>`)).join('');
   setHtml(
     $('away'),
     [...groups]
       .map(([group, g]) =>
         g.path
-          ? `<button type="button" class="aw" data-tab="app" data-path="${esc(g.path)}" title="${esc(group)}으로 가기"><span>${esc(group)}</span>${marks(g.list)}</button>`
+          ? `<button type="button" class="aw" data-tab="app" data-path="${esc(g.path)}" title="${esc(T('{name}으로 가기', { name: group }))}"><span>${esc(group)}</span>${marks(g.list)}</button>`
           : `<div class="aw"><span>${esc(group)}</span>${marks(g.list)}</div>`,
       )
       .join(''),
@@ -1757,38 +1760,38 @@ function refreshRecord() {
 function recordSheet() {
   const r = ui.record.data;
   if (!r) {
-    return `<div class="doc"><section class="sec"><h3>기록</h3><div><p class="writing">${ui.record.failed ? '기록을 읽지 못했습니다. 다시 연결되면 보입니다' : '기록을 읽는 중'}</p></div></section></div>`;
+    return `<div class="doc"><section class="sec"><h3>${T('기록')}</h3><div><p class="writing">${ui.record.failed ? T('기록을 읽지 못했습니다. 다시 연결되면 보입니다') : T('기록을 읽는 중')}</p></div></section></div>`;
   }
   const hm = (iso) => {
     const d = new Date(iso);
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   };
   const sec = (ms) => dur(ms / 1000);
-  const where = state.finished ? '완료' : r.builtAt ? '다 만들었고, 메모를 받는 중' : '만드는 중 · 지금까지의 기록';
+  const where = state.finished ? T('완료|상태') : r.builtAt ? T('다 만들었고, 메모를 받는 중') : T('만드는 중 · 지금까지의 기록');
   const n = r.totals;
   const figures = [
-    ['일한 시간', sec(r.workMs)],
-    ['에이전트', `${n.agents}명`],
-    ['만든 조각', `${n.pieces}개`],
-    ['편집', `${n.edits}번`],
-    ['내 메모', `${n.memos}개`],
-    ['결정', n.changed ? `${n.decisions}건 · 바꾼 것 ${n.changed}` : `${n.decisions}건`],
-    ['점검', `${n.checks}건`],
+    [T('일한 시간'), sec(r.workMs)],
+    [T('에이전트'), T('{n}명', { n: n.agents })],
+    [T('만든 조각'), T('{n}개', { n: n.pieces })],
+    [T('편집'), T('{n}번', { n: n.edits })],
+    [T('내 메모'), T('{n}개', { n: n.memos })],
+    [T('결정'), n.changed ? `${T('{n}건', { n: n.decisions })} · ${T('바꾼 것 {n}', { n: n.changed })}` : T('{n}건', { n: n.decisions })],
+    [T('점검'), T('{n}건', { n: n.checks })],
   ];
   const head = `<header class="rec-h"><p class="rec-s">${where}</p><p class="rec-q">${esc(r.request)}</p><dl class="rec-n">${figures.map(([k, v]) => `<div><dt>${k}</dt><dd>${v}</dd></div>`).join('')}</dl></header>`;
 
   const who = (p) => {
-    if (!p.builtBy) return '<span class="rec-d">아직</span>';
+    if (!p.builtBy) return `<span class="rec-d">${T('아직')}</span>`;
     const more = p.polishedBy.filter((x) => x !== p.builtBy);
-    return av(p.builtBy) + (more.length ? `<span class="rec-d">다듬음</span>${more.map(av).join('')}` : p.polishedBy.length ? '<span class="rec-d">다듬음</span>' : '');
+    return av(p.builtBy) + (more.length ? `<span class="rec-d">${T('다듬음')}</span>${more.map(av).join('')}` : p.polishedBy.length ? `<span class="rec-d">${T('다듬음')}</span>` : '');
   };
   const built = r.screens
     .map(
       (s) =>
-        `<section class="sec"><h3>${esc(s.name)}<small>조각 ${s.pieces.length}개</small></h3><ul class="rec-l">${s.pieces
+        `<section class="sec"><h3>${esc(s.name)}<small>${T('조각 {n}개', { n: s.pieces.length })}</small></h3><ul class="rec-l">${s.pieces
           .map(
             (p) =>
-              `<li><span class="rec-a">${who(p)}</span><span class="rec-b"><b>${esc(p.name)}</b><span class="rec-d">${STAGE_NAMES[p.stage] ?? ''} · ${esc(p.file)}</span>${p.summary ? `<span class="rec-x">${esc(p.summary)}</span>` : ''}</span><span class="rec-c">${p.ms ? sec(p.ms) : ''}${p.edits ? ` · 편집 ${p.edits}` : ''}</span></li>`,
+              `<li><span class="rec-a">${who(p)}</span><span class="rec-b"><b>${esc(p.name)}</b><span class="rec-d">${STAGE_NAMES[p.stage] ?? ''} · ${esc(p.file)}</span>${p.summary ? `<span class="rec-x">${esc(p.summary)}</span>` : ''}</span><span class="rec-c">${p.ms ? sec(p.ms) : ''}${p.edits ? ` · ${T('편집 {n}', { n: p.edits })}` : ''}</span></li>`,
           )
           .join('')}</ul></section>`,
     )
@@ -1797,11 +1800,11 @@ function recordSheet() {
   const result = (t) =>
     t.status === 'done'
       ? t.agent === null
-        ? '<span class="rec-d">다음 저장에서 사라짐</span>'
-        : `${av(t.agent)}<span class="rec-d">${t.tookMs === null ? '' : `${sec(t.tookMs)} 만에`}</span>`
-      : `<span class="rec-d">${t.status === 'working' ? '고치는 중' : '기다리는 중'}</span>`;
+        ? `<span class="rec-d">${T('다음 저장에서 사라짐')}</span>`
+        : `${av(t.agent)}<span class="rec-d">${t.tookMs === null ? '' : T('{t} 만에', { t: sec(t.tookMs) })}</span>`
+      : `<span class="rec-d">${t.status === 'working' ? T('고치는 중') : T('기다리는 중')}</span>`;
   const memos = r.memos.length
-    ? `<section class="sec"><h3>내 메모<small>${r.memos.length}개</small></h3><ul class="rec-l">${r.memos
+    ? `<section class="sec"><h3>${T('내 메모')}<small>${T('{n}개', { n: r.memos.length })}</small></h3><ul class="rec-l">${r.memos
         .map(
           (t) =>
             `<li><span class="rec-a"><span class="no${t.status === 'done' ? ' done' : ''}">${t.n}</span></span><span class="rec-b"><b>${esc(t.text)}</b>${t.where ? `<span class="rec-d">${esc(t.where)}</span>` : ''}${t.summary ? `<span class="rec-x">${esc(t.summary)}</span>` : ''}</span><span class="rec-c">${result(t)}</span></li>`,
@@ -1809,18 +1812,18 @@ function recordSheet() {
         .join('')}</ul></section>`
     : '';
   const decided = (d) => {
-    if (d.changedFrom) return `내가 바꿈 · 대리인은 “${esc(d.changedFrom)}”`;
-    if (d.decidedBy === 'user') return '내가 정함';
-    const sure = d.confidence === null ? '' : ` · 확신 ${Math.round(d.confidence * 100)}%`;
-    return `대리인${sure}${d.unsure ? ' · 확신 낮음' : ''}`;
+    if (d.changedFrom) return `${T('내가 바꿈')} · ${T('대리인은 “{choice}”', { choice: esc(d.changedFrom) })}`;
+    if (d.decidedBy === 'user') return T('내가 정함');
+    const sure = d.confidence === null ? '' : ` · ${T('확신 {pct}%', { pct: Math.round(d.confidence * 100) })}`;
+    return `${T('대리인')}${sure}${d.unsure ? ` · ${T('확신 낮음')}` : ''}`;
   };
   const decisions = r.decisions.length
-    ? `<section class="sec"><h3>결정<small>${r.decisions.length}건</small></h3><ul class="rec-l">${r.decisions
-        .map((d) => `<li><span class="rec-a">${d.askedBy ? av(d.askedBy) : '<span class="rec-d">작업자</span>'}</span><span class="rec-b"><b>${esc(d.question)}</b><span class="rec-x">${d.chosen === null ? '아직 정해지지 않음' : esc(d.chosen)}</span></span><span class="rec-c"><span class="rec-d">${decided(d)}</span></span></li>`)
+    ? `<section class="sec"><h3>${T('결정')}<small>${T('{n}건', { n: r.decisions.length })}</small></h3><ul class="rec-l">${r.decisions
+        .map((d) => `<li><span class="rec-a">${d.askedBy ? av(d.askedBy) : `<span class="rec-d">${T('작업자')}</span>`}</span><span class="rec-b"><b>${esc(d.question)}</b><span class="rec-x">${d.chosen === null ? T('아직 정해지지 않음') : esc(d.chosen)}</span></span><span class="rec-c"><span class="rec-d">${decided(d)}</span></span></li>`)
         .join('')}</ul></section>`
     : '';
   const checks = r.checks.length
-    ? `<section class="sec"><h3>점검<small>앱이 알린 오류 ${r.checks.length}건</small></h3><ul class="rec-l">${r.checks
+    ? `<section class="sec"><h3>${T('점검')}<small>${T('앱이 알린 오류 {n}건', { n: r.checks.length })}</small></h3><ul class="rec-l">${r.checks
         .map(
           (t) =>
             `<li><span class="rec-a"><span class="no ck${t.status === 'done' ? ' done' : ''}">!</span></span><span class="rec-b"><b class="mono">${esc(t.text)}</b><span class="rec-d">${sourceWord(t.source)}${t.file ? ` · ${esc(t.file)}` : ''}</span>${t.summary ? `<span class="rec-x">${esc(t.summary)}</span>` : ''}</span><span class="rec-c">${result(t)}</span></li>`,
@@ -1828,15 +1831,15 @@ function recordSheet() {
         .join('')}</ul></section>`
     : '';
   const agents = r.agents.length
-    ? `<section class="sec"><h3>에이전트<small>${r.agents.length}명</small></h3><ul class="rec-l">${r.agents
+    ? `<section class="sec"><h3>${T('에이전트')}<small>${T('{n}명', { n: r.agents.length })}</small></h3><ul class="rec-l">${r.agents
         .map(
           (a) =>
-            `<li><span class="rec-a">${av(a.n)}</span><span class="rec-b"><span class="rec-x">만든 조각 ${a.built}${a.polished ? ` · 다듬은 조각 ${a.polished}` : ''}${a.tasks ? ` · 메모·점검 ${a.tasks}` : ''} · 편집 ${a.edits}번</span></span><span class="rec-c">${sec(a.ms)}</span></li>`,
+            `<li><span class="rec-a">${av(a.n)}</span><span class="rec-b"><span class="rec-x">${T('만든 조각 {n}', { n: a.built })}${a.polished ? ` · ${T('다듬은 조각 {n}', { n: a.polished })}` : ''}${a.tasks ? ` · ${T('메모·점검 {n}', { n: a.tasks })}` : ''} · ${T('편집 {n}번', { n: a.edits })}</span></span><span class="rec-c">${sec(a.ms)}</span></li>`,
         )
-        .join('')}${r.worker.edits || r.worker.tasks ? `<li><span class="rec-a"><span class="rec-d">작업자</span></span><span class="rec-b"><span class="rec-x">공용 파일과 화면 뼈대 · 편집 ${r.worker.edits}번${r.worker.tasks ? ` · 메모 ${r.worker.tasks}` : ''}</span></span><span class="rec-c"></span></li>` : ''}</ul></section>`
+        .join('')}${r.worker.edits || r.worker.tasks ? `<li><span class="rec-a"><span class="rec-d">${T('작업자')}</span></span><span class="rec-b"><span class="rec-x">${T('공용 파일과 화면 뼈대')} · ${T('편집 {n}번', { n: r.worker.edits })}${r.worker.tasks ? ` · ${T('메모 {n}', { n: r.worker.tasks })}` : ''}</span></span><span class="rec-c"></span></li>` : ''}</ul></section>`
     : '';
-  const marks = [['시작', r.startedAt], ...r.stages.map((s) => [s.stage === 'done' ? '다 만듦' : `${STAGE_NAMES[s.stage] ?? s.stage} 시작`, s.at]), ...(r.finishedAt ? [['완료', r.finishedAt]] : [])];
-  const times = `<section class="sec"><h3>시간</h3><div><p class="rec-t">${marks.map(([k, at]) => `<span><b>${hm(at)}</b> ${k}</span>`).join('')}</p>${r.idleMs ? `<p class="rec-d">2분 넘게 아무 일도 없던 시간(${sec(r.idleMs)})은 일한 시간에서 뺐습니다.</p>` : ''}</div></section>`;
+  const marks = [[T('시작'), r.startedAt], ...r.stages.map((s) => [s.stage === 'done' ? T('다 만듦') : T('{stage} 시작', { stage: STAGE_NAMES[s.stage] ?? s.stage }), s.at]), ...(r.finishedAt ? [[T('완료|상태'), r.finishedAt]] : [])];
+  const times = `<section class="sec"><h3>${T('시간')}</h3><div><p class="rec-t">${marks.map(([k, at]) => `<span><b>${hm(at)}</b> ${k}</span>`).join('')}</p>${r.idleMs ? `<p class="rec-d">${T('2분 넘게 아무 일도 없던 시간({t})은 일한 시간에서 뺐습니다.', { t: sec(r.idleMs) })}</p>` : ''}</div></section>`;
   return `<div class="doc rec">${head}${built}${memos}${decisions}${checks}${agents}${times}</div>`;
 }
 
@@ -1848,10 +1851,10 @@ function recordSheet() {
 // words), so the number finds the element again after the files change.
 
 const KIND = {
-  button: '버튼', link: '링크', heading: '제목', image: '그림', field: '입력 칸', choice: '선택 칸', text: '글', list: '목록', item: '항목',
-  nav: '메뉴', header: '머리글', footer: '바닥글', form: '입력 양식', table: '표', row: '줄', cell: '칸', area: '영역',
+  button: T('버튼'), link: T('링크'), heading: T('제목'), image: T('그림'), field: T('입력 칸'), choice: T('선택 칸'), text: T('글'), list: T('목록'), item: T('항목'),
+  nav: T('메뉴'), header: T('머리글'), footer: T('바닥글'), form: T('입력 양식'), table: T('표'), row: T('줄'), cell: T('칸'), area: T('영역'),
 };
-const QUICK = ['더 크게', '더 작게', '더 진하게', '둥글게', '빼기'];
+const QUICK = [T('더 크게'), T('더 작게'), T('더 진하게'), T('둥글게'), T('빼기')];
 /** The element a memo is being written on, among the ones the page is asked about. No task has this id. */
 const POP_KEY = '~pop';
 /** A finished memo's number turns into a check, then steps back. */
@@ -1972,18 +1975,20 @@ function openPop(m) {
         ...(screen ? { screen: screen.name } : {}),
       }
     : screen
-      ? { label: `${screen.name} 화면`, screen: screen.name }
+      ? { label: T('{name} 화면', { name: screen.name }), screen: screen.name }
       : null;
   closePop();
   const number = state.tasks.filter(ownMemo).length + 1;
   const mk = $('mk');
   const form = document.createElement('form');
   form.className = 'pop';
-  form.setAttribute('aria-label', '메모 남기기');
-  form.innerHTML = `<div class="pop-h"><i>${number}</i><b>${esc(anchor?.label ?? '전체')}</b><span>에 메모</span><button type="button" data-pop="close">닫기</button></div>
-    <textarea aria-label="메모" placeholder="무엇을 어떻게 바꿀까요"></textarea>
-    <div class="quick" role="group" aria-label="빠른 답">${QUICK.map((q) => `<button type="button" data-quick="${q}">${q}</button>`).join('')}</div>
-    <div class="pop-f"><span>Enter로 남기기 · 작업은 멈추지 않습니다</span><button type="submit">남기기</button></div>`;
+  form.setAttribute('aria-label', T('메모 남기기'));
+  // "On <label>" reads before the label in some languages and after it in others.
+  const on = T('{name}에 메모').split('{name}');
+  form.innerHTML = `<div class="pop-h"><i>${number}</i>${on[0] ? `<span class="pre">${on[0]}</span>` : ''}<b>${esc(anchor?.label ?? T('전체'))}</b><span>${on[1]}</span><button type="button" data-pop="close">${T('닫기')}</button></div>
+    <textarea aria-label="${T('메모')}" placeholder="${T('무엇을 어떻게 바꿀까요')}"></textarea>
+    <div class="quick" role="group" aria-label="${T('빠른 답')}">${QUICK.map((q) => `<button type="button" data-quick="${q}">${q}</button>`).join('')}</div>
+    <div class="pop-f"><span>${T('Enter로 남기기 · 작업은 멈추지 않습니다')}</span><button type="submit">${T('남기기')}</button></div>`;
   const mark = el ? Object.assign(document.createElement('div'), { className: 'pick' }) : null;
   const pin = Object.assign(document.createElement('div'), { className: 'pin new', textContent: String(number) });
   if (mark) mk.append(mark);
@@ -2142,7 +2147,7 @@ function syncPins() {
       p.el.dataset.face = face;
       p.el.innerHTML = p.done ? CHECK : face;
     }
-    const said = `메모 ${numbers.get(t.id)} · ${t.text}`;
+    const said = `${T('메모 {n}', { n: numbers.get(t.id) })} · ${t.text}`;
     if (p.el.title !== said) {
       p.el.title = said;
       p.el.setAttribute('aria-label', said);
@@ -2228,19 +2233,25 @@ function fail(err) {
 const act = (promise) => promise.then(() => ($('error').hidden = true), fail);
 const setCount = (delta) => act(post('/api/settings', { agents: state.settings.agents + delta }));
 
+translatePage();
+{
+  const pick = $('lang');
+  for (const code of LANGS) pick.append(new Option(LANG_NAMES[code], code, false, code === lang));
+  pick.addEventListener('change', () => setLang(pick.value));
+}
 $('dec').addEventListener('click', () => setCount(-1));
 $('inc').addEventListener('click', () => setCount(1));
 $('pause').addEventListener('click', () => act(post('/api/pause', { on: !state.paused })));
 $('low').addEventListener('click', () => act(post('/api/settings', { stopOnLowConfidence: !state.settings.stopOnLowConfidence })));
 $('finish').addEventListener('click', () => {
-  if (!confirm('완료할까요? 에이전트는 하던 조각까지만 끝내고 멈춥니다.')) return;
+  if (!confirm(T('완료할까요? 에이전트는 하던 조각까지만 끝내고 멈춥니다.'))) return;
   ui.wantRecord = true;
   act(post('/api/finish'));
 });
 $('tl-toggle').addEventListener('click', () => {
   const min = $('app').classList.toggle('tl-min');
   $('tl-toggle').setAttribute('aria-expanded', String(!min));
-  $('tl-toggle').setAttribute('aria-label', min ? '타임라인 펴기' : '타임라인 접기');
+  $('tl-toggle').setAttribute('aria-label', min ? T('타임라인 펴기') : T('타임라인 접기'));
   render();
 });
 
@@ -2324,7 +2335,7 @@ document.addEventListener('click', (event) => {
     render();
     $('whole').focus();
   } else if (el.id === 'api-reset') {
-    if (!confirm('앱의 데이터를 비울까요? 저장된 것이 지워지고 처음의 예시 데이터로 돌아갑니다.')) return;
+    if (!confirm(T('앱의 데이터를 비울까요? 저장된 것이 지워지고 처음의 예시 데이터로 돌아갑니다.'))) return;
     act(post('/api/backend/reset'));
   } else if (d.memoPiece || d.memoLabel) {
     ui.target = d.memoPiece ? { piece: d.memoPiece } : { label: d.memoLabel, ...(d.memoScreen ? { screen: d.memoScreen } : {}) };

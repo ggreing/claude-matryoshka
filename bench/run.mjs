@@ -52,6 +52,25 @@ export function smallPlan(reps = 3, conditions = CONDITIONS) {
   return runs;
 }
 
+/**
+ * Opens the workspace once the server is up and records it. Returns the function that stops the
+ * recording, or null when the server never came up.
+ */
+async function recordWorkspace(browser, appDir, dir, exited) {
+  const pointer = path.join(appDir, '.matryoshka', 'server.json');
+  for (let i = 0; i < 1200 && !fs.existsSync(pointer); i++) {
+    if (exited()) return null;
+    await new Promise((r) => setTimeout(r, 500));
+  }
+  if (!fs.existsSync(pointer)) return null;
+  await new Promise((r) => setTimeout(r, 500));
+  const { port, token } = JSON.parse(fs.readFileSync(pointer, 'utf8'));
+  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, locale: 'ko-KR', recordVideo: { dir, size: { width: 1440, height: 900 } } });
+  const page = await context.newPage();
+  await page.goto(`http://127.0.0.1:${port}/?t=${token}`).catch(() => {});
+  return () => context.close();
+}
+
 async function main() {
   const { values } = parseArgs({
     options: {
@@ -60,7 +79,8 @@ async function main() {
       rep: { type: 'string', default: '1' },
       agents: { type: 'string', default: '3' },
       model: { type: 'string', default: 'sonnet' },
-      out: { type: 'string', default: path.join(repo, 'bench', 'runs') },
+      // Outside the plugin's folder: Claude Code refuses edits inside a --plugin-dir as sensitive files.
+      out: { type: 'string', default: path.join(path.dirname(repo), 'matryoshka-bench-runs') },
       claude: { type: 'string', default: process.env.BENCH_CLAUDE ?? 'claude' },
       reps: { type: 'string', default: '3' },
       budget: { type: 'string', default: '6' },
@@ -75,19 +95,27 @@ async function main() {
   const condition = values.condition ?? '';
   if (!CONDITIONS.includes(condition)) throw new Error(`--condition is one of ${CONDITIONS.join(', ')}`);
 
+  const out = path.resolve(values.out);
+  if (out === repo || out.startsWith(repo + path.sep)) throw new Error(`--out must be outside ${repo}: Claude Code refuses edits inside the plugin's folder.`);
   const playwright = loadPlaywright();
   if (!playwright) throw new Error('Playwright is not installed. See bench/README.md.');
   const browser = await playwright.chromium.launch();
 
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..+/, '');
-  const runDir = path.join(values.out, `${stamp}-${task.id}-${condition}-r${values.rep}`);
+  const runDir = path.join(out, `${stamp}-${task.id}-${condition}-r${values.rep}`);
   const appDir = path.join(runDir, 'app');
   fs.mkdirSync(appDir, { recursive: true });
   const logs = (name) => path.join(runDir, name);
   const record = newRecord(task, condition);
   Object.assign(record, { rep: Number(values.rep), agents: condition === 'matryoshka' ? Number(values.agents) : 1, model: values.model, startedAt: new Date().toISOString(), sessions: [], limits: LIMITS });
   const save = () => fs.writeFileSync(path.join(runDir, 'result.json'), JSON.stringify(record, null, 2));
-  const judgeAt = (origin, ids) => judge(browser, origin, task, { only: ids });
+  // Every run is recorded: what the judge looks at, in both conditions, and for Matryoshka the
+  // workspace from start to finish (video/, next to result.json).
+  const videoDir = logs('video');
+  const recording = {
+    newContext: (o = {}) => browser.newContext({ ...o, recordVideo: { dir: path.join(videoDir, 'judge'), size: { width: o.viewport?.width ?? 1280, height: o.viewport?.height ?? 800 } } }),
+  };
+  const judgeAt = (origin, ids) => judge(recording, origin, task, { only: ids });
   const claudeEnv = { MATRYOSHKA_OPEN: 'none' };
   // The same for every condition: only the project's own settings (none, in a new folder), so
   // that plugins, hooks and permissions of the person running it do not differ between runs,
@@ -104,11 +132,13 @@ async function main() {
         logFile: logs('session.jsonl'),
         args: ['-p', `/matryoshka:start "${task.request.replace(/"/g, "'")}"`, '--plugin-dir', repo, '--permission-mode', 'acceptEdits', '--allowedTools', 'mcp__plugin_matryoshka_mx', 'mcp__plugin_matryoshka_mx__*', ...common],
       });
+      const workspace = recordWorkspace(browser, appDir, path.join(videoDir, 'workspace'), session.exited);
       await matryoshkaUser({ task, client: matryoshkaClient(appDir), judgeAt, exited: session.exited, agents: Number(values.agents), save, record });
       // "Finish" lets the Worker end its turn. If it does not within five minutes, stop it.
       const ended = await Promise.race([session.done, new Promise((r) => setTimeout(() => r(null), 5 * 60_000))]);
       if (!ended) record.notes.push('the session was still running five minutes after finish and was stopped');
       record.sessions.push(ended ?? (await session.stop()));
+      await (await workspace)?.().catch(() => {});
     } else {
       prepareTemplate(path.join(repo, 'template'), appDir, logs('install.log'));
       let sessionId = null;

@@ -15,9 +15,10 @@
     <header class="top">
       <b class="wm">Matryoshka</b>
       <span class="proj" id="request"></span>
-      <ol class="stages" id="stages" aria-label="단계"></ol>
+      <ol class="stages" id="stages" aria-label="단계" data-t></ol>
       <div class="top-r">
-        <button type="button" class="tb fin" id="finish" title="에이전트는 하던 조각까지만 끝내고 멈춥니다">완료</button>
+        <select class="lang" id="lang" aria-label="Language"></select>
+        <button type="button" class="tb fin" id="finish" title="에이전트는 하던 조각까지만 끝내고 멈춥니다" data-t>완료</button>
       </div>
     </header>
 
@@ -25,13 +26,13 @@
 
     <main class="pv" id="pv">
       <div class="ch pv-h">
-        <div class="tabset" id="tabs" role="tablist" aria-label="보기"></div>
+        <div class="tabset" id="tabs" role="tablist" aria-label="보기" data-t></div>
         <div class="pieces" id="pv-st"></div>
       </div>
-      <div class="body" id="body" role="tabpanel" tabindex="0" aria-label="만들어지는 것"></div>
-      <div class="appv" id="appv" role="tabpanel" aria-label="만들어지는 앱" hidden>
-        <div class="well" id="well" tabindex="0" aria-label="앱 화면">
-          <div class="edge up" id="edge-up" aria-label="위쪽에서 일하는 에이전트"></div>
+      <div class="body" id="body" role="tabpanel" tabindex="0" aria-label="만들어지는 것" data-t></div>
+      <div class="appv" id="appv" role="tabpanel" aria-label="만들어지는 앱" hidden data-t>
+        <div class="well" id="well" tabindex="0" aria-label="앱 화면" data-t>
+          <div class="edge up" id="edge-up" aria-label="위쪽에서 일하는 에이전트" data-t></div>
           <div class="edge up note" id="broke" role="status"></div>
           <div class="pstate" id="pstate"></div>
           <div class="sheet" id="sheet" hidden>
@@ -40,15 +41,15 @@
             <div class="ov" id="ov" aria-hidden="true"></div>
             <div class="mk" id="mk"></div>
           </div>
-          <div class="edge down" id="edge-down" aria-label="아래쪽에서 일하는 에이전트"></div>
+          <div class="edge down" id="edge-down" aria-label="아래쪽에서 일하는 에이전트" data-t></div>
         </div>
-        <aside class="nv" id="nv" aria-label="보기">
+        <aside class="nv" id="nv" aria-label="보기" data-t>
           <div class="nv-c" id="nv-c"></div>
           <div class="nv-g" id="mini-g" hidden>
-            <span class="nv-l">지도</span>
-            <div class="mini" id="mini" title="누르면 그 자리로 갑니다"><div class="vp" id="mini-vp"></div></div>
+            <span class="nv-l" data-t>지도</span>
+            <div class="mini" id="mini" title="누르면 그 자리로 갑니다" data-t><div class="vp" id="mini-vp"></div></div>
           </div>
-          <div class="away" id="away" aria-label="이 화면 밖에서 일하는 에이전트" hidden></div>
+          <div class="away" id="away" aria-label="이 화면 밖에서 일하는 에이전트" hidden data-t></div>
           <p class="nv-hint" id="nv-hint"></p>
         </aside>
       </div>
@@ -56,51 +57,51 @@
 
     <aside class="mine" aria-labelledby="mine-h">
       <div class="ch">
-        <h2 id="mine-h">내 메모</h2><span class="ch-c" id="memo-n"></span>
-        <button type="button" class="tb low" id="low" aria-pressed="false" title="켜면 대리인의 확신이 기준보다 낮을 때 그 조각만 멈추고 내 답을 기다립니다. 다른 조각은 계속 만듭니다."></button>
+        <h2 id="mine-h" data-t>내 메모</h2><span class="ch-c" id="memo-n"></span>
+        <button type="button" class="tb low" id="low" aria-pressed="false" title="켜면 대리인의 확신이 기준보다 낮을 때 그 조각만 멈추고 내 답을 기다립니다. 다른 조각은 계속 만듭니다." data-t></button>
       </div>
-      <section class="decide" id="decide" aria-live="polite" aria-label="결정"></section>
+      <section class="decide" id="decide" aria-live="polite" aria-label="결정" data-t></section>
       <div class="memos">
         <div id="memos"></div>
-        <div id="checks" aria-label="점검"></div>
+        <div id="checks" aria-label="점검" data-t></div>
       </div>
       <p class="target" id="target" hidden></p>
       <p class="err" id="error" role="alert" hidden></p>
       <form class="composer" id="composer" autocomplete="off">
-        <label class="vh" for="whole">메모</label>
-        <input id="whole" name="whole" type="text" maxlength="2000" placeholder="전체에 남길 메모">
-        <button type="submit">남기기</button>
+        <label class="vh" for="whole" data-t>메모</label>
+        <input id="whole" name="whole" type="text" maxlength="2000" placeholder="전체에 남길 메모" data-t>
+        <button type="submit" data-t>남기기</button>
       </form>
     </aside>
 
-    <section class="tl" id="tl" aria-label="에이전트와 타임라인">
+    <section class="tl" id="tl" aria-label="에이전트와 타임라인" data-t>
       <div class="ch tl-h">
         <button type="button" class="tb pz" id="pause" aria-pressed="false">
           <svg class="i-pause" viewBox="0 0 12 12" aria-hidden="true"><path d="M2.5 2h2.5v8H2.5zM7 2h2.5v8H7z"/></svg>
           <svg class="i-play" viewBox="0 0 12 12" aria-hidden="true"><path d="M3 1.8l7 4.2-7 4.2z"/></svg>
-          <span id="pause-l">잠시 멈춤</span>
+          <span id="pause-l" data-t>잠시 멈춤</span>
         </button>
         <span class="clock"><b id="clock-t">0:00</b><span id="clock-l" role="status"></span></span>
-        <span class="count" role="group" aria-label="동시에 일하는 에이전트"><span>에이전트</span><button type="button" id="dec" aria-label="에이전트 한 명 줄이기">−</button><output id="count">10</output><button type="button" id="inc" aria-label="에이전트 한 명 늘리기">+</button></span>
+        <span class="count" role="group" aria-label="동시에 일하는 에이전트" data-t><span data-t>에이전트</span><button type="button" id="dec" aria-label="에이전트 한 명 줄이기" data-t>−</button><output id="count">10</output><button type="button" id="inc" aria-label="에이전트 한 명 늘리기" data-t>+</button></span>
         <span class="lead" id="lead"></span>
         <span class="waitlist" id="waitlist"></span>
-        <div class="seg win" id="win" role="group" aria-label="타임라인에 보이는 시간">
-          <span>보기</span>
-          <button type="button" data-win="60" aria-pressed="false">1분</button>
-          <button type="button" data-win="300" aria-pressed="true">5분</button>
-          <button type="button" data-win="all" aria-pressed="false">전체</button>
+        <div class="seg win" id="win" role="group" aria-label="타임라인에 보이는 시간" data-t>
+          <span data-t>보기</span>
+          <button type="button" data-win="60" aria-pressed="false" data-t>1분</button>
+          <button type="button" data-win="300" aria-pressed="true" data-t>5분</button>
+          <button type="button" data-win="all" aria-pressed="false" data-t="전체|시간">전체</button>
         </div>
-        <div class="seg pan" id="tl-pan" role="group" aria-label="타임라인 옮기기">
-          <button type="button" data-pan="back" aria-label="앞 시간 보기" title="앞 시간 보기 · 타임라인을 끌거나 가로로 스크롤해도 됩니다"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M6.5 2l-3 3 3 3"/></svg></button>
-          <button type="button" data-pan="fwd" aria-label="뒤 시간 보기" title="뒤 시간 보기"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3"/></svg></button>
-          <button type="button" data-pan="now" aria-pressed="true" title="지금을 따라가기">지금</button>
+        <div class="seg pan" id="tl-pan" role="group" aria-label="타임라인 옮기기" data-t>
+          <button type="button" data-pan="back" aria-label="앞 시간 보기" title="앞 시간 보기 · 타임라인을 끌거나 가로로 스크롤해도 됩니다" data-t><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M6.5 2l-3 3 3 3"/></svg></button>
+          <button type="button" data-pan="fwd" aria-label="뒤 시간 보기" title="뒤 시간 보기" data-t><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M3.5 2l3 3-3 3"/></svg></button>
+          <button type="button" data-pan="now" aria-pressed="true" title="지금을 따라가기" data-t>지금</button>
         </div>
-        <button type="button" class="tb tg" id="tl-toggle" aria-expanded="true" aria-controls="tl-scroll" aria-label="타임라인 접기"><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg></button>
+        <button type="button" class="tb tg" id="tl-toggle" aria-expanded="true" aria-controls="tl-scroll" aria-label="타임라인 접기" data-t><svg viewBox="0 0 10 10" aria-hidden="true"><path d="M2 3.5l3 3 3-3"/></svg></button>
       </div>
       <div class="tl-scroll" id="tl-scroll">
         <div class="tl-grid">
           <div class="tl-side">
-            <div class="tl-cap"><span class="tl-keys" aria-hidden="true"><i class="k-write"></i>쓰기<i class="k-polish"></i>다듬기<i class="k-check"></i>점검 고침<i class="k-now"></i>하는 중<i class="k-memo"></i>내 메모<i class="k-ask"></i>물음</span></div>
+            <div class="tl-cap" data-cap="에이전트 · 맡은 것" data-t><span class="tl-keys" aria-hidden="true"><i class="k-write"></i><span data-t="쓰기|범례">쓰기</span><i class="k-polish"></i><span data-t="다듬기|범례">다듬기</span><i class="k-check"></i><span data-t="점검 고침|범례">점검 고침</span><i class="k-now"></i><span data-t="하는 중|범례">하는 중</span><i class="k-memo"></i><span data-t="내 메모|범례">내 메모</span><i class="k-ask"></i><span data-t="물음|범례">물음</span></span></div>
             <div class="roster" id="roster"></div>
           </div>
           <div class="tl-body" id="tl-body" aria-hidden="true">
@@ -113,11 +114,11 @@
     </section>
 
     <aside class="log" aria-labelledby="log-h">
-      <div class="ch"><h2 id="log-h">대화</h2><span class="ch-n" id="proxy-st"></span></div>
+      <div class="ch"><h2 id="log-h" data-t>대화</h2><span class="ch-n" id="proxy-st"></span></div>
       <div class="feed" id="feed" role="log" aria-labelledby="log-h" tabindex="0"></div>
     </aside>
 
-    <div class="blank" id="blank"><b class="wm">Matryoshka</b><p id="blank-text">불러오는 중…</p></div>
+    <div class="blank" id="blank"><b class="wm">Matryoshka</b><p id="blank-text" data-t>불러오는 중…</p></div>
   </div>
 
   <script type="module" src="/app.js"></script>

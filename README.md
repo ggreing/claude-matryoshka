@@ -14,7 +14,7 @@ Several agents build at once, you watch the app take shape in your browser,<br>a
 </p>
 
 <p align="center"><img src="docs/assets/gif/build.gif" width="100%" alt="Seven agents building one screen at once in the workspace"></p>
-<p align="center"><sub>A real Claude Code session with ten agents set: seven pieces of one screen built at the same time. Each save is drawn as it is written, and each agent's pointer goes to what it changed. (The workspace is in Korean for now.)</sub></p>
+<p align="center"><sub>A real Claude Code session with ten agents set: seven pieces of one screen built at the same time. Each save is drawn as it is written, and each agent's pointer goes to what it changed.</sub></p>
 
 ## Why
 
@@ -120,7 +120,7 @@ mkdir my-app && cd my-app && claude
 /matryoshka:start "a reservation site for a neighborhood bakery, keep it simple"
 ```
 
-The workspace opens as its own window if Chrome or Edge is installed, otherwise as a browser tab. To keep the terminal quiet while you watch the browser, allow file edits and Matryoshka's tools once, or put this in the project's `.claude/settings.json` (the plugin never changes your settings):
+The workspace opens as its own window if Chrome or Edge is installed, otherwise as a browser tab. It speaks your browser's language (English, Korean, Japanese or Simplified Chinese); switch it at the top right. To keep the terminal quiet while you watch the browser, allow file edits and Matryoshka's tools once, or put this in the project's `.claude/settings.json` (the plugin never changes your settings):
 
 ```json
 {
@@ -153,7 +153,6 @@ Matryoshka runs inside your Claude Code session. It does not ask for, read or st
 ## Limits
 
 - Tried live on small, similar requests only, and every measured run was on Linux.
-- The workspace is in Korean.
 - A pointer moves when an edit happens, not in between; an agent writing its next change stands still for a while.
 - Checks catch what breaks, not what is wrong. An app that runs but does the wrong thing is yours to notice.
 - The app's server is for building on your computer: its login is pretend, and it is not meant to go online.

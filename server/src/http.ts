@@ -22,6 +22,8 @@ const STATIC_FILES: Record<string, string> = {
   '/': 'index.html',
   '/index.html': 'index.html',
   '/app.js': 'app.js',
+  '/i18n.js': 'i18n.js',
+  '/strings.js': 'strings.js',
   '/style.css': 'style.css',
   '/fonts/PretendardVariable.woff2': 'fonts/PretendardVariable.woff2',
 };

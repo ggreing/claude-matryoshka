@@ -58,6 +58,7 @@ describe.skipIf(!playwright)('the app in the workspace', () => {
     const page = await browser.newPage({
       viewport: { width, height },
       deviceScaleFactor: shots ? 2 : 1,
+      locale: 'ko-KR',
       ...(videos ? { recordVideo: { dir: videos, size: { width, height } } } : {}),
     });
     pages.push(page);

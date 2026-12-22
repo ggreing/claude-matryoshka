@@ -70,7 +70,7 @@ node bench/check-url.mjs --task bakery --url http://127.0.0.1:5173
 node bench/run.mjs --task bakery --condition baseline
 node bench/run.mjs --task bakery --condition matryoshka
 ```
-결과는 `bench/runs/<시각>-<과제>-<조건>-r<n>/`에 남는다: `result.json`(요청, 판정, 시간, 금액), `session.jsonl`(Claude Code의 출력 전부), `app/`(만들어진 앱). `bench/runs/`는 커밋하지 않는다.
+결과는 저장소 옆 폴더 `../matryoshka-bench-runs/<시각>-<과제>-<조건>-r<n>/`에 남는다: `result.json`(요청, 판정, 시간, 금액), `session.jsonl`(Claude Code의 출력 전부), `app/`(만들어진 앱), `video/`(판정하는 화면과 작업 화면의 녹화). 저장소 안에는 두지 않는다. Matryoshka 조건은 이 저장소를 `--plugin-dir`로 쓰는데, Claude Code는 플러그인 폴더 안의 파일 편집을 민감한 파일로 보고 거절한다(첫 판에서 이 때문에 앱이 하나도 만들어지지 않았다).
 
 ### 3. 작은 벤치마크
 ```bash

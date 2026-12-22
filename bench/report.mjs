@@ -1,8 +1,8 @@
 #!/usr/bin/env node
 /**
- * Read every bench/runs/<run>/result.json and print the results as a Markdown table.
+ * Read every <runs>/<run>/result.json and print the results as a Markdown table.
  *
- *   node bench/report.mjs [--runs bench/runs]
+ *   node bench/report.mjs [--runs ../matryoshka-bench-runs]
  *
  * The headline (PLANNING.md 12.2): revision-request reduction
  *   (baseline requests - matryoshka requests) / baseline requests
@@ -97,7 +97,7 @@ export function markdown(runs) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
-  const { values } = parseArgs({ options: { runs: { type: 'string', default: path.join(import.meta.dirname, 'runs') } } });
+  const { values } = parseArgs({ options: { runs: { type: 'string', default: path.join(import.meta.dirname, '..', '..', 'matryoshka-bench-runs') } } });
   const runs = loadRuns(values.runs);
   if (runs.length === 0) console.log(`No finished runs in ${values.runs}.`);
   else console.log(markdown(runs));

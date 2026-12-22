@@ -37,8 +37,8 @@ describe.skipIf(!playwright)('the workspace in a browser', () => {
   });
 
   /** Open the workspace. Anything the page complains about (script errors, blocked styles) is collected. */
-  async function open(width = 1440, height = 900) {
-    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: shots ? 2 : 1 });
+  async function open(width = 1440, height = 900, locale = 'ko-KR') {
+    const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: shots ? 2 : 1, locale });
     pages.push(page);
     page.setDefaultTimeout(5000);
     const seen: string[] = (problems = []);
@@ -401,6 +401,42 @@ describe.skipIf(!playwright)('the workspace in a browser', () => {
       expect(problems, `${width}px`).toEqual([]);
       await page.close();
     }
+  });
+
+  it("speaks the browser's language, fits in it, and keeps the one picked", async () => {
+    s = await scene({ agents: 10 });
+    // Words the workspace itself shows: not the request, the plan or what agents say, which are the user's.
+    const chrome = (page: any) =>
+      page.evaluate(() =>
+        ['.top-r > :not(#lang)', '.tl-h > :not(#lead):not(#waitlist)', '#tabs', '.pb-top', '.pb-foot', '#mine-h', '#log-h', '.tl-cap', '.composer', '.dmore', '#memo-n', '#low']
+          .flatMap((q) => [...document.querySelectorAll(q)])
+          .map((el) => `${(el as HTMLElement).innerText} ${el.getAttribute('title') ?? ''} ${el.getAttribute('aria-label') ?? ''} ${el.getAttribute('placeholder') ?? ''}`)
+          .join(' '),
+      );
+    const finish = { 'en-US': 'Finish', 'ja-JP': '完了', 'zh-CN': '完成' } as const;
+    for (const [locale, word] of Object.entries(finish)) {
+      for (const width of [1440, 760]) {
+        const page = await open(width, 900, locale);
+        expect(await page.getAttribute('html', 'lang'), locale).toBe(locale === 'zh-CN' ? 'zh-CN' : locale.slice(0, 2));
+        expect(await page.textContent('#finish'), locale).toBe(word);
+        expect(await chrome(page), `${locale}: Korean left in the workspace's own words`).not.toMatch(/[\uac00-\ud7a3]/);
+        expect(await fits(page), `${locale} ${width}px`).toEqual([]);
+        await shot(page, `lang-${locale}-${width}`);
+        expect(problems, locale).toEqual([]);
+        await page.close();
+      }
+    }
+    // Picked by hand, the language wins over the browser's and stays after a reload.
+    const page = await open(1440, 900, 'en-US');
+    await Promise.all([page.waitForURL(/lang=ko/), page.selectOption('#lang', 'ko')]);
+    await page.waitForSelector('#app[data-view="work"]');
+    expect(await page.textContent('#finish')).toBe('완료');
+    expect(await page.evaluate(() => localStorage.getItem('matryoshka.lang'))).toBe('ko');
+    await page.goto(s!.http.url);
+    await page.waitForSelector('#app[data-view="work"]');
+    expect(await page.textContent('#finish')).toBe('완료');
+    expect(problems).toEqual([]);
+    await page.close();
   });
 
   it('says so when the connection is lost, and keeps what was on screen', async () => {
