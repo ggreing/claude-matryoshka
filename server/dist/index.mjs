@@ -36718,7 +36718,24 @@ import path2 from "node:path";
 var MIN_AGENTS = 1;
 var MAX_AGENTS = 20;
 var DEFAULT_AGENTS = 10;
-var WORKER_FILES = ["src/api/contract.ts", "src/api/client.ts", "src/api/http.ts", "backend/main.ts", "backend/db.ts", "backend/schema.sql", "backend/seed.ts"];
+var WORKER_FILES = [
+  "src/api/contract.ts",
+  "src/api/client.ts",
+  "src/api/http.ts",
+  "backend/main.ts",
+  "backend/db.ts",
+  "backend/schema.sql",
+  "backend/seed.ts",
+  // The kit every piece of a 3D scene is built from.
+  "src/three/index.ts",
+  "src/three/Stage.tsx",
+  "src/three/scroll.tsx",
+  "src/three/materials.tsx",
+  "src/three/parts.tsx",
+  "src/three/shapes.ts",
+  "src/three/motion.ts",
+  "src/three/where.ts"
+];
 
 // server/src/record.ts
 var IDLE_GAP_MS = 2 * 6e4;
@@ -39032,6 +39049,7 @@ var Preview = class extends EventEmitter2 {
     let copied = [];
     try {
       copied = this.copyTemplate();
+      if (options.scene) copied = [.../* @__PURE__ */ new Set([...copied, ...this.addScene()])];
       if (options.backend) copied = [...copied, ...this.addBackend()];
     } catch (err) {
       this.fail("start", `Could not copy the app template: ${message(err)}`);
@@ -39054,6 +39072,37 @@ var Preview = class extends EventEmitter2 {
     const pkg = readJson2(path5.join(projectDir2, "package.json"));
     if (!pkg || !dependsOn(pkg, "hono") || !dependsOn(pkg, "@hono/node-server")) return [];
     return copyTree(backendTemplateDir, projectDir2);
+  }
+  /**
+   * The app draws a 3D scene: put its packages (three.js, react-three-fiber) and its starting
+   * files in place. Only in a project still on the template's own packages: the dependencies
+   * in its package.json and its lockfile become the scene template's, which are the template's
+   * with those packages added. Anything else was chosen by the user and is left alone.
+   * Returns the files added or changed. An app that is already up is brought up again, so the
+   * new packages are installed.
+   */
+  addScene() {
+    const { projectDir: projectDir2, templateDir, sceneTemplateDir } = this.opts;
+    if (!sceneTemplateDir) return [];
+    const pkgFile = path5.join(projectDir2, "package.json");
+    const lockFile = path5.join(projectDir2, "package-lock.json");
+    const pkg = readJson2(pkgFile);
+    if (!pkg) return [];
+    const changed = [];
+    if (!dependsOn(pkg, "three")) {
+      const withScene = readJson2(path5.join(sceneTemplateDir, "package.json"));
+      const plain = hashOf(lockFile) === hashOf(path5.join(templateDir, "package-lock.json")) && sameDependencies(pkg, readJson2(path5.join(templateDir, "package.json")));
+      if (!plain || !withScene) return [];
+      fs5.writeFileSync(pkgFile, `${JSON.stringify({ ...pkg, dependencies: withScene.dependencies, devDependencies: withScene.devDependencies }, null, 2)}
+`);
+      fs5.copyFileSync(path5.join(sceneTemplateDir, "package-lock.json"), lockFile);
+      changed.push("package-lock.json", "package.json");
+    }
+    const copied = copyTree(sceneTemplateDir, projectDir2);
+    if (changed.length > 0 && (this.status === "installing" || this.status === "starting" || this.status === "ready")) {
+      void this.stop().then(() => this.start());
+    }
+    return [...changed, ...copied].sort();
   }
   /** Install if needed and bring the dev server up. Does nothing while that is already under way or done. */
   start() {
@@ -39110,7 +39159,7 @@ var Preview = class extends EventEmitter2 {
     return copyTree(templateDir, projectDir2);
   }
   async steps(run2) {
-    const { projectDir: projectDir2, templateDir } = this.opts;
+    const { projectDir: projectDir2, templateDir, sceneTemplateDir } = this.opts;
     const stale = () => run2 !== this.run;
     this.log = [];
     const node2 = this.opts.nodeVersion ?? process.versions.node;
@@ -39119,7 +39168,9 @@ var Preview = class extends EventEmitter2 {
     if (!pkg) return this.fail("not_vite", "There is no package.json in the project folder.");
     if (!dependsOn(pkg, "vite")) return this.fail("not_vite", "The package.json in the project folder does not use Vite.");
     const lock = hashOf(path5.join(projectDir2, "package-lock.json"));
-    const ours = lock !== null && lock === hashOf(path5.join(templateDir, "package-lock.json")) && sameDependencies(pkg, readJson2(path5.join(templateDir, "package.json")));
+    const ours = lock !== null && [templateDir, ...sceneTemplateDir ? [sceneTemplateDir] : []].some(
+      (dir) => lock === hashOf(path5.join(dir, "package-lock.json")) && sameDependencies(pkg, readJson2(path5.join(dir, "package.json")))
+    );
     const marker = path5.join(projectDir2, META, "preview.json");
     const installed = fs5.existsSync(path5.join(projectDir2, "node_modules", "vite", "package.json"));
     if (ours ? !installed || readJson2(marker)?.lock !== lock : !installed) {
@@ -39456,6 +39507,11 @@ function buildingPart(guide) {
   const at = guide.indexOf("## Building a piece");
   return at < 0 ? guide : guide.slice(at);
 }
+function sceneBuildingPart(guide) {
+  const at = guide.indexOf("## Building a piece of the scene");
+  return at < 0 ? guide : guide.slice(at);
+}
+var SCENE_NOTE = "The plan has a 3D scene, so its packages (three, @react-three/fiber, @react-three/postprocessing) and a scene kit are in place: src/three/ (Stage, CameraPath and scroll helpers, materials, parts, shapes). Only you may edit src/three/. The scene is built from that kit: read design_guide_3d before the tokens.";
 var agentNo = external_exports.number().int().min(1).max(MAX_AGENTS).describe("Your agent number, as given in the message that started you.");
 var timeoutSec = external_exports.number().int().min(1).optional().describe("How long this call may block. Default and maximum: 100.");
 function ok(value) {
@@ -39672,15 +39728,24 @@ function registerTools(plain, ctx) {
             what: external_exports.string().max(200).describe("What it does, in the user's language."),
             screens: external_exports.array(external_exports.string()).optional().describe("The screens that use it.")
           })
-        ).max(40).optional().describe("Only when the app has a server: each endpoint. Leave it out for an app that keeps everything in the browser.")
+        ).max(40).optional().describe("Only when the app has a server: each endpoint. Leave it out for an app that keeps everything in the browser."),
+        scene3d: external_exports.boolean().optional().describe("true only when the user asked for 3D: a 3D scene, WebGL, an interactive or immersive 3D page (see the planning skill). Leave it out otherwise.")
       }
     },
     (plan) => run(() => {
       project2.setPlan(plan);
       const stage = project2.snapshot().stage;
-      if (!plan.api?.length || !ctx.addBackend || !(stage === "design" || stage === "develop" || stage === "done")) return { ok: true };
-      const added = ctx.addBackend();
-      return added.length > 0 ? { ok: true, app: { added, note: BACKEND_NOTE } } : { ok: true };
+      if (!(stage === "design" || stage === "develop" || stage === "done")) return { ok: true };
+      const scene = plan.scene3d && ctx.addScene ? ctx.addScene() : [];
+      const backend = plan.api?.length && ctx.addBackend ? ctx.addBackend() : [];
+      const added = [...scene, ...backend];
+      if (added.length === 0) return { ok: true };
+      const guide = scene.length > 0 ? ctx.sceneGuide?.() : void 0;
+      return {
+        ok: true,
+        ...guide ? { design_guide_3d: guide } : {},
+        app: { added, note: [scene.length > 0 ? SCENE_NOTE : "", backend.length > 0 ? BACKEND_NOTE : ""].filter(Boolean).join(" ") }
+      };
     })
   );
   server2.registerTool(
@@ -39701,10 +39766,13 @@ function registerTools(plain, ctx) {
         };
       }
       const guide = stage === "design" ? ctx.designGuide?.() : void 0;
-      const withGuide = guide ? { design_guide: guide } : {};
+      const scene = project2.snapshot().plan?.scene3d === true;
+      const sceneGuide = stage === "design" && scene ? ctx.sceneGuide?.() : void 0;
+      const withGuide = { ...guide ? { design_guide: guide } : {}, ...sceneGuide ? { design_guide_3d: sceneGuide } : {} };
       if (stage !== "design" && stage !== "develop" || !ctx.beginPreview) return { ok: true, ...withGuide };
       const backend = (project2.snapshot().plan?.api?.length ?? 0) > 0;
-      const added = ctx.beginPreview({ backend });
+      const added = ctx.beginPreview({ backend, scene });
+      const withScene = added.some((f) => f.startsWith("src/three/"));
       const withServer = added.some((f) => f.startsWith("backend/"));
       const noServer = backend && !withServer && !fs7.existsSync(path7.join(project2.dir, "backend", "main.ts"));
       return {
@@ -39712,7 +39780,7 @@ function registerTools(plain, ctx) {
         ...withGuide,
         app: {
           added,
-          note: (added.length > 0 ? "The app template is now in the project folder (React, Vite, Tailwind). Build on these files. The server installs the packages and runs the dev server for the preview: do not run npm or a dev server, and do not add dependencies." : "Nothing was added: the project folder already has an app, which is used as it is. The server runs its dev server for the preview: do not run npm or a dev server.") + (withServer ? ` ${BACKEND_NOTE}` : "") + (noServer ? " The plan has an API, but no server was set up (this project's packages do not include the server's, or Node is older than 22.13): build the app without one, keeping its data in the browser (localStorage), and say so in the plan." : "")
+          note: (added.length > 0 ? "The app template is now in the project folder (React, Vite, Tailwind). Build on these files. The server installs the packages and runs the dev server for the preview: do not run npm or a dev server, and do not add dependencies." : "Nothing was added: the project folder already has an app, which is used as it is. The server runs its dev server for the preview: do not run npm or a dev server.") + (withScene ? ` ${SCENE_NOTE}` : "") + (withServer ? ` ${BACKEND_NOTE}` : "") + (noServer ? " The plan has an API, but no server was set up (this project's packages do not include the server's, or Node is older than 22.13): build the app without one, keeping its data in the browser (localStorage), and say so in the plan." : "")
         }
       };
     })
@@ -39819,7 +39887,13 @@ function registerTools(plain, ctx) {
     },
     ({ agent }) => run(() => {
       const guide = ctx.designGuide?.();
-      return { ...project2.join(agent), ...guide ? { design_guide: buildingPart(guide) } : {}, next: guide ? "Keep design_guide in mind for every piece and polish pass, then call next_task." : "Call next_task." };
+      const scene = project2.snapshot().plan?.scene3d ? ctx.sceneGuide?.() : void 0;
+      return {
+        ...project2.join(agent),
+        ...guide ? { design_guide: buildingPart(guide) } : {},
+        ...scene ? { design_guide_3d: sceneBuildingPart(scene) } : {},
+        next: guide ? `Keep design_guide${scene ? " and design_guide_3d" : ""} in mind for every piece and polish pass, then call next_task.` : "Call next_task."
+      };
     })
   );
   server2.registerTool(
@@ -39986,6 +40060,7 @@ var preview = process.env.MATRYOSHKA_PREVIEW === "off" ? null : new Preview({
   projectDir,
   templateDir: path8.resolve(here, "../../template"),
   backendTemplateDir: path8.resolve(here, "../../template-backend"),
+  sceneTemplateDir: path8.resolve(here, "../../template-3d"),
   runner: path8.resolve(here, "../preview/runner.mjs"),
   workspace: async () => new URL((await startUi()).url).origin,
   // A file that does not build is watched; it becomes a check task if it stays that way.
@@ -40019,12 +40094,19 @@ registerTools(server, {
   project,
   ensureUi: async () => (await startUi()).url,
   openBrowser: (url2) => openWorkspace(url2),
-  ...preview ? { beginPreview: (options) => preview.begin(options), addBackend: () => preview.addBackend() } : {},
+  ...preview ? { beginPreview: (options) => preview.begin(options), addBackend: () => preview.addBackend(), addScene: () => preview.addScene() } : {},
   ...trace ? { trace } : {},
   // Read when asked, from the plugin's own folder: the agents never have to open a file outside the project.
   designGuide: () => {
     try {
       return fs8.readFileSync(path8.resolve(here, "../../skills/build/design.md"), "utf8");
+    } catch {
+      return "";
+    }
+  },
+  sceneGuide: () => {
+    try {
+      return fs8.readFileSync(path8.resolve(here, "../../skills/build/design-3d.md"), "utf8");
     } catch {
       return "";
     }

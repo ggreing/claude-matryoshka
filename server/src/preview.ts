@@ -85,6 +85,8 @@ export interface PreviewOptions {
   onBuild?: (word: BuildWord) => void;
   /** The files an app with a server starts from (backend/, src/api/http.ts). */
   backendTemplateDir?: string;
+  /** The starting files of an app with a 3D scene, with a package.json and lockfile that add its packages to the template's. */
+  sceneTemplateDir?: string;
   onApi?: (word: ApiWord) => void;
 }
 
@@ -180,10 +182,11 @@ export class Preview extends EventEmitter {
    * Called when building begins. Puts the template in place at once (so the Worker can build on
    * its files right away) and starts the rest in the background. Returns the files it added.
    */
-  begin(options: { backend?: boolean } = {}): string[] {
+  begin(options: { backend?: boolean; scene?: boolean } = {}): string[] {
     let copied: string[] = [];
     try {
       copied = this.copyTemplate();
+      if (options.scene) copied = [...new Set([...copied, ...this.addScene()])];
       if (options.backend) copied = [...copied, ...this.addBackend()];
     } catch (err) {
       this.fail('start', `Could not copy the app template: ${message(err)}`);
@@ -208,6 +211,37 @@ export class Preview extends EventEmitter {
     const pkg = readJson(path.join(projectDir, 'package.json'));
     if (!pkg || !dependsOn(pkg, 'hono') || !dependsOn(pkg, '@hono/node-server')) return [];
     return copyTree(backendTemplateDir, projectDir);
+  }
+
+  /**
+   * The app draws a 3D scene: put its packages (three.js, react-three-fiber) and its starting
+   * files in place. Only in a project still on the template's own packages: the dependencies
+   * in its package.json and its lockfile become the scene template's, which are the template's
+   * with those packages added. Anything else was chosen by the user and is left alone.
+   * Returns the files added or changed. An app that is already up is brought up again, so the
+   * new packages are installed.
+   */
+  addScene(): string[] {
+    const { projectDir, templateDir, sceneTemplateDir } = this.opts;
+    if (!sceneTemplateDir) return [];
+    const pkgFile = path.join(projectDir, 'package.json');
+    const lockFile = path.join(projectDir, 'package-lock.json');
+    const pkg = readJson(pkgFile);
+    if (!pkg) return [];
+    const changed: string[] = [];
+    if (!dependsOn(pkg, 'three')) {
+      const withScene = readJson(path.join(sceneTemplateDir, 'package.json'));
+      const plain = hashOf(lockFile) === hashOf(path.join(templateDir, 'package-lock.json')) && sameDependencies(pkg, readJson(path.join(templateDir, 'package.json')));
+      if (!plain || !withScene) return [];
+      fs.writeFileSync(pkgFile, `${JSON.stringify({ ...pkg, dependencies: withScene.dependencies, devDependencies: withScene.devDependencies }, null, 2)}\n`);
+      fs.copyFileSync(path.join(sceneTemplateDir, 'package-lock.json'), lockFile);
+      changed.push('package-lock.json', 'package.json');
+    }
+    const copied = copyTree(sceneTemplateDir, projectDir);
+    if (changed.length > 0 && (this.status === 'installing' || this.status === 'starting' || this.status === 'ready')) {
+      void this.stop().then(() => this.start());
+    }
+    return [...changed, ...copied].sort();
   }
 
   /** Install if needed and bring the dev server up. Does nothing while that is already under way or done. */
@@ -273,7 +307,7 @@ export class Preview extends EventEmitter {
   }
 
   private async steps(run: number): Promise<void> {
-    const { projectDir, templateDir } = this.opts;
+    const { projectDir, templateDir, sceneTemplateDir } = this.opts;
     const stale = () => run !== this.run;
     this.log = [];
 
@@ -285,7 +319,12 @@ export class Preview extends EventEmitter {
     if (!dependsOn(pkg, 'vite')) return this.fail('not_vite', 'The package.json in the project folder does not use Vite.');
 
     const lock = hashOf(path.join(projectDir, 'package-lock.json'));
-    const ours = lock !== null && lock === hashOf(path.join(templateDir, 'package-lock.json')) && sameDependencies(pkg, readJson(path.join(templateDir, 'package.json')));
+    // The template's packages, or the template's with a 3D scene's.
+    const ours =
+      lock !== null &&
+      [templateDir, ...(sceneTemplateDir ? [sceneTemplateDir] : [])].some(
+        (dir) => lock === hashOf(path.join(dir, 'package-lock.json')) && sameDependencies(pkg, readJson(path.join(dir, 'package.json'))),
+      );
     const marker = path.join(projectDir, META, 'preview.json');
     const installed = fs.existsSync(path.join(projectDir, 'node_modules', 'vite', 'package.json'));
     // The template's packages are known and pinned, so the server installs them itself, and again

@@ -22,11 +22,15 @@ export interface ToolContext {
   /** With nothing to do for this long, the Worker stops waiting. */
   restAfterSec: number;
   /** Puts the app template in place (with the server's files when it has one) and starts installing and running it. Returns the files it added. */
-  beginPreview?: (options: { backend: boolean }) => string[];
+  beginPreview?: (options: { backend: boolean; scene: boolean }) => string[];
+  /** The plan became a 3D one after building began: put the scene's packages and starting files in place. Returns the files it added or changed. */
+  addScene?: () => string[];
   /** The plan got an API after building began: put the server's starting files in place. Returns the files it added. */
   addBackend?: () => string[];
   /** The design guide (skills/build/design.md): all of it for the Worker, its building part for the agents. */
   designGuide?: () => string;
+  /** The guide for an app with a 3D scene (skills/build/design-3d.md), given along with the design guide when the plan has one. */
+  sceneGuide?: () => string;
   /** Where each call is noted, with what it was given and the gist of what it answered. */
   trace?: Trace;
   now?: () => number;
@@ -43,6 +47,17 @@ export function buildingPart(guide: string): string {
   const at = guide.indexOf('## Building a piece');
   return at < 0 ? guide : guide.slice(at);
 }
+
+/** The same of the 3D guide: from "Building a piece of the scene" to the end. */
+export function sceneBuildingPart(guide: string): string {
+  const at = guide.indexOf('## Building a piece of the scene');
+  return at < 0 ? guide : guide.slice(at);
+}
+
+/** What the Worker is told when a 3D scene's files are put in place. The 3D guide says the rest. */
+const SCENE_NOTE =
+  'The plan has a 3D scene, so its packages (three, @react-three/fiber, @react-three/postprocessing) and a scene kit are in place: src/three/ (Stage, CameraPath and scroll helpers, materials, parts, shapes). ' +
+  'Only you may edit src/three/. The scene is built from that kit: read design_guide_3d before the tokens.';
 
 const agentNo = z.number().int().min(1).max(MAX_AGENTS).describe('Your agent number, as given in the message that started you.');
 const timeoutSec = z.number().int().min(1).optional().describe('How long this call may block. Default and maximum: 100.');
@@ -326,16 +341,28 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
           .max(40)
           .optional()
           .describe('Only when the app has a server: each endpoint. Leave it out for an app that keeps everything in the browser.'),
+        scene3d: z
+          .boolean()
+          .optional()
+          .describe('true only when the user asked for 3D: a 3D scene, WebGL, an interactive or immersive 3D page (see the planning skill). Leave it out otherwise.'),
       },
     },
     (plan) =>
       run(() => {
         project.setPlan(plan);
         const stage = project.snapshot().stage;
-        // The API came after building began: the server's files are put in place now.
-        if (!plan.api?.length || !ctx.addBackend || !(stage === 'design' || stage === 'develop' || stage === 'done')) return { ok: true };
-        const added = ctx.addBackend();
-        return added.length > 0 ? { ok: true, app: { added, note: BACKEND_NOTE } } : { ok: true };
+        if (!(stage === 'design' || stage === 'develop' || stage === 'done')) return { ok: true };
+        // The API, or the 3D scene, came after building began: their files are put in place now.
+        const scene = plan.scene3d && ctx.addScene ? ctx.addScene() : [];
+        const backend = plan.api?.length && ctx.addBackend ? ctx.addBackend() : [];
+        const added = [...scene, ...backend];
+        if (added.length === 0) return { ok: true };
+        const guide = scene.length > 0 ? ctx.sceneGuide?.() : undefined;
+        return {
+          ok: true,
+          ...(guide ? { design_guide_3d: guide } : {}),
+          app: { added, note: [scene.length > 0 ? SCENE_NOTE : '', backend.length > 0 ? BACKEND_NOTE : ''].filter(Boolean).join(' ') },
+        };
       }),
   );
 
@@ -359,10 +386,13 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
         }
         // The look is decided at the start of the design stage: the Worker gets the whole guide then.
         const guide = stage === 'design' ? ctx.designGuide?.() : undefined;
-        const withGuide = guide ? { design_guide: guide } : {};
+        const scene = project.snapshot().plan?.scene3d === true;
+        const sceneGuide = stage === 'design' && scene ? ctx.sceneGuide?.() : undefined;
+        const withGuide = { ...(guide ? { design_guide: guide } : {}), ...(sceneGuide ? { design_guide_3d: sceneGuide } : {}) };
         if ((stage !== 'design' && stage !== 'develop') || !ctx.beginPreview) return { ok: true, ...withGuide };
         const backend = (project.snapshot().plan?.api?.length ?? 0) > 0;
-        const added = ctx.beginPreview({ backend });
+        const added = ctx.beginPreview({ backend, scene });
+        const withScene = added.some((f) => f.startsWith('src/three/'));
         const withServer = added.some((f) => f.startsWith('backend/'));
         // Asked for, and not there: a project whose packages do not include the server's, or a Node too old for it.
         const noServer = backend && !withServer && !fs.existsSync(path.join(project.dir, 'backend', 'main.ts'));
@@ -375,6 +405,7 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
               (added.length > 0
                 ? 'The app template is now in the project folder (React, Vite, Tailwind). Build on these files. The server installs the packages and runs the dev server for the preview: do not run npm or a dev server, and do not add dependencies.'
                 : 'Nothing was added: the project folder already has an app, which is used as it is. The server runs its dev server for the preview: do not run npm or a dev server.') +
+              (withScene ? ` ${SCENE_NOTE}` : '') +
               (withServer ? ` ${BACKEND_NOTE}` : '') +
               (noServer
                 ? " The plan has an API, but no server was set up (this project's packages do not include the server's, or Node is older than 22.13): build the app without one, keeping its data in the browser (localStorage), and say so in the plan."
@@ -518,7 +549,13 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
     ({ agent }) =>
       run(() => {
         const guide = ctx.designGuide?.();
-        return { ...project.join(agent), ...(guide ? { design_guide: buildingPart(guide) } : {}), next: guide ? 'Keep design_guide in mind for every piece and polish pass, then call next_task.' : 'Call next_task.' };
+        const scene = project.snapshot().plan?.scene3d ? ctx.sceneGuide?.() : undefined;
+        return {
+          ...project.join(agent),
+          ...(guide ? { design_guide: buildingPart(guide) } : {}),
+          ...(scene ? { design_guide_3d: sceneBuildingPart(scene) } : {}),
+          next: guide ? `Keep design_guide${scene ? ' and design_guide_3d' : ''} in mind for every piece and polish pass, then call next_task.` : 'Call next_task.',
+        };
       }),
   );
 

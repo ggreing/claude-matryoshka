@@ -30,6 +30,7 @@
     "server/ui/",
     "template/",
     "template-backend/",
+    "template-3d/",
     "README.md",
     "LICENSE"
   ],

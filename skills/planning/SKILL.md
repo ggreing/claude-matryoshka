@@ -26,6 +26,8 @@ The app is a React front end (Vite, Tailwind). It gets a small server of its own
 - `data`: what it keeps, one line per kind of thing, in the user's words ("예약: 이름, 전화번호, 받을 날, 빵과 개수").
 - `api`: each endpoint the screens call, `{ method, path, what, screens }`. Paths start with `/api/`, and the first part after it names the group (`/api/bookings`, `/api/bookings/:id`): each group becomes one file the agents build. Keep it to what the screens need; a first version rarely needs more than eight.
 
+Set `scene3d: true` in the plan only when the user asked for 3D in so many words: a 3D scene, WebGL, three.js, an interactive or immersive 3D page, "like those award-winning 3D sites". Such an app is one long page over a 3D scene, so plan one screen with three to five chapters, and say in the summary what the scene shows. A request that only wants to look modern, polished or animated is not 3D: leave it out.
+
 The server runs on the user's computer only, with a SQLite file. So:
 
 - **Login is pretend**: a name or a phone number typed in, kept in the browser and sent along. No passwords, no real accounts. Say so in `excluded` ("실제 로그인과 비밀번호"). The same goes for anything that keeps people out, such as an owner's page behind a code: every file of the app, screens included, can be read by whoever opens it, so such a code keeps no one out. Write in the plan, and have the screen say, that it is a test code and what it is ("시험용 코드: 1234").

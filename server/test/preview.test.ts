@@ -7,7 +7,7 @@ import { startHttp } from '../src/http.js';
 import { appBrowserCandidates, findAppBrowser, openMode, tabCommand } from '../src/open.js';
 import { nodeRunsVite, Preview, type PreviewOptions, type PreviewSnapshot } from '../src/preview.js';
 import { Project } from '../src/store.js';
-import { FakePreview, templateDir } from './scenario.js';
+import { FakePreview, sceneTemplateDir, templateDir } from './scenario.js';
 import { parseAst } from 'vite';
 // @ts-expect-error plain JS module without types
 import { bridgeSource, mark } from '../preview/runner.mjs';
@@ -155,6 +155,40 @@ describe('marking what each file draws', () => {
     expect(mark(parse, out, 'src/screens/Home.tsx')).toBeNull();
   });
 
+  it('marks the things of a 3D scene on the things themselves, after whatever else they are given', () => {
+    const code = [
+      'export function Crystal({ at }: { at: [number, number, number] }) {',
+      '  return (',
+      '    <group position={at} userData={{ kind: "ice" }}>',
+      '      <mesh>',
+      '        <octahedronGeometry args={[1, 0]} />',
+      '        <meshPhysicalMaterial transmission={1} />',
+      '      </mesh>',
+      '      <Html><p>얼음</p></Html>',
+      '    </group>',
+      '  );',
+      '}',
+      '',
+    ].join('\n');
+    const out = mark(parse, code, 'src/scene/Crystal.tsx')!.code as string;
+    expect(out.split('\n')).toEqual([
+      'export function Crystal({ at }: { at: [number, number, number] }) {',
+      '  return (',
+      // Not an element of the page: no attribute, but userData.mx, which the scene's renderer sets.
+      '    <group position={at} userData={{ kind: "ice" }} userData-mx="src/scene/Crystal.tsx:3:9" >',
+      '      <mesh userData-mx="src/scene/Crystal.tsx:4:7">',
+      '        <octahedronGeometry args={[1, 0]}  userData-mx="src/scene/Crystal.tsx:5:5" />',
+      '        <meshPhysicalMaterial transmission={1}  userData-mx="src/scene/Crystal.tsx:6:6" />',
+      '      </mesh>',
+      '      <Html data-mx-at="src/scene/Crystal.tsx:8:8"><p data-mx="src/scene/Crystal.tsx:8:8">얼음</p></Html>',
+      '    </group>',
+      '  );',
+      '}',
+      '',
+    ]);
+    expect(mark(parse, out, 'src/scene/Crystal.tsx')).toBeNull();
+  });
+
   it('leaves alone a file with nothing to mark, and one that cannot be read yet', () => {
     expect(mark(parse, 'export const price = 3200;\n', 'src/data.tsx')).toBeNull();
     expect(mark(parse, 'export function A() {\n  return <div className="half', 'src/A.tsx')).toBeNull();
@@ -207,6 +241,52 @@ describe('the app preview', () => {
       expect(version, name).toMatch(/^\d+\.\d+\.\d+$/);
       expect(lock.packages[`node_modules/${name}`].version, name).toBe(version);
     }
+  });
+
+  it('adds the packages and the kit of a 3D scene, and only to a project that is still on the template\'s own packages', async () => {
+    const scene = JSON.parse(fs.readFileSync(path.join(sceneTemplateDir, 'package.json'), 'utf8'));
+    const plain = JSON.parse(fs.readFileSync(path.join(templateDir, 'package.json'), 'utf8'));
+    const lock = JSON.parse(fs.readFileSync(path.join(sceneTemplateDir, 'package-lock.json'), 'utf8'));
+    // The scene template is the template with exactly these on top, pinned the same way.
+    const all = { ...scene.dependencies, ...scene.devDependencies } as Record<string, string>;
+    const more = Object.keys(all).filter((name) => !({ ...plain.dependencies, ...plain.devDependencies } as Record<string, string>)[name]);
+    expect(more.sort()).toEqual(['@react-three/fiber', '@react-three/postprocessing', '@types/three', 'postprocessing', 'three']);
+    for (const [name, version] of Object.entries({ ...plain.dependencies, ...plain.devDependencies })) expect(all[name], name).toBe(version);
+    for (const [name, version] of Object.entries(all)) {
+      expect(version, name).toMatch(/^\d+\.\d+\.\d+$/);
+      expect(lock.packages[`node_modules/${name}`].version, name).toBe(version);
+    }
+
+    // From the start: the files are there when begin() returns, and one install brings both.
+    const dir = folder();
+    const { preview } = make(dir, { sceneTemplateDir });
+    const added = preview.begin({ scene: true });
+    expect(added).toEqual(expect.arrayContaining(['package.json', 'src/three/Stage.tsx', 'src/three/index.ts', 'src/three/scroll.tsx', 'src/three/materials.tsx']));
+    const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    expect(pkg.dependencies.three).toBe(scene.dependencies.three);
+    expect(pkg.name).toBe(plain.name);
+    expect(fs.readFileSync(path.join(dir, 'package-lock.json'), 'utf8')).toBe(fs.readFileSync(path.join(sceneTemplateDir, 'package-lock.json'), 'utf8'));
+    await until(preview, 'ready');
+    expect(lines(dir, 'installs.log')).toEqual(['ok']);
+    // Asking again adds nothing.
+    expect(preview.addScene()).toEqual([]);
+
+    // Later, in an app that is already up: the packages change, so it is installed and brought up again.
+    const late = folder();
+    const second = make(late, { sceneTemplateDir });
+    second.preview.begin();
+    await until(second.preview, 'ready');
+    expect(second.preview.addScene()).toEqual(expect.arrayContaining(['package-lock.json', 'package.json', 'src/three/Stage.tsx']));
+    await expect.poll(() => lines(late, 'installs.log'), { timeout: 10_000 }).toEqual(['ok', 'ok']);
+    await until(second.preview, 'ready');
+
+    // A project with packages of its own choosing is left as it is.
+    const own = folder();
+    fs.writeFileSync(path.join(own, 'package.json'), JSON.stringify({ name: 'mine', dependencies: { vite: '6.0.0', react: '18.0.0' } }));
+    const third = make(own, { sceneTemplateDir });
+    expect(third.preview.addScene()).toEqual([]);
+    expect(JSON.parse(fs.readFileSync(path.join(own, 'package.json'), 'utf8')).dependencies.three).toBeUndefined();
+    expect(fs.existsSync(path.join(own, 'src/three'))).toBe(false);
   });
 
   it('never writes over what is already in the folder', async () => {

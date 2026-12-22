@@ -28,6 +28,10 @@ Write these yourself, **with the Write and Edit tools, not with shell commands**
 
 Nothing is sized to the height of the window (`h-screen`, `min-h-screen`, `100vh`): the workspace shows every page at its full height, and such a part would stretch with it. Say so in the shared instructions.
 
+### An app with a 3D scene
+
+When the plan has `scene3d`, the answer of `set_stage` for design also carries `design_guide_3d`, and `added` has the scene kit in `src/three/` (three.js through React Three Fiber, already installed). Read the guide before step 1: it says how to write the scene's direction, how the scene is split into pieces (`src/scene/<Thing>.tsx`, each with an empty named group as its placeholder), and what the screen file holds. The page's chapters are one window tall there (`min-h-[100svh]`), the one exception to the rule above; the workspace shows such an app in a frame of a window's height. The agents get the guide's rules for building a piece of the scene when they join.
+
 ### An app with a server
 
 When the plan has an `api`, `set_stage` also puts the server's base in place (its `note` says so): `backend/main.ts` (answers each `backend/routes/<group>.ts` at `/api/<group>`), `backend/db.ts` (`db`, a SQLite database in `.data/app.db`), `backend/schema.sql`, `backend/seed.ts`, and `src/api/http.ts` (`api(method, path, body)` for the screens). The dev server runs the server beside the app, sends `/api` to it, and starts it again whenever one of its files changes. The user sees every request in the workspace's API tab. Do not run it yourself.

@@ -1,0 +1,104 @@
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { Bloom, EffectComposer, Noise, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing';
+import { ToneMappingMode } from 'postprocessing';
+import { type ReactNode, useEffect } from 'react';
+import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { stepScroll } from './scroll';
+
+export interface StageProps {
+  children: ReactNode;
+  /** The colour of empty space, and of the haze that far things fade into. */
+  background?: string;
+  /** Where the haze starts and where nothing is seen any more, in scene units. `false` for none. */
+  haze?: [near: number, far: number] | false;
+  /** How brightly the picture is developed. 1 is neutral. */
+  exposure?: number;
+  /** How much the soft studio light around the scene adds. Reflections on glass, ice and metal come from it. */
+  surround?: number;
+  /** Glow around the brightest things. 0 turns it off. */
+  bloom?: number;
+  /** Film grain, 0 to 0.08. */
+  grain?: number;
+  /** Darkening toward the corners, 0 to 1. */
+  vignette?: number;
+  /** The lens, in degrees. 28 to 38 reads as a product shot, 45 and up as a wide space. */
+  lens?: number;
+}
+
+/**
+ * The app's one 3D canvas: it fills the window and stays put behind the page while the page
+ * scrolls over it. Put the things of the scene inside it, and the page's own sections after it.
+ * Whatever is laid over the scene must have no background of its own, or it hides the scene.
+ *
+ *   <Stage background="#05070b" haze={[8, 24]}>
+ *     <Lighting />
+ *     <CameraPath stops={[...]} />
+ *     <Crystals />
+ *   </Stage>
+ */
+export function Stage({ children, background = '#06080c', haze = [9, 26], exposure = 1, surround = 0.6, bloom = 0.7, grain = 0.03, vignette = 0.5, lens = 35, ...rest }: StageProps) {
+  return (
+    <Canvas
+      style={{ position: 'fixed', inset: 0, zIndex: -10 }}
+      dpr={[1, 1.75]}
+      camera={{ position: [0, 0.6, 8], fov: lens, near: 0.1, far: 120 }}
+      gl={{ antialias: false, powerPreference: 'high-performance' }}
+      // The page lies over the canvas, so presses and the mouse are listened for on the page.
+      eventSource={typeof document === 'undefined' ? undefined : document.body}
+      eventPrefix="client"
+      {...rest}
+    >
+      <color attach="background" args={[background]} />
+      {haze ? <fog attach="fog" args={[background, haze[0], haze[1]]} /> : null}
+      <Surround amount={surround} />
+      <Clock />
+      {children}
+      <EffectComposer multisampling={0}>
+        <Bloom intensity={bloom} luminanceThreshold={1} luminanceSmoothing={0.2} mipmapBlur radius={0.75} />
+        <ToneMapping mode={ToneMappingMode.AGX} />
+        <SMAA />
+        <Noise opacity={grain} />
+        <Vignette darkness={vignette} offset={0.28} />
+      </EffectComposer>
+      <Exposure value={exposure} />
+    </Canvas>
+  );
+}
+
+/** A soft studio around the scene, made in code: nothing is downloaded. */
+function Surround({ amount }: { amount: number }) {
+  const gl = useThree((s) => s.gl);
+  const scene = useThree((s) => s.scene);
+  useEffect(() => {
+    const maker = new THREE.PMREMGenerator(gl);
+    const room = new RoomEnvironment();
+    const texture = maker.fromScene(room, 0.03).texture;
+    scene.environment = texture;
+    return () => {
+      scene.environment = null;
+      texture.dispose();
+      room.dispose();
+      maker.dispose();
+    };
+  }, [gl, scene]);
+  useEffect(() => {
+    scene.environmentIntensity = amount;
+  }, [scene, amount]);
+  return null;
+}
+
+function Exposure({ value }: { value: number }) {
+  const gl = useThree((s) => s.gl);
+  useEffect(() => {
+    gl.toneMappingExposure = value;
+  }, [gl, value]);
+  return null;
+}
+
+/** Follows the page's scroll once a frame, before anything else moves. */
+function Clock() {
+  useFrame((_, delta) => stepScroll(delta), -100);
+  return null;
+}
+

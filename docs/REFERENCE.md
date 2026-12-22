@@ -98,6 +98,7 @@ To see what the server is asked, set `MATRYOSHKA_TRACE=1`. It then writes one li
 | `server/src/record.ts` | Builds the record of a run from the activity log |
 | `server/src/trace.ts` | The request trace, off unless asked for |
 | `template/` | The app every project starts from: React 19, Vite 8, Tailwind 4, TypeScript, every version pinned, with a small router and a list of screens |
+| `template-3d/` | What an app gets when its plan has a 3D scene: three.js, React Three Fiber and post-processing pinned on top of the template's packages, and the scene kit in `src/three/` (stage, camera path, materials, parts, shapes, motion). |
 | `template-backend/` | The server an app gets when its plan has an API: Hono routes under `backend/routes/`, a SQLite database rebuilt from `schema.sql` and `seed.ts` when the schema changes, local only |
 | `server/src/preview.ts` | Copies the template, installs it, runs and stops the dev server, and reports why when it cannot |
 | `server/preview/runner.mjs` | The separate process that runs the project's own Vite, marks each element with the file and lines it came from, adds the page's side of the conversation with the workspace, and reports failed builds, saves and errors on the page. It also runs the app's server, restarts it when its files change, and keeps each request the app sends to it |

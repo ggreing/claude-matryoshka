@@ -27,6 +27,7 @@ const root = path.resolve(import.meta.dirname, '../..');
 export const templateDir = path.join(root, 'template');
 export const runner = path.join(root, 'server/preview/runner.mjs');
 export const backendTemplateDir = path.join(root, 'template-backend');
+export const sceneTemplateDir = path.join(root, 'template-3d');
 
 /** The bakery's server, as the plan says it (with `backend`). */
 export const BACKEND_PLAN = {

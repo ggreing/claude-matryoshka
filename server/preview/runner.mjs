@@ -47,7 +47,7 @@ async function stop(code) {
 const BRIDGE_PATH = '/@matryoshka/bridge.js';
 
 /** The page's side of the conversation with the workspace. Runs in the app, only inside the workspace's frame. */
-export function bridgeSource(workspaceOrigin) {
+export function bridgeSource(workspaceOrigin, options = {}) {
   let allowed = [];
   try {
     const url = new URL(workspaceOrigin);
@@ -190,8 +190,45 @@ if (window.parent !== window && ALLOWED.length > 0) {
       post({ type: 'look', id: message.id, ...look(list(message.targets, 60), list(message.marks, 200)) });
     } else if (message.type === 'pick') {
       setPicking(message.on === true);
+    } else if (message.type === 'window') {
+      setWindowed(message.on === true);
+    } else if (message.type === 'scroll') {
+      if (!windowed || !Number.isFinite(message.y)) return;
+      toldY = Math.max(0, Math.round(message.y));
+      window.scrollTo({ top: toldY, left: 0, behavior: 'instant' });
     }
   });
+
+  // ---- shown as a window
+  //
+  // The workspace normally makes the frame as tall as the page and scrolls past it. A page with
+  // a part fixed to the window (a 3D scene behind the page) is shown in a frame of a window's
+  // height instead. The workspace still does the scrolling, so that what it draws over the page
+  // keeps its place: it says how far, and the page is put there. The page is not scrolled by the
+  // mouse here; when it moves by itself (a press that scrolls to a part), the workspace is told.
+  let windowed = false;
+  let toldY = 0;
+  let still = null;
+  const setWindowed = (on) => {
+    windowed = on;
+    if (on && !still) {
+      still = document.createElement('style');
+      still.textContent = 'html { overflow: hidden !important; }';
+    }
+    if (on) document.head.appendChild(still);
+    else if (still) still.remove();
+    lastHeight = -1;
+    report();
+  };
+  window.addEventListener(
+    'scroll',
+    () => {
+      if (!windowed) return;
+      const y = Math.round(window.scrollY);
+      if (Math.abs(y - toldY) > 1) post({ type: 'scrolled', y });
+    },
+    { passive: true },
+  );
 
   // ---- pointing at things: the workspace's memo mode
   //
@@ -243,8 +280,173 @@ if (window.parent !== window && ALLOWED.length > 0) {
   };
   const describe = (el) => ({ source: origin(el), tag: el.localName, as: kind(el), text: words(el), box: boxOf(el) });
 
+  // ---- a 3D scene (react-three-fiber)
+  //
+  // The things of a scene are not elements of the page. Each says where it came from in
+  // userData.mx (see the dev server's marking), and where it is on the page is worked out
+  // from the scene's camera. three.js is never imported here: its classes are taken from the
+  // scene's own objects, so this is the same three.js the app runs.
+  let roots3d = null;
+  const SOURCE = /^(.*):([0-9]+):([0-9]+)$/;
+  const scenes3d = () => {
+    const out = [];
+    if (!roots3d) return out;
+    roots3d.forEach((root, canvas) => {
+      try {
+        const state = root.store.getState();
+        if (canvas && canvas.isConnected && state && state.scene && state.camera) out.push({ canvas, scene: state.scene, camera: state.camera, state });
+      } catch (err) {}
+    });
+    return out;
+  };
+  // Where it is used, when a part passed that on (userData.mxAt), before where it is written.
+  const mark3 = (o) => {
+    const data = o.userData || {};
+    const value = typeof data.mxAt === 'string' && SOURCE.test(data.mxAt) ? data.mxAt : data.mx;
+    return typeof value === 'string' && SOURCE.test(value) ? value : null;
+  };
+  const shown3 = (o) => {
+    for (let p = o; p; p = p.parent) if (p.visible === false) return false;
+    return true;
+  };
+  const inScene3 = (o) => {
+    let top = o;
+    while (top.parent) top = top.parent;
+    return scenes3d().some((sc) => sc.scene === top);
+  };
+  const tag3 = (o) => 'three-' + (String(o.type || 'object').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 20) || 'object');
+  let Box3 = null;
+  const box3Class = (scene) => {
+    if (Box3) return Box3;
+    scene.traverse((o) => {
+      if (Box3 || !o.geometry || typeof o.geometry.computeBoundingBox !== 'function') return;
+      if (!o.geometry.boundingBox) o.geometry.computeBoundingBox();
+      if (o.geometry.boundingBox) Box3 = o.geometry.boundingBox.constructor;
+    });
+    return Box3;
+  };
+  /** Where a thing of a scene is in the window: the box around it as the camera sees it, cut to the canvas. Null when it is out of sight. */
+  const seen3 = (sc, o) => {
+    const B = box3Class(sc.scene);
+    if (!B || !shown3(o)) return null;
+    const rect = sc.canvas.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return null;
+    try {
+      const b = new B().setFromObject(o);
+      // A group with nothing in it yet (a piece's placeholder) still has a place: a small box where it stands.
+      if (b.isEmpty()) {
+        if (!o.isGroup && o.type !== 'Object3D') return null;
+        o.getWorldPosition(b.min);
+        b.max.copy(b.min).addScalar(0.2);
+        b.min.addScalar(-0.2);
+      }
+      const v = new sc.camera.position.constructor();
+      let x0 = Infinity;
+      let y0 = Infinity;
+      let x1 = -Infinity;
+      let y1 = -Infinity;
+      let front = 0;
+      for (let i = 0; i < 8; i++) {
+        v.set(i & 1 ? b.max.x : b.min.x, i & 2 ? b.max.y : b.min.y, i & 4 ? b.max.z : b.min.z).applyMatrix4(sc.camera.matrixWorldInverse);
+        // Behind the camera.
+        if (v.z > -0.0001) continue;
+        front += 1;
+        v.applyMatrix4(sc.camera.projectionMatrix);
+        x0 = Math.min(x0, v.x);
+        x1 = Math.max(x1, v.x);
+        y0 = Math.min(y0, v.y);
+        y1 = Math.max(y1, v.y);
+      }
+      if (front === 0) return null;
+      // Partly behind the camera: it reaches the edges of what is seen.
+      if (front < 8) {
+        x0 = -1;
+        y0 = -1;
+        x1 = 1;
+        y1 = 1;
+      }
+      x0 = Math.max(-1, x0);
+      y0 = Math.max(-1, y0);
+      x1 = Math.min(1, x1);
+      y1 = Math.min(1, y1);
+      if (x1 - x0 <= 0 || y1 - y0 <= 0) return null;
+      return [rect.left + ((x0 + 1) / 2) * rect.width, rect.top + ((1 - y1) / 2) * rect.height, rect.left + ((x1 + 1) / 2) * rect.width, rect.top + ((1 - y0) / 2) * rect.height];
+    } catch (err) {
+      return null;
+    }
+  };
+  /** Every thing of every scene that says where it came from. */
+  const things3 = () => {
+    const out = [];
+    for (const sc of scenes3d()) {
+      sc.scene.traverse((o) => {
+        const source = out.length < 600 ? mark3(o) : null;
+        if (source) out.push({ sc, o, source });
+      });
+    }
+    return out;
+  };
+  const describe3 = (t) => {
+    const b = seen3(t.sc, t.o);
+    const box = b ? [Math.round(b[0] + window.scrollX), Math.round(b[1] + window.scrollY), Math.round(b[2] - b[0]), Math.round(b[3] - b[1])] : [0, 0, 0, 0];
+    return { source: t.source, tag: tag3(t.o), as: 'object', text: String(t.o.name || '').replace(GAPS, ' ').trim().slice(0, 60), box };
+  };
+  const CLEAR = /^transparent$|^rgba[(][^)]*,[ ]*0[)]$|[/][ ]*0[)]$/;
+  /** The thing of a scene under a point of the window, where nothing of the page covers the scene. */
+  const thingAt = (x, y) => {
+    const list = scenes3d();
+    if (list.length === 0) return null;
+    let sc = null;
+    for (const el of document.elementsFromPoint(x, y)) {
+      sc = list.find((s) => s.canvas === el) || null;
+      if (sc) break;
+      if (el === document.documentElement || el === document.body) continue;
+      // Words, a button or a picture over the scene are what was meant. An empty stretch of a section is not.
+      if (kind(el) !== 'area') return null;
+      const style = getComputedStyle(el);
+      if (style.backgroundImage !== 'none' || !CLEAR.test(style.backgroundColor)) return null;
+    }
+    // A scene that lies behind the page takes no presses itself (the page hands them on), so it
+    // is not among the elements at the point: then it is the one whose canvas is there.
+    if (!sc) {
+      sc = list.find((s) => {
+        const r = s.canvas.getBoundingClientRect();
+        return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom && getComputedStyle(s.canvas.parentElement || s.canvas).pointerEvents === 'none';
+      }) || null;
+    }
+    if (!sc) return null;
+    try {
+      const rect = sc.canvas.getBoundingClientRect();
+      const ray = new sc.state.raycaster.constructor();
+      // Dust and thin lines are caught only when the point is really on them.
+      if (ray.params.Points) ray.params.Points.threshold = 0.04;
+      if (ray.params.Line) ray.params.Line.threshold = 0.04;
+      ray.setFromCamera(new sc.state.pointer.constructor(((x - rect.left) / rect.width) * 2 - 1, 1 - ((y - rect.top) / rect.height) * 2), sc.camera);
+      for (const hit of ray.intersectObjects(sc.scene.children, true)) {
+        if (!shown3(hit.object)) continue;
+        for (let o = hit.object; o; o = o.parent) {
+          const source = mark3(o);
+          if (source) return { sc, o, source };
+        }
+      }
+    } catch (err) {}
+    return null;
+  };
+  // What a press or the mouse is on: a thing of a scene ({ o }) or an element of the page ({ el }).
+  const under = (event) => {
+    const thing = thingAt(event.clientX, event.clientY);
+    if (thing) return thing;
+    const el = marked(event.target);
+    return el ? { el } : null;
+  };
+  const sameThing = (a, b) => (a && b ? (a.o ? a.o === b.o : a.el === b.el) : a === b);
+  const describeThing = (t) => (t.o ? describe3(t) : describe(t.el));
+  const stillThere = (t) => (t.o ? inScene3(t.o) : t.el.isConnected);
+  ${options.three ? "import('@react-three/fiber').then((m) => { roots3d = m._roots || null; }).catch(() => {});" : ''}
+
   let picking = false;
   let hovered = null;
+  let moved3 = 0;
   let cross = null;
   const setPicking = (on) => {
     picking = on;
@@ -260,10 +462,16 @@ if (window.parent !== window && ALLOWED.length > 0) {
     'mousemove',
     (event) => {
       if (!picking) return;
-      const el = marked(event.target);
-      if (el === hovered) return;
-      hovered = el;
-      post({ type: 'hover', el: el ? describe(el) : null });
+      // Finding the thing of a scene under the mouse casts a ray: not on every move.
+      if (roots3d && roots3d.size > 0) {
+        const now = performance.now();
+        if (now - moved3 < 45) return;
+        moved3 = now;
+      }
+      const thing = under(event);
+      if (sameThing(thing, hovered)) return;
+      hovered = thing;
+      post({ type: 'hover', el: thing ? describeThing(thing) : null });
     },
     true,
   );
@@ -277,20 +485,24 @@ if (window.parent !== window && ALLOWED.length > 0) {
     event.preventDefault();
     event.stopImmediatePropagation();
     if (event.type !== 'click') return;
-    const el = marked(event.target);
+    const thing = under(event);
+    const el = thing && thing.el;
     const page = { w: document.documentElement.clientWidth, h: window.innerHeight };
-    if (!el) {
+    if (!thing) {
       post({ type: 'picked', el: null, x: Math.round(event.clientX + window.scrollX), y: Math.round(event.clientY + window.scrollY), ...page });
       return;
     }
-    const d = describe(el);
+    const d = describeThing(thing);
     // A press from the keyboard has no place of its own: the middle of the element.
     const mouse = event.detail > 0;
     const x = mouse ? event.clientX + window.scrollX : d.box[0] + d.box[2] / 2;
     const y = mouse ? event.clientY + window.scrollY : d.box[1] + d.box[3] / 2;
     const part = (v, from, size) => (size > 0 ? Math.min(1, Math.max(0, (v - from) / size)) : 0.5);
-    const same = Array.from(document.querySelectorAll('[data-mx], [data-mx-at]')).filter((o) => o.localName === d.tag && origin(o) === d.source);
-    post({ type: 'picked', el: { ...d, nth: Math.max(0, same.indexOf(el)), of: same.length, rx: part(x, d.box[0], d.box[2]), ry: part(y, d.box[1], d.box[3]) }, x: Math.round(x), y: Math.round(y), ...page });
+    // Which of the ones drawn by the same lines it is: a list's third row, a field's fifth crystal.
+    const same = thing.o
+      ? things3().filter((t) => t.source === d.source && tag3(t.o) === d.tag).map((t) => t.o)
+      : Array.from(document.querySelectorAll('[data-mx], [data-mx-at]')).filter((o) => o.localName === d.tag && origin(o) === d.source);
+    post({ type: 'picked', el: { ...d, nth: Math.max(0, same.indexOf(thing.o || el)), of: same.length, rx: part(x, d.box[0], d.box[2]), ry: part(y, d.box[1], d.box[3]) }, x: Math.round(x), y: Math.round(y), ...page });
   };
   for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'auxclick', 'contextmenu', 'submit']) {
     window.addEventListener(type, press, true);
@@ -336,6 +548,29 @@ if (window.parent !== window && ALLOWED.length > 0) {
     return group.find((el) => words(el) === mark.text) || turn;
   };
 
+  /** The same for a thing of a 3D scene: same file and kind, the nearest lines, and its turn among the ones those lines draw. */
+  const again3 = (mark, things) => {
+    const want = place(mark.source);
+    if (!want) return null;
+    let best = null;
+    let least = Infinity;
+    for (const t of things) {
+      if (tag3(t.o) !== mark.tag) continue;
+      const has = place(t.source);
+      if (!has || has.file !== want.file) continue;
+      const far = Math.abs(has.first - want.first);
+      if (far > NEAR_LINES) continue;
+      const score = far + (t.source === mark.source ? 0 : 0.5);
+      if (score < least) {
+        best = t;
+        least = score;
+      }
+    }
+    if (!best) return null;
+    const group = things.filter((t) => tag3(t.o) === mark.tag && t.source === best.source);
+    return group[Math.min(Number.isInteger(mark.nth) ? mark.nth : 0, group.length - 1)] || best;
+  };
+
   // Where things are on the page, for the pointers and the map in the workspace. Every element
   // drawn by one of the app's own files says which file and which lines it came from
   // (data-mx="file:first:last", added by the dev server the workspace started), and where it
@@ -350,24 +585,35 @@ if (window.parent !== window && ALLOWED.length > 0) {
     const files = {};
     const own = new Map();
     const all = Array.from(document.querySelectorAll('[data-mx], [data-mx-at]'));
+    const note = (value, box) => {
+      const m = /^(.*):([0-9]+):([0-9]+)$/.exec(value);
+      if (!m) return;
+      const f = files[m[1]];
+      if (!f) files[m[1]] = box.slice();
+      else {
+        f[0] = Math.min(f[0], box[0]);
+        f[1] = Math.min(f[1], box[1]);
+        f[2] = Math.max(f[2], box[2]);
+        f[3] = Math.max(f[3], box[3]);
+      }
+      if (!own.has(m[1])) own.set(m[1], []);
+      own.get(m[1]).push({ first: Number(m[2]), last: Number(m[3]), box });
+    };
     for (const el of all) {
       if (el.getClientRects().length === 0) continue;
       const r = el.getBoundingClientRect();
       const box = [r.left + sx, r.top + sy, r.right + sx, r.bottom + sy];
-      for (const value of origins(el)) {
-        const m = /^(.*):([0-9]+):([0-9]+)$/.exec(value);
-        if (!m) continue;
-        const f = files[m[1]];
-        if (!f) files[m[1]] = box.slice();
-        else {
-          f[0] = Math.min(f[0], box[0]);
-          f[1] = Math.min(f[1], box[1]);
-          f[2] = Math.max(f[2], box[2]);
-          f[3] = Math.max(f[3], box[3]);
-        }
-        if (!own.has(m[1])) own.set(m[1], []);
-        own.get(m[1]).push({ first: Number(m[2]), last: Number(m[3]), box });
-      }
+      for (const value of origins(el)) note(value, box);
+    }
+    // The things of a 3D scene, where the camera sees them now.
+    const things = things3();
+    const seen = new Map();
+    for (const t of things) {
+      const b = seen3(t.sc, t.o);
+      if (!b) continue;
+      const box = [b[0] + sx, b[1] + sy, b[2] + sx, b[3] + sy];
+      seen.set(t.o, box);
+      note(t.source, box);
     }
     const round = (b) => [Math.round(b[0]), Math.round(b[1]), Math.round(b[2] - b[0]), Math.round(b[3] - b[1])];
     const at = {};
@@ -386,6 +632,13 @@ if (window.parent !== window && ALLOWED.length > 0) {
     const unseen = [];
     for (const mark of memos) {
       if (!mark || typeof mark.key !== 'string' || typeof mark.source !== 'string' || typeof mark.tag !== 'string') continue;
+      if (mark.tag.startsWith('three-')) {
+        const t = again3(mark, things);
+        if (!t) continue;
+        if (seen.has(t.o)) marks[mark.key] = round(seen.get(t.o));
+        else unseen.push(mark.key);
+        continue;
+      }
       const el = again(mark, all);
       if (!el) continue;
       if (el.getClientRects().length === 0) unseen.push(mark.key);
@@ -394,8 +647,8 @@ if (window.parent !== window && ALLOWED.length > 0) {
     // What the mouse is on may have moved with the page, or be gone.
     let hover;
     if (picking && hovered) {
-      if (!hovered.isConnected) hovered = null;
-      hover = hovered ? describe(hovered) : null;
+      if (!stillThere(hovered)) hovered = null;
+      hover = hovered ? describeThing(hovered) : null;
     }
     return { files, at, marks, unseen, ...(hover === undefined ? {} : { hover }), w: document.documentElement.scrollWidth, h: height() };
   };
@@ -670,6 +923,22 @@ function sources(root, parser) {
  * `parse(code)` returns the file as an ESTree with JSX, each node with `start` and `end`.
  */
 const NOT_MARKED = new Set(['Fragment', 'Suspense', 'StrictMode', 'Profiler', 'Activity', 'ViewTransition']);
+// Every plain name the page itself can draw (HTML and SVG). Any other plain name (`mesh`, `group`,
+// `meshStandardMaterial`) belongs to a 3D scene: it is not an element of the page, so it cannot
+// carry an attribute. It is marked on the thing it makes instead, as `userData.mx`, which
+// react-three-fiber sets from `userData-mx`. Written last, so a `userData` of the app's own does not replace it.
+const PAGE_TAGS = new Set(
+  ('a abbr address area article aside audio b base bdi bdo blockquote body br button canvas caption cite code col colgroup data datalist dd del details dfn dialog div dl dt em embed ' +
+    'fieldset figcaption figure footer form h1 h2 h3 h4 h5 h6 head header hgroup hr html i iframe img input ins kbd label legend li link main map mark menu meta meter nav noscript object ol ' +
+    'optgroup option output p picture pre progress q rp rt ruby s samp script search section select slot small source span strong style sub summary sup table tbody td template textarea ' +
+    'tfoot th thead time title tr track u ul var video wbr ' +
+    'svg circle clipPath defs desc ellipse feBlend feColorMatrix feComponentTransfer feComposite feConvolveMatrix feDiffuseLighting feDisplacementMap feDistantLight feDropShadow feFlood ' +
+    'feFuncA feFuncB feFuncG feFuncR feGaussianBlur feImage feMerge feMergeNode feMorphology feOffset fePointLight feSpecularLighting feSpotLight feTile feTurbulence filter foreignObject ' +
+    'g image line linearGradient marker mask metadata mpath path pattern polygon polyline radialGradient rect stop switch symbol text textPath tspan use view animate animateMotion animateTransform set'
+  ).split(' '),
+);
+/** `div` and `my-element` are the page's; `mesh` is a scene's. */
+export const ofThePage = (name) => name.includes('-') || PAGE_TAGS.has(name);
 
 export function mark(parse, code, rel) {
   let tree;
@@ -702,9 +971,13 @@ export function mark(parse, code, rel) {
       const name = opening?.name;
       // Plain names only: not React.Fragment or Theme.Provider, and not the parts of React that take no props of their own.
       if (name?.type === 'JSXIdentifier' && Number.isInteger(name.end) && !NOT_MARKED.has(name.name)) {
-        const attr = /^[a-z]/.test(name.name) ? 'data-mx' : 'data-mx-at';
+        const scene = /^[a-z]/.test(name.name) && !ofThePage(name.name);
+        const attr = scene ? 'userData-mx' : /^[a-z]/.test(name.name) ? 'data-mx' : 'data-mx-at';
         const has = (opening.attributes ?? []).some((a) => a.type === 'JSXAttribute' && a.name?.name === attr);
-        if (!has) inserts.push([name.end, ` ${attr}="${rel}:${line(node.start)}:${line(Math.max(node.start, node.end - 1))}"`]);
+        // A scene's mark goes after everything else the element is given: before its closing `>` or `/>`.
+        const close = opening.selfClosing ? code.lastIndexOf('/', opening.end - 1) : opening.end - 1;
+        const at = scene && Number.isInteger(opening.end) && close > name.end ? close : name.end;
+        if (!has) inserts.push([at, ` ${attr}="${rel}:${line(node.start)}:${line(Math.max(node.start, node.end - 1))}"${at === name.end ? '' : ' '}`]);
       }
     }
     for (const key of Object.keys(node)) if (key !== 'type' && key !== 'start' && key !== 'end') visit(node[key]);
@@ -718,7 +991,7 @@ export function mark(parse, code, rel) {
   return { code: out, map: null };
 }
 
-function bridge(workspaceOrigin) {
+function bridge(workspaceOrigin, root) {
   return {
     name: 'matryoshka-bridge',
     apply: 'serve',
@@ -726,7 +999,8 @@ function bridge(workspaceOrigin) {
       return id === BRIDGE_PATH ? id : null;
     },
     load(id) {
-      return id === BRIDGE_PATH ? bridgeSource(workspaceOrigin) : null;
+      // With a 3D scene's packages in the project, the page can also say where the things of a scene are.
+      return id === BRIDGE_PATH ? bridgeSource(workspaceOrigin, { three: fs.existsSync(path.join(root, 'node_modules', '@react-three', 'fiber', 'package.json')) }) : null;
     },
     transformIndexHtml() {
       return [{ tag: 'script', attrs: { type: 'module', src: BRIDGE_PATH }, injectTo: 'head-prepend' }];
@@ -1179,7 +1453,19 @@ try {
     root,
     clearScreen: false,
     server: { host: '127.0.0.1', port, strictPort: true, open: false },
-    plugins: [bridge(workspace), styles(), sources(root, parser), api],
+    plugins: [bridge(workspace, root), styles(), sources(root, parser), api],
+    // The first file of a 3D scene an agent saves would otherwise make the dev server prepare
+    // these packages then, and reload the page under the user while it does.
+    ...(fs.existsSync(path.join(root, 'node_modules', '@react-three', 'fiber', 'package.json'))
+      ? {
+          optimizeDeps: {
+            include: [
+              'three', '@react-three/fiber', '@react-three/postprocessing', 'postprocessing',
+              'three/examples/jsm/environments/RoomEnvironment.js', 'three/examples/jsm/geometries/RoundedBoxGeometry.js', 'three/examples/jsm/utils/BufferGeometryUtils.js',
+            ].filter((name) => name.includes('/examples/') || fs.existsSync(path.join(root, 'node_modules', ...name.split('/'), 'package.json'))),
+          },
+        }
+      : {}),
   });
   watchBuilds(server, root);
   await server.listen();

@@ -2,6 +2,11 @@
 // Placeholders such as {n} are filled in by T() in i18n.js. A test checks every key app.js and
 // index.html use is here, with all three languages and the same placeholders.
 export const STRINGS = {
+  "높이": { en: "Height", ja: "高さ", zh: "高度" },
+  "페이지": { en: "Page", ja: "ページ", zh: "整页" },
+  "창": { en: "Window", ja: "ウィンドウ", zh: "窗口" },
+  "3D 물체": { en: "3D object", ja: "3Dオブジェクト", zh: "3D 物体" },
+  "창 높이에 맞춘 부분이 있어 실제보다 길게 보일 수 있습니다. 높이를 창으로 바꾸면 실제처럼 보입니다.": { en: "Part of this page follows the window's height, so it may look longer than it is. Set Height to Window to see it as it really is.", ja: "ウィンドウの高さに合わせた部分があり、実際より長く見えることがあります。高さを「ウィンドウ」にすると実際どおりに見えます。", zh: "页面有一部分跟随窗口高度，可能显得比实际更长。把高度改为“窗口”即可按实际显示。" },
   "빌드 오류": { en: "Build error", ja: "ビルドエラー", zh: "构建错误" },
   "서버 오류": { en: "Server error", ja: "サーバーエラー", zh: "服务器错误" },
   "실행 오류": { en: "Runtime error", ja: "実行時エラー", zh: "运行错误" },
@@ -325,7 +330,6 @@ export const STRINGS = {
   "이 화면에 메모": { en: "Memo on this screen", ja: "この画面にメモ", zh: "给此页面留备注" },
   "앱": { en: "App", ja: "アプリ", zh: "应用" },
   "새 탭으로 열기": { en: "Open in a new tab", ja: "新しいタブで開く", zh: "在新标签页打开" },
-  "창 높이에 맞춘 부분이 있어 실제보다 길게 보일 수 있습니다.": { en: "Parts sized to the window height may look taller than they are.", ja: "ウィンドウの高さに合わせた部分があるため、実際より長く見えることがあります。", zh: "部分内容按窗口高度设置，可能比实际显得更长。" },
   "고칠 곳을 누르면 메모가 됩니다. 작업은 멈추지 않습니다.": { en: "Press what to change to leave a memo. The work does not stop.", ja: "直したい所を押すとメモになります。作業は止まりません。", zh: "点击要改的地方即可留备注。工作不会停止。" },
   "눌러 볼 수 있는 실제 앱입니다.": { en: "This is the real app; try it.", ja: "実際に操作できるアプリです。", zh: "这是可以实际操作的应用。" },
   "화면 밖": { en: "Off screen", ja: "画面外", zh: "页面外" },
@@ -389,6 +393,8 @@ export const STRINGS = {
   "더 작게": { en: "Smaller", ja: "小さく", zh: "更小" },
   "더 진하게": { en: "Bolder", ja: "濃く", zh: "更醒目" },
   "둥글게": { en: "Rounder", ja: "丸く", zh: "更圆润" },
+  "더 밝게": { en: "Brighter", ja: "明るく", zh: "更亮" },
+  "천천히": { en: "Slower", ja: "ゆっくり", zh: "更慢" },
   "빼기": { en: "Remove", ja: "消す", zh: "去掉" },
   "메모 남기기": { en: "Leave a memo", ja: "メモを残す", zh: "留备注" },
   "{name}에 메모": { en: "Memo on {name}", ja: "{name}にメモ", zh: "给{name}留备注" },

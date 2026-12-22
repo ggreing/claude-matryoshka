@@ -90,6 +90,8 @@ export interface Plan {
   data?: string[];
   /** The app's server API. Empty or missing: the app has no server. */
   api?: ApiRoute[];
+  /** The app draws a 3D scene (three.js): its packages and the scene's starting files are put in place. */
+  scene3d?: boolean;
 }
 
 export interface ApiRoute {
@@ -107,7 +109,11 @@ export interface ApiRoute {
  * the server keeps its data. Only the Worker edits them, so one agent cannot change what all
  * the others build against.
  */
-export const WORKER_FILES = ['src/api/contract.ts', 'src/api/client.ts', 'src/api/http.ts', 'backend/main.ts', 'backend/db.ts', 'backend/schema.sql', 'backend/seed.ts'] as const;
+export const WORKER_FILES = [
+  'src/api/contract.ts', 'src/api/client.ts', 'src/api/http.ts', 'backend/main.ts', 'backend/db.ts', 'backend/schema.sql', 'backend/seed.ts',
+  // The kit every piece of a 3D scene is built from.
+  'src/three/index.ts', 'src/three/Stage.tsx', 'src/three/scroll.tsx', 'src/three/materials.tsx', 'src/three/parts.tsx', 'src/three/shapes.ts', 'src/three/motion.ts', 'src/three/where.ts',
+] as const;
 
 export type PieceStatus = 'waiting' | 'building' | 'done' | 'polishing';
 

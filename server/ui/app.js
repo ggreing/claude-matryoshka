@@ -1012,7 +1012,23 @@ const pv = {
   /** Part of the page follows the window's height, so it grows with the frame. */
   stretch: false,
   quiet: 0,
+  /**
+   * How tall the frame is. 'page': as tall as the page, which the workspace scrolls past.
+   * 'window': as tall as the room there is, like a browser window, and the page scrolls inside
+   * it. A page with a part fixed to the window (a 3D scene behind the page) only works that way.
+   */
+  tall: 'page',
+  /** I chose that myself: the plan no longer decides it. */
+  tallChosen: false,
+  /** In 'window': the frame's height, and how far the page inside it was last told to be scrolled. */
+  viewH: 0,
+  scrollY: -1,
+  /** Which of the two the page was last told. Null: not told since it loaded. */
+  tallSent: null,
+  /** When the workspace last followed a scroll the page made by itself. */
+  followed: 0,
 };
+const windowed = () => pv.tall === 'window';
 
 const busyPreview = () => preview && (preview.status === 'copying' || preview.status === 'installing' || preview.status === 'starting');
 /** The app is on screen: up, answering, and (if it lists screens) with at least one. */
@@ -1024,7 +1040,7 @@ function syncFrame() {
   if (pv.origin === want) return;
   pv.frame?.remove();
   clearTimeout(pv.silence);
-  Object.assign(pv, { frame: null, origin: want, hello: false, left: false, awaiting: false, height: 0, measuring: 0, stale: true, stretch: false });
+  Object.assign(pv, { frame: null, origin: want, hello: false, left: false, awaiting: false, height: 0, measuring: 0, stale: true, stretch: false, scrollY: -1, tallSent: null });
   if (!want) return;
   const frame = document.createElement('iframe');
   frame.title = T('만들어지는 앱');
@@ -1058,6 +1074,9 @@ addEventListener('message', (event) => {
     pv.awaiting = false;
     pv.hello = true;
     pv.left = false;
+    // A page that has just loaded knows nothing of how it is shown: it is told again.
+    pv.tallSent = null;
+    pv.scrollY = -1;
     pv.stale = true;
     pv.broken = null;
     pv.pickSent = null;
@@ -1097,9 +1116,25 @@ addEventListener('message', (event) => {
     }
     render();
     measure();
+  } else if (m.type === 'scrolled' && Number.isFinite(m.y)) {
+    // The page moved by itself (a link to a part of it, a press that scrolls): the workspace follows.
+    if (windowed()) {
+      // Not told back to the page: it is already there, and may still be moving.
+      pv.scrollY = m.y;
+      pv.followed = performance.now();
+      $('well').scrollTop = Math.max(0, m.y * pv.z);
+      placeWindow();
+    }
   } else if (m.type === 'height' && Number.isFinite(m.value)) {
     const base = WIDTHS[pv.width].h;
-    if (m.id !== undefined) {
+    if (windowed()) {
+      // The frame is a window: what the page says is its real height.
+      pv.measuring = 0;
+      if (m.value !== pv.height) {
+        pv.height = m.value;
+        layoutFrame();
+      }
+    } else if (m.id !== undefined) {
       if (m.id !== pv.measuring) return;
       pv.measuring = 0;
       pv.height = m.value;
@@ -1144,6 +1179,10 @@ function measure() {
   }
   pv.stale = false;
   pv.stretch = false;
+  if (windowed()) {
+    layoutFrame();
+    return;
+  }
   const id = ++pv.measureId;
   pv.measuring = id;
   pv.frame.style.height = `${WIDTHS[pv.width].h}px`;
@@ -1162,11 +1201,20 @@ function layoutFrame() {
   const { w, h } = WIDTHS[pv.width];
   const room = $('well').clientWidth - 48;
   pv.z = pv.scale === 'fit' ? Math.min(1, Math.max(0.2, room / w)) : Number(pv.scale) / 100;
-  const height = Math.max(h, pv.height);
+  // As a window: as tall as the room below the sheet's top, at the frame's own scale.
+  pv.viewH = windowed() ? Math.max(320, Math.round(($('well').clientHeight - $('sheet').offsetTop - 12) / pv.z)) : 0;
+  const height = windowed() ? Math.max(pv.viewH, pv.height) : Math.max(h, pv.height);
   const frame = pv.frame.style;
   frame.width = `${w}px`;
-  if (!pv.measuring) frame.height = `${height}px`;
-  frame.transform = `scale(${pv.z})`;
+  if (windowed()) frame.height = `${pv.viewH}px`;
+  else if (!pv.measuring) frame.height = `${height}px`;
+  if (!windowed()) frame.transform = `scale(${pv.z})`;
+  $('page').classList.toggle('window', windowed());
+  if (pv.tallSent !== pv.tall && pv.hello) {
+    pv.tallSent = pv.tall;
+    pv.scrollY = -1;
+    tellFrame({ type: 'window', on: windowed() });
+  }
   const page = $('page').style;
   page.width = `${Math.round(w * pv.z)}px`;
   page.height = `${Math.round(height * pv.z)}px`;
@@ -1174,10 +1222,30 @@ function layoutFrame() {
   // The line above the sheet stays within what is visible, however wide the sheet is.
   $('sheet-cap').style.width = `${Math.min(Math.round(w * pv.z), Math.max(120, room))}px`;
   $('sheet-w').textContent = `${w}px · ${Math.round(pv.z * 100)}%`;
+  placeWindow();
   drawMap();
   drawHover();
   placePop();
   syncPins();
+}
+
+/**
+ * As a window, the frame stays where it is on screen while the workspace scrolls, and the page
+ * inside it is scrolled by the same amount. So everything drawn over the page (pointers,
+ * numbers, the map) keeps its place in the page, exactly as when the frame is the whole page.
+ */
+function placeWindow() {
+  if (!pv.frame || !windowed()) return;
+  const most = Math.max(0, (Math.max(pv.viewH, pv.height) - pv.viewH) * pv.z);
+  const top = Math.min(most, Math.max(0, $('well').scrollTop));
+  pv.frame.style.transform = `translateY(${top}px) scale(${pv.z})`;
+  const y = Math.round(top / pv.z);
+  const slack = performance.now() - pv.followed < 250 ? 3 : 0;
+  if (Math.abs(y - pv.scrollY) <= slack || !pv.hello) return;
+  pv.scrollY = y;
+  tellFrame({ type: 'scroll', y });
+  // What is fixed to the window, and a scene whose camera follows the scroll, are somewhere else now.
+  lookSoon(90);
 }
 
 function goScreen(path) {
@@ -1235,6 +1303,11 @@ function renderApp() {
   setHtml($('pstate'), live ? '' : previewState());
   if (!live) return;
 
+  // An app with a 3D scene is shown as a window unless I chose otherwise: its scene is fixed to the window.
+  if (!pv.tallChosen) {
+    const want = state?.plan?.scene3d ? 'window' : 'page';
+    if (want !== pv.tall) Object.assign(pv, { tall: want, height: 0, stale: true });
+  }
   const screen = screenNow();
   $('sheet-name').textContent = screen?.name ?? T('미리보기');
   const seg = (group, key, options) =>
@@ -1243,12 +1316,13 @@ function renderApp() {
   setHtml($('nv-c'), `
     <div class="nv-g"><span class="nv-l">${T('배율')}</span>${seg(T('배율'), 'scale', [['fit', T('맞춤')], ['50', '50'], ['100', '100']])}</div>
     <div class="nv-g"><span class="nv-l">${T('너비')}</span>${seg(T('너비'), 'width', [['desktop', T('데스크톱')], ['phone', T('휴대폰')]])}</div>
+    <div class="nv-g"><span class="nv-l">${T('높이')}</span>${seg(T('높이'), 'tall', [['page', T('페이지')], ['window', T('창')]])}</div>
     <div class="nv-g"><span class="nv-l">${T('누르면')}</span>${seg(T('앱을 누르면'), 'press', [['memo', T('메모')], ['use', T('눌러 보기')]])}</div>
     ${screen ? `<div class="nv-g"><span class="nv-l">${T('메모')}</span><button type="button" class="nv-b" data-memo-label="${esc(T('{name} 화면', { name: screen.name }))}" data-memo-screen="${esc(screen.name)}">${T('이 화면에 메모')}</button></div>` : ''}
     <div class="nv-g"><span class="nv-l">${T('앱')}</span><a class="nv-b nv-a" href="${esc(address)}" target="_blank" rel="noopener" title="${esc(address)}">${T('새 탭으로 열기')} ↗</a></div>`);
   $('nv-hint').classList.toggle('warn', pv.stretch);
   $('nv-hint').textContent = pv.stretch
-    ? T('창 높이에 맞춘 부분이 있어 실제보다 길게 보일 수 있습니다.')
+    ? T('창 높이에 맞춘 부분이 있어 실제보다 길게 보일 수 있습니다. 높이를 창으로 바꾸면 실제처럼 보입니다.')
     : picking()
       ? T('고칠 곳을 누르면 메모가 됩니다. 작업은 멈추지 않습니다.')
       : T('눌러 볼 수 있는 실제 앱입니다.');
@@ -1689,6 +1763,7 @@ $('mini').addEventListener('pointermove', (event) => {
 $('well').addEventListener(
   'scroll',
   () => {
+    placeWindow();
     drawView();
     drawEdges();
   },
@@ -1853,8 +1928,11 @@ function recordSheet() {
 const KIND = {
   button: T('버튼'), link: T('링크'), heading: T('제목'), image: T('그림'), field: T('입력 칸'), choice: T('선택 칸'), text: T('글'), list: T('목록'), item: T('항목'),
   nav: T('메뉴'), header: T('머리글'), footer: T('바닥글'), form: T('입력 양식'), table: T('표'), row: T('줄'), cell: T('칸'), area: T('영역'),
+  object: T('3D 물체'),
 };
 const QUICK = [T('더 크게'), T('더 작게'), T('더 진하게'), T('둥글게'), T('빼기')];
+/** For a thing of a 3D scene: what one asks of an object, not of a box on a page. */
+const QUICK_3D = [T('더 크게'), T('더 작게'), T('더 밝게'), T('천천히'), T('빼기')];
 /** The element a memo is being written on, among the ones the page is asked about. No task has this id. */
 const POP_KEY = '~pop';
 /** A finished memo's number turns into a check, then steps back. */
@@ -1987,7 +2065,7 @@ function openPop(m) {
   const on = T('{name}에 메모').split('{name}');
   form.innerHTML = `<div class="pop-h"><i>${number}</i>${on[0] ? `<span class="pre">${on[0]}</span>` : ''}<b>${esc(anchor?.label ?? T('전체'))}</b><span>${on[1]}</span><button type="button" data-pop="close">${T('닫기')}</button></div>
     <textarea aria-label="${T('메모')}" placeholder="${T('무엇을 어떻게 바꿀까요')}"></textarea>
-    <div class="quick" role="group" aria-label="${T('빠른 답')}">${QUICK.map((q) => `<button type="button" data-quick="${q}">${q}</button>`).join('')}</div>
+    <div class="quick" role="group" aria-label="${T('빠른 답')}">${(String(anchor?.tag ?? '').startsWith('three-') ? QUICK_3D : QUICK).map((q) => `<button type="button" data-quick="${q}">${q}</button>`).join('')}</div>
     <div class="pop-f"><span>${T('Enter로 남기기 · 작업은 멈추지 않습니다')}</span><button type="submit">${T('남기기')}</button></div>`;
   const mark = el ? Object.assign(document.createElement('div'), { className: 'pick' }) : null;
   const pin = Object.assign(document.createElement('div'), { className: 'pin new', textContent: String(number) });
@@ -2300,6 +2378,13 @@ document.addEventListener('click', (event) => {
       if (ui.litMemo === d.pin) ui.litMemo = null;
       render();
     }, 1600);
+  } else if (d.tall) {
+    pv.tall = d.tall === 'window' ? 'window' : 'page';
+    pv.tallChosen = true;
+    pv.height = 0;
+    pv.stale = true;
+    $('well').scrollTop = 0;
+    renderApp();
   } else if (d.scale || d.width) {
     if (d.scale) pv.scale = d.scale;
     if (d.width && d.width !== pv.width) {
