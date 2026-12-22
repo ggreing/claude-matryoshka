@@ -126,8 +126,14 @@ process.on('exit', () => {
   preview?.killNow();
   if (ui) fs.rmSync(path.join(projectDir, '.matryoshka', 'server.json'), { force: true });
 });
-for (const signal of ['SIGINT', 'SIGTERM'] as const) {
-  process.once(signal, () => {
-    void Promise.allSettled([preview?.stop(), ui ? ui.then((h) => h.close()) : null]).finally(() => process.exit(0));
-  });
-}
+let leaving = false;
+const leave = (): void => {
+  if (leaving) return;
+  leaving = true;
+  void Promise.allSettled([preview?.stop(), ui ? ui.then((h) => h.close()) : null]).finally(() => process.exit(0));
+};
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.once(signal, leave);
+// Claude Code went away without a signal (it crashed, or its terminal was closed): its end of
+// the pipe closes. Without it there is no Worker, so do not stay behind with the app's dev server.
+process.stdin.once('end', leave);
+process.stdin.once('close', leave);

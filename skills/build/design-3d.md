@@ -50,6 +50,8 @@ export function Home() {
 - **The chapters are pieces as before**, in `src/components/`. Each chapter is one window tall (`min-h-[100svh]`): this is the one place the rule against sizing to the window does not hold, and say so in the shared instructions. Their number sets the camera's stops: with three chapters the stops are at 0, 0.5 and 1.
 - **The menu's links go to chapters of the same page**: give each chapter an `id` and link to it (`<a href="#pricing">`). With `html { scroll-behavior: smooth; }` in `src/index.css` the camera travels there.
 - **Nothing that lies over the scene has a background.** Not `<main>`, not a chapter, not `#root`: a background anywhere above the canvas hides the scene. The colour of the page is the Stage's `background`; set `body`'s background to the same in `src/index.css`.
+- **The one exception is a fixed top bar**: the chapters scroll under it, and their words would run through its links. Give it a fade from the page's colour to nothing (`bg-gradient-to-b from-[the background] to-transparent`), tall enough to carry its links, and keep each chapter's first line clear of it with padding at the top.
+- **Words sit on a calm part of the picture.** On a wide window each chapter's text keeps to the side the subject is not. On a phone there is no side: the camera keeps the subject in the upper half, and each chapter's words sit in the lower half on a fade from the page's colour (`max-md:bg-gradient-to-t from-[the background] via-[the background]/80 to-transparent`), the second exception to the rule above. Say so in the chapters' briefs.
 - **Say in each scene piece's brief** where the thing stands (the ground is `y = 0`, the subject stands at the origin, one unit is about a metre), how large it is, its material, how it moves, and what it does when the page scrolls or the mouse comes near. The agent cannot see the other pieces.
 - `src/three/` is the kit and only you may edit it. If the direction needs a material or a part the kit lacks, add it there before `add_pieces`, and name it in the shared instructions.
 
@@ -120,6 +122,8 @@ Look at the thing as the camera does, at each stop.
 4. Does the motion ever jump, at the top of the page, at the bottom, or when the scroll reverses? Clamp and ease it.
 5. Is every geometry memoised, and is `useFrame` free of `new`?
 6. Does each thing have a name the user would recognise?
+
+For a chapter of the page: read it at phone width too. Words that lie over a bright or busy part of the scene need the fade behind them.
 
 ## Do not
 

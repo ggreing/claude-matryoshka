@@ -40133,8 +40133,12 @@ process.on("exit", () => {
   preview?.killNow();
   if (ui) fs8.rmSync(path8.join(projectDir, ".matryoshka", "server.json"), { force: true });
 });
-for (const signal of ["SIGINT", "SIGTERM"]) {
-  process.once(signal, () => {
-    void Promise.allSettled([preview?.stop(), ui ? ui.then((h) => h.close()) : null]).finally(() => process.exit(0));
-  });
-}
+var leaving = false;
+var leave = () => {
+  if (leaving) return;
+  leaving = true;
+  void Promise.allSettled([preview?.stop(), ui ? ui.then((h) => h.close()) : null]).finally(() => process.exit(0));
+};
+for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, leave);
+process.stdin.once("end", leave);
+process.stdin.once("close", leave);
