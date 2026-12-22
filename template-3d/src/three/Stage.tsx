@@ -1,7 +1,7 @@
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { Bloom, EffectComposer, Noise, SMAA, ToneMapping, Vignette } from '@react-three/postprocessing';
-import { ToneMappingMode } from 'postprocessing';
-import { type ReactNode, useEffect } from 'react';
+import { type EffectComposer as Composer, ToneMappingMode } from 'postprocessing';
+import { type ReactNode, type RefObject, useEffect, useRef } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { stepScroll } from './scroll';
@@ -38,6 +38,7 @@ export interface StageProps {
  *   </Stage>
  */
 export function Stage({ children, background = '#06080c', haze = [9, 26], exposure = 1, surround = 0.6, bloom = 0.7, grain = 0.03, vignette = 0.5, lens = 35, ...rest }: StageProps) {
+  const effects = useRef<Composer>(null);
   return (
     <Canvas
       style={{ position: 'fixed', inset: 0, zIndex: -10 }}
@@ -54,7 +55,7 @@ export function Stage({ children, background = '#06080c', haze = [9, 26], exposu
       <Surround amount={surround} />
       <Clock />
       {children}
-      <EffectComposer multisampling={0}>
+      <EffectComposer ref={effects} multisampling={0}>
         <Bloom intensity={bloom} luminanceThreshold={1} luminanceSmoothing={0.2} mipmapBlur radius={0.75} />
         <ToneMapping mode={ToneMappingMode.AGX} />
         <SMAA />
@@ -62,6 +63,7 @@ export function Stage({ children, background = '#06080c', haze = [9, 26], exposu
         <Vignette darkness={vignette} offset={0.28} />
       </EffectComposer>
       <Exposure value={exposure} />
+      <Pace effects={effects} />
     </Canvas>
   );
 }
@@ -93,6 +95,37 @@ function Exposure({ value }: { value: number }) {
   useEffect(() => {
     gl.toneMappingExposure = value;
   }, [gl, value]);
+  return null;
+}
+
+/**
+ * Keeps the page smooth on a slow graphics card: when frames take too long for a while, the
+ * scene is drawn with fewer pixels, a step at a time. It does not go back up, so it settles.
+ */
+function Pace({ effects }: { effects: RefObject<Composer | null> }) {
+  const setDpr = useThree((s) => s.setDpr);
+  const size = useThree((s) => s.size);
+  const at = useRef({ dpr: 0, frames: 0, time: 0 });
+  useFrame((state, delta) => {
+    const a = at.current;
+    if (a.dpr === 0) a.dpr = state.viewport.dpr;
+    // A tab that was in the background comes back with one very long frame: that says nothing.
+    if (delta > 1) {
+      a.frames = 0;
+      a.time = 0;
+      return;
+    }
+    a.frames += 1;
+    a.time += delta;
+    if (a.time < 2) return;
+    const slow = a.frames / a.time < 24;
+    a.frames = 0;
+    a.time = 0;
+    if (!slow || a.dpr <= 0.75) return;
+    a.dpr = Math.max(0.75, a.dpr - 0.25);
+    setDpr(a.dpr);
+    effects.current?.setSize(size.width, size.height);
+  });
   return null;
 }
 

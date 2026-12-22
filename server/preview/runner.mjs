@@ -418,9 +418,10 @@ if (window.parent !== window && ALLOWED.length > 0) {
     try {
       const rect = sc.canvas.getBoundingClientRect();
       const ray = new sc.state.raycaster.constructor();
-      // Dust and thin lines are caught only when the point is really on them.
-      if (ray.params.Points) ray.params.Points.threshold = 0.04;
-      if (ray.params.Line) ray.params.Line.threshold = 0.04;
+      // Dust and thin lines are caught only when the point is really on them: a speck in the air
+      // in front of a thing is not what was pressed.
+      if (ray.params.Points) ray.params.Points.threshold = 0.012;
+      if (ray.params.Line) ray.params.Line.threshold = 0.03;
       ray.setFromCamera(new sc.state.pointer.constructor(((x - rect.left) / rect.width) * 2 - 1, 1 - ((y - rect.top) / rect.height) * 2), sc.camera);
       for (const hit of ray.intersectObjects(sc.scene.children, true)) {
         if (!shown3(hit.object)) continue;
