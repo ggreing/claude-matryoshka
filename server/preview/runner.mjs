@@ -447,6 +447,7 @@ if (window.parent !== window && ALLOWED.length > 0) {
 
   let picking = false;
   let hovered = null;
+  let seenAt = null;
   let moved3 = 0;
   let cross = null;
   const setPicking = (on) => {
@@ -470,6 +471,7 @@ if (window.parent !== window && ALLOWED.length > 0) {
         moved3 = now;
       }
       const thing = under(event);
+      seenAt = { x: event.clientX, y: event.clientY, t: performance.now() };
       if (sameThing(thing, hovered)) return;
       hovered = thing;
       post({ type: 'hover', el: thing ? describeThing(thing) : null });
@@ -486,7 +488,11 @@ if (window.parent !== window && ALLOWED.length > 0) {
     event.preventDefault();
     event.stopImmediatePropagation();
     if (event.type !== 'click') return;
-    const thing = under(event);
+    // The things of a scene move. The one the mouse was shown to be on is the one meant when
+    // the press comes at that same place soon after, even if it has moved on by then.
+    const shown = hovered && hovered.o && seenAt && stillThere(hovered) && performance.now() - seenAt.t < 4000
+      && Math.abs(event.clientX - seenAt.x) < 5 && Math.abs(event.clientY - seenAt.y) < 5;
+    const thing = shown ? hovered : under(event);
     const el = thing && thing.el;
     const page = { w: document.documentElement.clientWidth, h: window.innerHeight };
     if (!thing) {
