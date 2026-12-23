@@ -18,17 +18,17 @@ Write five short lines from the plan and the user's answers. Put them at the top
 
 - **Product.** What it does and for whom, in one plain sentence.
 - **Character.** Two or three concrete words, like `calm, exact, a little warm` or `quick, technical, playful`. Not clean, modern, sleek, minimal or premium: they describe every template.
-- **World.** The place or material the product belongs to. A portfolio lives near prints, paper and gallery walls, a bakery near flour, wood and morning light, a monitoring tool near instruments and night shifts. It sets the tint of the neutrals, the accent and the moment.
+- **World.** The place or material the product belongs to. A portfolio lives near prints, paper and gallery walls, a bakery near flour, wood and morning light, a monitoring tool near instruments and night shifts. It chooses the accent, the moments and the signature, and the tint of the neutrals where the user's answer leaves that open.
 - **Moments.** One or two places per screen where color and detail go, and what they are.
 - **Signature.** One small detail only this product has, used the same way everywhere. A frame number under each photograph, a stamp on a confirmed order, keycaps in a developer tool. One, not five.
 
-The answer to "what feel do you want" sets the starting point. It does not replace the direction.
+The user was asked what feel they want. Their answer is `user_answers.mood` in the answer of `set_stage`, and it is what they asked for: it picks the row below, and the direction is written inside that row. Where the world and the answer pull apart, the answer wins. A to-do list whose world is paper is still white or grey when the answer is "clean and minimal", and a café survey whose world is a quiet room still has one loud colour and a large headline when the answer is "vivid and bold". With no answer yet (`user_answers` is null), or "no preference", take the last row.
 
 | Answer | Neutrals | Accent | Type |
 | --- | --- | --- | --- |
 | Warm and friendly | warm ramp | ember, amber, coral or terracotta, from the world | Instrument Sans, Instrument Serif or Newsreader for large headlines only |
-| Clean and minimal | graphite ramp | one cool or ink accent, or the primary text color as the only fill | Geist, Geist Mono for figures and meta |
-| Vivid and bold | graphite or ink ramp | one saturated accent, allowed to fill one large area (a band, the hero, the primary action) | Space Grotesk for headlines, Geist for the interface |
+| Clean and minimal | graphite ramp on a white or near-white ground: no tint a person would name (no cream, no sand) | one cool or ink accent, or the primary text color as the only fill | Geist, Geist Mono for figures and meta |
+| Vivid and bold | graphite or ink ramp | one saturated accent that fills one large area of the first screen (a band, the hero) and the primary action | Space Grotesk for headlines, heavy and at the largest size of the scale: the headline is the loudest thing on the screen. Geist for the interface |
 | Up to you | decide from the world | from the world | from the character |
 
 A light theme is the default. Choose dark when the world asks for it (photography, night, music, tools used for hours).

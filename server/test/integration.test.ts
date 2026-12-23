@@ -169,7 +169,13 @@ describe('one project, end to end', () => {
     expect(await reading).toMatchObject({ status: 'settled', decisions: [{ chosen: 'B', decided_by: 'proxy' }] });
     expect(await call('read_decisions', { ids: ['dp_001'] })).toMatchObject({ status: 'settled', decisions: [{ chosen: 'B', decided_by: 'proxy' }] });
 
-    await call('save_plan', { summary: '빵을 미리 예약하는 사이트', screens: ['홈'], features: [{ label: '예약', status: 'must' }], checks: [] });
+    // The Worker hears the user's answers where it decides: a plan larger than "only what is essential" is told so.
+    const large = await call('save_plan', { summary: '빵을 미리 예약하는 사이트', screens: ['홈', '메뉴', '예약', '예약 확인'], features: [{ label: '예약', status: 'must' }], checks: [] });
+    expect(large.user_answers).toEqual({ what_matters_more: 'finish quickly', mood: 'warm and friendly', feature_scope: 'only what is essential' });
+    expect(large.user_answers_note).toMatch(/only what is essential, and the plan has 4 screens/);
+    const saved = await call('save_plan', { summary: '빵을 미리 예약하는 사이트', screens: ['홈'], features: [{ label: '예약', status: 'must' }], checks: [] });
+    expect(saved.user_answers.feature_scope).toBe('only what is essential');
+    expect(saved.user_answers_note).not.toMatch(/the plan has/);
     expect((await api('/api/memos', { text: '결제는 빼 주세요' })).status).toBe(200);
     const work = await call('wait_for_work');
     expect(work).toMatchObject({ status: 'tasks_for_you', tasks: [{ id: 'task_001', kind: 'memo', text: '결제는 빼 주세요' }] });
@@ -182,6 +188,11 @@ describe('one project, end to end', () => {
     const design = await call('set_stage', { stage: 'design', note: '따뜻한 색으로 갑니다' });
     expect(design.ok).toBe(true);
     expect(design.design_guide).toContain('## The direction');
+    // The feel the user chose arrives with the guide whose table it picks a row of.
+    expect(design.user_answers).toMatchObject({ mood: 'warm and friendly' });
+    expect(design.user_answers_note).toMatch(/`mood` picks the row/);
+    expect(design.design_guide).toContain('`user_answers.mood`');
+    expect(design.design_guide).toContain('the answer wins');
     expect(design.design_guide).toContain('unslop');
     expect(design.design_guide).toContain('## Building a piece');
     const added = await call('add_pieces', { stage: 'design', screen: '홈', pieces, shared_instructions: '토큰은 src/tokens.css' });

@@ -64,6 +64,26 @@ const timeoutSec = z.number().int().min(1).optional().describe('How long this ca
 
 type ToolResult = { content: { type: 'text'; text: string }[]; isError?: boolean };
 
+const ANSWERS_NOTE =
+  'user_answers is what the user chose at the start, and it is what they asked for. `mood` picks the row of the table in the design guide, and the look stays inside that row. `feature_scope` says how much to build.';
+const NO_ANSWERS_NOTE =
+  'The user has not answered the start questions yet. Go on from the request. The answers of save_plan and set_stage carry user_answers once they have.';
+
+/** The user's answers for the Worker, with a word about the plan when it is larger than they asked for. */
+function heardFor(project: Project, screens: number): Record<string, unknown> {
+  const answers = project.answers();
+  if (!answers) return { user_answers: null, user_answers_note: NO_ANSWERS_NOTE };
+  const essential = project.snapshot().profile?.scope === 'minimal';
+  return {
+    user_answers: answers,
+    user_answers_note:
+      ANSWERS_NOTE +
+      (essential && screens > 3
+        ? ` The user asked for only what is essential, and the plan has ${screens} screens: keep the ones the request cannot be done without and fold the rest into them.`
+        : ''),
+  };
+}
+
 function ok(value: unknown): ToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(value, null, 2) }] };
 }
@@ -351,15 +371,17 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
       run(() => {
         project.setPlan(plan);
         const stage = project.snapshot().stage;
-        if (!(stage === 'design' || stage === 'develop' || stage === 'done')) return { ok: true };
+        const heard = heardFor(project, plan.screens.length);
+        if (!(stage === 'design' || stage === 'develop' || stage === 'done')) return { ok: true, ...heard };
         // The API, or the 3D scene, came after building began: their files are put in place now.
         const scene = plan.scene3d && ctx.addScene ? ctx.addScene() : [];
         const backend = plan.api?.length && ctx.addBackend ? ctx.addBackend() : [];
         const added = [...scene, ...backend];
-        if (added.length === 0) return { ok: true };
+        if (added.length === 0) return { ok: true, ...heard };
         const guide = scene.length > 0 ? ctx.sceneGuide?.() : undefined;
         return {
           ok: true,
+          ...heard,
           ...(guide ? { design_guide_3d: guide } : {}),
           app: { added, note: [scene.length > 0 ? SCENE_NOTE : '', backend.length > 0 ? BACKEND_NOTE : ''].filter(Boolean).join(' ') },
         };
@@ -388,7 +410,9 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
         const guide = stage === 'design' ? ctx.designGuide?.() : undefined;
         const scene = project.snapshot().plan?.scene3d === true;
         const sceneGuide = stage === 'design' && scene ? ctx.sceneGuide?.() : undefined;
-        const withGuide = { ...(guide ? { design_guide: guide } : {}), ...(sceneGuide ? { design_guide_3d: sceneGuide } : {}) };
+        // The plan and the look are the user's answers put to work: the Worker is told them where it decides.
+        const heard = stage === 'planning' || stage === 'design' ? heardFor(project, project.snapshot().plan?.screens.length ?? 0) : {};
+        const withGuide = { ...heard, ...(guide ? { design_guide: guide } : {}), ...(sceneGuide ? { design_guide_3d: sceneGuide } : {}) };
         if ((stage !== 'design' && stage !== 'develop') || !ctx.beginPreview) return { ok: true, ...withGuide };
         const backend = (project.snapshot().plan?.api?.length ?? 0) > 0;
         const added = ctx.beginPreview({ backend, scene });

@@ -9,6 +9,8 @@ All tools named below belong to this plugin's `mx` MCP server. You write the pla
 
 The user may not have answered the preference questions yet. Do not wait for them. The proxy works from the request alone until they do.
 
+Once they have, every answer of `save_plan` carries `user_answers`. `feature_scope` sets the size of the plan: "only what is essential" is the fewest screens the request can be done in (one to three for a small request) and no feature the request does not ask for, "feature-rich" may add what a user of such a service would expect. If the answer comes after a plan is saved, bring the plan in line with it and save it again.
+
 ## 1. Write the plan, in the open
 
 Work out from the user's request:

@@ -327,6 +327,12 @@ export class Project extends EventEmitter {
     this.commit({ type: 'profile_set', profile });
   }
 
+  /** The user's three answers in words, or null while they have not answered. */
+  answers(): { what_matters_more: string; mood: string; feature_scope: string } | null {
+    const p = this.require().profile;
+    return p ? { what_matters_more: PROFILE_LABELS.pace[p.pace], mood: PROFILE_LABELS.mood[p.mood], feature_scope: PROFILE_LABELS.scope[p.scope] } : null;
+  }
+
   setSettings(patch: Partial<Settings>): void {
     const s = this.require();
     if (patch.agents !== undefined) {
@@ -1079,13 +1085,7 @@ export class Project extends EventEmitter {
     return {
       user_request: s.request,
       write_each_reason_in: 'the language of user_request: the user reads it',
-      user_preferences: s.profile
-        ? {
-            what_matters_more: PROFILE_LABELS.pace[s.profile.pace],
-            mood: PROFILE_LABELS.mood[s.profile.mood],
-            feature_scope: PROFILE_LABELS.scope[s.profile.scope],
-          }
-        : null,
+      user_preferences: this.answers(),
       earlier_decisions: s.decisions
         .filter((d) => d.status === 'decided' && !ids.includes(d.id))
         .slice(-30)

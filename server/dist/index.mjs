@@ -37187,6 +37187,11 @@ var Project = class extends EventEmitter {
     this.require().profile = profile;
     this.commit({ type: "profile_set", profile });
   }
+  /** The user's three answers in words, or null while they have not answered. */
+  answers() {
+    const p = this.require().profile;
+    return p ? { what_matters_more: PROFILE_LABELS.pace[p.pace], mood: PROFILE_LABELS.mood[p.mood], feature_scope: PROFILE_LABELS.scope[p.scope] } : null;
+  }
   setSettings(patch) {
     const s = this.require();
     if (patch.agents !== void 0) {
@@ -37857,11 +37862,7 @@ ${this.memoLine(t)}`).join("")
     return {
       user_request: s.request,
       write_each_reason_in: "the language of user_request: the user reads it",
-      user_preferences: s.profile ? {
-        what_matters_more: PROFILE_LABELS.pace[s.profile.pace],
-        mood: PROFILE_LABELS.mood[s.profile.mood],
-        feature_scope: PROFILE_LABELS.scope[s.profile.scope]
-      } : null,
+      user_preferences: this.answers(),
       earlier_decisions: s.decisions.filter((d) => d.status === "decided" && !ids.includes(d.id)).slice(-30).map((d) => ({ question: d.question, chosen: label(d, d.chosen), decided_by: d.decidedBy })),
       times_the_user_overruled_you: s.overrides.map((o) => ({
         question: o.question,
@@ -39516,6 +39517,17 @@ function sceneBuildingPart(guide) {
 var SCENE_NOTE = "The plan has a 3D scene, so its packages (three, @react-three/fiber, @react-three/postprocessing) and a scene kit are in place: src/three/ (Stage, CameraPath and scroll helpers, materials, parts, shapes, and Chapter, Bar and Reveal for the page over the scene). Only you may edit src/three/. The scene is built from that kit: read design_guide_3d before the tokens.";
 var agentNo = external_exports.number().int().min(1).max(MAX_AGENTS).describe("Your agent number, as given in the message that started you.");
 var timeoutSec = external_exports.number().int().min(1).optional().describe("How long this call may block. Default and maximum: 100.");
+var ANSWERS_NOTE = "user_answers is what the user chose at the start, and it is what they asked for. `mood` picks the row of the table in the design guide, and the look stays inside that row. `feature_scope` says how much to build.";
+var NO_ANSWERS_NOTE = "The user has not answered the start questions yet. Go on from the request. The answers of save_plan and set_stage carry user_answers once they have.";
+function heardFor(project2, screens) {
+  const answers = project2.answers();
+  if (!answers) return { user_answers: null, user_answers_note: NO_ANSWERS_NOTE };
+  const essential = project2.snapshot().profile?.scope === "minimal";
+  return {
+    user_answers: answers,
+    user_answers_note: ANSWERS_NOTE + (essential && screens > 3 ? ` The user asked for only what is essential, and the plan has ${screens} screens: keep the ones the request cannot be done without and fold the rest into them.` : "")
+  };
+}
 function ok(value) {
   return { content: [{ type: "text", text: JSON.stringify(value, null, 2) }] };
 }
@@ -39737,14 +39749,16 @@ function registerTools(plain, ctx) {
     (plan) => run(() => {
       project2.setPlan(plan);
       const stage = project2.snapshot().stage;
-      if (!(stage === "design" || stage === "develop" || stage === "done")) return { ok: true };
+      const heard = heardFor(project2, plan.screens.length);
+      if (!(stage === "design" || stage === "develop" || stage === "done")) return { ok: true, ...heard };
       const scene = plan.scene3d && ctx.addScene ? ctx.addScene() : [];
       const backend = plan.api?.length && ctx.addBackend ? ctx.addBackend() : [];
       const added = [...scene, ...backend];
-      if (added.length === 0) return { ok: true };
+      if (added.length === 0) return { ok: true, ...heard };
       const guide = scene.length > 0 ? ctx.sceneGuide?.() : void 0;
       return {
         ok: true,
+        ...heard,
         ...guide ? { design_guide_3d: guide } : {},
         app: { added, note: [scene.length > 0 ? SCENE_NOTE : "", backend.length > 0 ? BACKEND_NOTE : ""].filter(Boolean).join(" ") }
       };
@@ -39770,7 +39784,8 @@ function registerTools(plain, ctx) {
       const guide = stage === "design" ? ctx.designGuide?.() : void 0;
       const scene = project2.snapshot().plan?.scene3d === true;
       const sceneGuide = stage === "design" && scene ? ctx.sceneGuide?.() : void 0;
-      const withGuide = { ...guide ? { design_guide: guide } : {}, ...sceneGuide ? { design_guide_3d: sceneGuide } : {} };
+      const heard = stage === "planning" || stage === "design" ? heardFor(project2, project2.snapshot().plan?.screens.length ?? 0) : {};
+      const withGuide = { ...heard, ...guide ? { design_guide: guide } : {}, ...sceneGuide ? { design_guide_3d: sceneGuide } : {} };
       if (stage !== "design" && stage !== "develop" || !ctx.beginPreview) return { ok: true, ...withGuide };
       const backend = (project2.snapshot().plan?.api?.length ?? 0) > 0;
       const added = ctx.beginPreview({ backend, scene });
