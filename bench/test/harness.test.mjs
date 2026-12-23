@@ -13,7 +13,7 @@ import { test } from 'node:test';
 import { runClaude } from '../lib/claude.mjs';
 import { valueFor } from '../lib/judge.mjs';
 import { baselineUser, composeMessage, matryoshkaClient, matryoshkaUser, newRecord } from '../lib/simuser.mjs';
-import { markdown, reduction, summarize } from '../report.mjs';
+import { markdown, reduction, summarize, totalCost } from '../report.mjs';
 import { answersLine, baselinePrompt, smallPlan } from '../run.mjs';
 import { TASKS } from '../tasks/index.mjs';
 
@@ -218,6 +218,15 @@ test('form values follow what the field asks for', () => {
   assert.equal(valueFor({ type: 'text', hint: '성함' }), '홍길동');
   assert.equal(valueFor({ type: 'email', hint: '' }), 'test@example.com');
   assert.match(valueFor({ type: 'date', hint: '' }), /^\d{4}-\d{2}-\d{2}$/);
+});
+
+test('a session that was resumed is paid for once: its last total, not the sum of its totals', () => {
+  // Claude Code reports the cost of the session so far each time it stops.
+  const resumed = [{ sessionId: 'a', costUsd: 0.667 }, { sessionId: 'a', costUsd: 0.818 }, { sessionId: 'a', costUsd: 1.002 }];
+  assert.equal(totalCost(resumed), 1.002);
+  assert.equal(totalCost([...resumed, { sessionId: 'b', costUsd: 0.5 }]), 1.502);
+  assert.equal(totalCost([{ costUsd: 0.2 }, { costUsd: 0.3 }]), 0.5);
+  assert.equal(totalCost([]), 0);
 });
 
 test('the report: means per task and condition, and the reduction', () => {

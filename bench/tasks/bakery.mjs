@@ -13,7 +13,7 @@ const TIME = /^\s*(오전|오후)?\s*\d{1,2}\s*(:\s*\d{2}|시)/;
 async function chooseBreadAndDay(app) {
   await press(app, /^\s*\+\s*$|하나 더|더하기|늘리기|담기|수량 증가/);
   await chooseInGroups(app);
-  const stated = await app.page.evaluate(() => [...document.querySelectorAll('[aria-pressed="true"], [aria-checked="true"]')].map((el) => el.innerText.trim()));
+  const stated = await app.page.evaluate(() => [...document.querySelectorAll('[aria-pressed="true"], [aria-checked="true"], label:has(input[type=radio]:checked)')].map((el) => el.innerText.trim()));
   if (!stated.some((t) => DAY.test(t))) await pressChoice(app, DAY);
   if (!stated.some((t) => TIME.test(t))) await pressChoice(app, TIME);
 }
@@ -52,7 +52,7 @@ export default {
         if (!s) return { pass: false, note: 'no booking screen' };
         // From the home screen the booking is often one press away.
         if (s.path === '/' && app.screens.length > 1) await press(app, /예약/);
-        const how = { submit: /^(?!.*(취소|내역|조회|목록|다시|새 예약)).*(예약|신청|주문|확정)/s, success: /예약.{0,12}(완료|되었|됐|끝났|접수|확정(되|됐|이에요|입니다|\s*완료))|감사합니다/, prepare: chooseBreadAndDay };
+        const how = { submit: /^(?!.*(취소|내역|조회|목록|다시|새 예약)).*(예약|신청|주문|확정)/s, success: /예약.{0,12}(완료|되었|됐|끝났|접수|확정(되|됐|이에요|입니다|\s*완료))|예약(을|이)?\s*(했|됨)|감사합니다/, prepare: chooseBreadAndDay };
         let r = await fillAndSubmit(app, how);
         // The bread may be picked on an earlier screen than the form ("put some bread in first"):
         // then start where a person starts, on the first screen, and go along from there.

@@ -98,7 +98,7 @@ Longer recordings, start to finish, with captions in Korean: [docs/demo/](docs/d
 
 ## Measured in live sessions
 
-Nineteen live sessions so far, all of one small request (a two-screen bakery booking site, usually with its own server), with a script playing the user. These are what they measured; nothing here is a benchmark yet.
+Thirty-one live sessions so far, with a script playing the user: most of one small request (a two-screen bakery booking site, usually with its own server), the last four of a 3D page. These are what they measured; nothing here is a benchmark yet.
 
 | | Result | Session |
 |---|---|---|
@@ -111,10 +111,12 @@ Nineteen live sessions so far, all of one small request (a two-screen bakery boo
 | Permission prompts in the terminal during a build | 2 → **0** after a fix | 17th → 19th |
 | Console errors in the workspace | **0** | 17th, 19th |
 | Whole run, plan to finish | **5–6 min**, 1.5–1.6 USD of usage | 15th–17th, 19th |
+| A memo on a thing in a 3D scene: done | **19 s** | 31st |
+| A 3D page with ten agents, plan to finish | **7 min 23 s** of work, 13 pieces, 3.4 USD of usage | 31st |
 
-**The main metric is still to come.** The project's headline number will be *how many change requests it takes until the user is satisfied*, Matryoshka against plain Claude Code, measured with simulated users who have hidden preferences. The harness is built and tested ([bench/](bench/README.md)), but it has not been run, so no such claim is made here.
+**The main metric is not claimed yet.** The project's headline number will be *how many change requests it takes until the user is satisfied*, Matryoshka against plain Claude Code, measured with simulated users who have hidden preferences ([bench/](bench/README.md)). Two trial rounds of six runs have been made to try the harness on live sessions, and they showed that its judge was not ready: in the second round 8 of the 14 change requests it recorded were the judge misreading an app that already did the thing, on both sides. So no reduction is claimed from them. The judge is corrected, each misreading is now a case in its tests, and the round of eighteen runs comes next. What those six runs did show, one run per task: the first screen was visible sooner with Matryoshka in all three tasks (1.3, 0.9 and 1.0 min against 3.4, 1.4 and 1.1), and Matryoshka used about **2.1 times** the usage of plain Claude Code (3.63 against 1.73 USD).
 
-Automated tests: 206 (`npm run check`), including ten scripted agents driving the bundled server over MCP and the workspace in a real browser, plus 21 for the benchmark harness.
+Automated tests: 218 (`npm run check`), including ten scripted agents driving the bundled server over MCP and the workspace in a real browser, plus 26 for the benchmark harness.
 
 ## Quick start
 

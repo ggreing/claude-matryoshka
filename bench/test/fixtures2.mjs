@@ -7,6 +7,39 @@
 import { shell } from './fixtures.mjs';
 
 export const more = {
+  // What the first six live runs showed the checks could not read: days as cards around hidden
+  // radio buttons, buttons outlined with a hairline, and "booked!" said as "예약했어요".
+  'bakery-good4': shell({
+    style: 'body{background:#fdfbf7;color:#1f1b16;min-height:100vh} button{background:transparent;color:#1f1b16;border:1px solid rgba(31,27,22,.09);border-radius:9999px;padding:8px 14px;margin:4px} .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0)} label.card{display:inline-block;border:1px solid #ddd;border-radius:12px;padding:8px 12px;margin:4px} label.card:has(input:checked){background:#a94e24;color:#fff}',
+    screens: [
+      {
+        name: '예약하기',
+        path: '/',
+        html: `<h1>아침결 빵집</h1><p>화–일 08:00–19:00</p><div>소금빵 3,200원 <button aria-label="소금빵 하나 빼기" disabled>−</button><button aria-label="소금빵 하나 더하기" onclick="count++">+</button></div>
+          <fieldset><legend>받을 날</legend>${[['월', '12/22', true], ['화', '12/23', false], ['수', '12/24', false]].map(([n, d, off]) => `<label class="card"><input type="radio" name="date" class="sr" value="${d}"${off ? ' disabled' : ''}><span>${n}</span> <b>${d}</b></label>`).join('')}</fieldset>
+          <fieldset><legend>받을 시간</legend>${['08:00', '12:00'].map((t) => `<label class="card"><input type="radio" name="time" class="sr" value="${t}"><span>${t}</span></label>`).join('')}</fieldset>
+          <label>이름 <input id="n"></label><label>휴대전화 <input type="tel" id="p"></label>
+          <button onclick="book()">예약하기</button><p id="msg"></p>`,
+      },
+    ],
+    script: `let count = 0;
+      function book(){ const day = document.querySelector('input[name=date]:checked'), time = document.querySelector('input[name=time]:checked'); const ok = count > 0 && day && time && document.getElementById('p').value; document.getElementById('msg').textContent = ok ? '예약했어요! 예약번호 FQRCN8 · ' + day.value + ' ' + time.value : '빵과 날짜, 시간, 연락처를 확인해 주세요'; }`,
+  }),
+  // A deleted to-do is named once more, in the notice that offers to undo it.
+  'todo-good4': shell({
+    style: 'body{background:#fafaf9;color:#1c1917} button{background:#1c1917;color:#fff;border:0;padding:6px 10px} .done{text-decoration:line-through;color:#999} #note{position:fixed;bottom:12px;left:12px;background:#1c1917;color:#fff;padding:8px 12px}',
+    screens: [{ name: '할 일', path: '/', html: '<h1>할 일</h1><input type="text" id="t" placeholder="할 일을 적어 주세요"><button onclick="add()">추가</button><p id="left"></p><ul id="list"></ul><div id="note" role="status" hidden></div>' }],
+    script: `let items = JSON.parse(localStorage.getItem('todos4') || '[]'), last = null;
+      const save = () => { localStorage.setItem('todos4', JSON.stringify(items)); draw(); };
+      function add(){ const t = document.getElementById('t'); if (t.value) { items.push({ text: t.value, done: false }); t.value = ''; save(); } }
+      function drop(i){ last = items.splice(i, 1)[0]; save(); const n = document.getElementById('note'); n.hidden = false; n.innerHTML = '\u2018' + last.text + '\u2019 삭제함 <button onclick="items.push(last);save();this.parentElement.hidden=true">되돌리기</button>'; }
+      function draw(){
+        const list = document.getElementById('list'); if (!list) return;
+        list.innerHTML = items.length ? items.map((it, i) => '<li><input type="checkbox" ' + (it.done ? 'checked' : '') + ' onchange="items[' + i + '].done=!items[' + i + '].done;save()"><span class="' + (it.done ? 'done' : '') + '">' + it.text + '</span><button aria-label="' + it.text + ' 삭제" onclick="drop(' + i + ')">삭제</button></li>').join('') : '<li>할 일이 없어요. 하나 적어 보세요</li>';
+        document.getElementById('left').textContent = '남은 할 일 ' + items.filter((i) => !i.done).length + '개';
+      }
+      window.after = () => { draw(); document.getElementById('t').addEventListener('keydown', (e) => { if (e.key === 'Enter') add(); }); };`,
+  }),
   // A booking in three steps and a confirmation, bread chosen on cards, time on plain buttons.
   'bakery-good2': shell({
     style: 'body{background:#fff;color:#2b1d12} button{background:#d9772b;color:#fff;border:0;border-radius:999px;padding:8px 14px;margin:4px} .card{background:#fdf1e2;color:#2b1d12} .on{outline:3px solid #7a3d0c}',

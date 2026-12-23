@@ -61,19 +61,30 @@ export function installHelpers() {
     return { gradient: false, ...hsl({ r: 255, g: 255, b: 255, a: 1 }) };
   };
 
+  /**
+   * A choice drawn as a card: a label around a radio button or a checkbox that is itself hidden
+   * from sight ("sr-only"). A person sees and presses the card, so it counts as a button.
+   */
+  const choiceCards = () =>
+    [...document.querySelectorAll('label')].filter((el) => {
+      const input = el.querySelector('input[type=radio], input[type=checkbox]');
+      return input && !visible(input) && visible(el);
+    });
+
   const buttons = () =>
-    [...document.querySelectorAll('button, a, input[type=submit], input[type=button], [role=button]')]
-      .filter(visible)
+    [...[...document.querySelectorAll('button, a, input[type=submit], input[type=button], [role=button]')].filter(visible), ...choiceCards()]
       .map((el) => {
         const st = getComputedStyle(el);
         const r = el.getBoundingClientRect();
         const bg = rgba(st.backgroundColor);
-        const border = parseFloat(st.borderTopWidth) > 0 && rgba(st.borderTopColor).a > 0.3;
+        // A hairline counts: a button outlined at a tenth of the ink is still drawn as a button.
+        const border = parseFloat(st.borderTopWidth) > 0 && rgba(st.borderTopColor).a > 0.05;
         return {
           text: (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().slice(0, 40),
           // What a screen reader says: a calendar's "23" is "December 23 (Wed)" here.
           label: (el.getAttribute('aria-label') || '').trim().slice(0, 60),
           tag: el.tagName.toLowerCase(),
+          choice: el.tagName === 'LABEL',
           area: Math.round(r.width * r.height),
           bg: bg.a > 0.5 ? hsl(bg) : null,
           gradient: st.backgroundImage.includes('gradient'),
@@ -93,7 +104,7 @@ export function installHelpers() {
     buttons,
     /** Buttons that look like buttons: painted or outlined. Links in running text are left out. */
     shapedButtons() {
-      return buttons().filter((b) => b.bg || b.border || b.gradient);
+      return buttons().filter((b) => !b.choice && (b.bg || b.border || b.gradient));
     },
     headings() {
       // Words only: a row of big stars or an emoji is not a heading.

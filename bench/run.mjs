@@ -18,6 +18,7 @@ import { startClaude, runClaude } from './lib/claude.mjs';
 import { prepareTemplate, startVite } from './lib/devserver.mjs';
 import { judge, loadPlaywright } from './lib/judge.mjs';
 import { baselineUser, LIMITS, matryoshkaClient, matryoshkaUser, newRecord } from './lib/simuser.mjs';
+import { totalCost } from './report.mjs';
 import { getTask, TASKS } from './tasks/index.mjs';
 
 const repo = path.resolve(import.meta.dirname, '..');
@@ -181,7 +182,7 @@ async function main() {
       record.final = await judgeAt(vite.origin, task.items.map((i) => i.id));
       await vite.stop();
     }
-    record.costUsd = record.sessions.reduce((sum, s) => sum + (s.costUsd ?? 0), 0);
+    record.costUsd = totalCost(record.sessions);
     record.endedAt = new Date().toISOString();
     save();
     const passed = Object.values(record.final ?? {}).filter((r) => r.pass).length;

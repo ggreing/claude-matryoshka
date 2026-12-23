@@ -15,6 +15,20 @@ import { pathToFileURL } from 'node:url';
 
 const KINDS = ['req', 'asked', 'hidden'];
 
+/**
+ * What the sessions of one run cost. Claude Code reports the cost of a session so far, so a
+ * session that was resumed twice reports three growing totals: the last one is the cost, not
+ * their sum.
+ */
+export function totalCost(sessions = []) {
+  const bySession = new Map();
+  sessions.forEach((s, i) => {
+    const key = s.sessionId ?? `#${i}`;
+    bySession.set(key, Math.max(bySession.get(key) ?? 0, s.costUsd ?? 0));
+  });
+  return [...bySession.values()].reduce((a, b) => a + b, 0);
+}
+
 export function loadRuns(dir) {
   if (!fs.existsSync(dir)) return [];
   return fs
@@ -22,7 +36,9 @@ export function loadRuns(dir) {
     .map((name) => path.join(dir, name, 'result.json'))
     .filter((file) => fs.existsSync(file))
     .map((file) => JSON.parse(fs.readFileSync(file, 'utf8')))
-    .filter((r) => r.endedAt);
+    .filter((r) => r.endedAt)
+    // Runs recorded before the sum was corrected hold the sum of the growing totals.
+    .map((r) => (r.sessions?.length ? { ...r, costUsd: totalCost(r.sessions) } : r));
 }
 
 const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : NaN);

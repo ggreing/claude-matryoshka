@@ -196,22 +196,26 @@ export async function chooseInGroups(app, { skip, max = 8 } = {}) {
     const found = await app.page.evaluate(
       ([skipSource, skipFlags]) => {
         const skipRe = skipSource ? new RegExp(skipSource, skipFlags) : null;
-        const on = (el) => el.getAttribute('aria-pressed') === 'true' || el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-selected') === 'true';
+        // A card around a hidden radio button is a choice too: what it holds says whether it is chosen.
+        const inside = (el) => (el.tagName === 'LABEL' ? el.querySelector('input[type=radio]') : null);
+        const on = (el) => Boolean(inside(el)?.checked) || el.getAttribute('aria-pressed') === 'true' || el.getAttribute('aria-checked') === 'true' || el.getAttribute('aria-selected') === 'true';
         const seen = (el) => {
           const r = el.getBoundingClientRect();
-          return r.width > 2 && r.height > 2 && getComputedStyle(el).visibility !== 'hidden';
+          const st = getComputedStyle(el);
+          return r.width > 2 && r.height > 2 && st.visibility !== 'hidden' && Number(st.opacity) > 0.05;
         };
-        const toggles = [...document.querySelectorAll('button[aria-pressed], [role=button][aria-pressed], [role=radio], button[aria-checked]')].filter(seen);
+        const off = (el) => (inside(el) ?? el).disabled || el.getAttribute('aria-disabled') === 'true';
+        const toggles = [...document.querySelectorAll('button[aria-pressed], [role=button][aria-pressed], [role=radio], button[aria-checked], label')].filter((el) => seen(el) && (el.tagName !== 'LABEL' || (inside(el) && !seen(inside(el)))));
         const groups = new Map();
         for (const el of toggles) {
-          const key = el.closest('[role=radiogroup], [role=group], fieldset') ?? el.parentElement;
+          const key = (inside(el)?.name && `radio:${inside(el).name}`) || (el.closest('[role=radiogroup], [role=group], fieldset') ?? el.parentElement);
           groups.set(key, [...(groups.get(key) ?? []), el]);
         }
         for (const [, members] of groups) {
           if (members.length < 2 || members.some(on) || members.some((el) => el.dataset.benchTried)) continue;
           const words = members.map((el) => `${el.innerText} ${el.getAttribute('aria-label') ?? ''}`).join(' ');
           if (skipRe?.test(words)) continue;
-          const pick = members.find((el) => !el.disabled && el.getAttribute('aria-disabled') !== 'true');
+          const pick = members.find((el) => !off(el));
           if (!pick) continue;
           for (const el of members) el.dataset.benchTried = '1';
           pick.dataset.benchPick = '1';
@@ -233,14 +237,16 @@ export async function chooseInGroups(app, { skip, max = 8 } = {}) {
 
 /** Press one short button (not a link) whose words match: a choice such as a day or a time. */
 export async function pressChoice(app, re) {
-  const all = app.page.locator('button:visible, [role=button]:visible, [role=radio]:visible');
+  const all = app.page.locator('button:visible, [role=button]:visible, [role=radio]:visible, label:has(input[type=radio]):visible');
   const n = await all.count();
   for (let i = 0; i < n; i++) {
     const b = all.nth(i);
     // A calendar's button may say only "23" and tell the rest in its label ("December 23 (Wed)").
-    const [words, label] = await b.evaluate((el) => [(el.innerText || el.getAttribute('aria-label') || '').trim(), (el.getAttribute('aria-label') || '').trim()]).catch(() => ['', '']);
+    const [words, label, off] = await b
+      .evaluate((el) => [(el.innerText || el.getAttribute('aria-label') || '').trim(), (el.getAttribute('aria-label') || '').trim(), el.tagName === 'LABEL' && Boolean(el.querySelector('input')?.disabled)])
+      .catch(() => ['', '', true]);
     const says = (words.length <= 16 && re.test(words)) || (label.length <= 30 && re.test(label));
-    if (says && (await b.isEnabled().catch(() => false))) {
+    if (says && !off && (await b.isEnabled().catch(() => false))) {
       await b.click({ timeout: 3000 }).catch(() => {});
       await sleep(300);
       return true;

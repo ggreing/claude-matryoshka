@@ -51,7 +51,9 @@ export async function boldMood(app) {
 
 /** Most buttons have rounded corners (6px or more). */
 export async function roundedButtons(app) {
-  const buttons = (await app.call('shapedButtons')).filter((b) => b.area < 120_000);
+  let buttons = (await app.call('shapedButtons')).filter((b) => b.area < 120_000);
+  // Nothing painted or outlined: then the plain buttons are what there is to look at.
+  if (buttons.length === 0) buttons = (await app.call('buttons')).filter((b) => (b.tag === 'button' || b.tag === 'input') && b.area < 120_000);
   if (buttons.length === 0) return { pass: false, note: 'no buttons on the first screen' };
   const round = buttons.filter((b) => b.radius >= 6).length;
   return { pass: round / buttons.length >= 0.6, note: `${round} of ${buttons.length} rounded` };

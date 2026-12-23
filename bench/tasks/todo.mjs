@@ -113,7 +113,18 @@ export default {
           await buttons.last().click();
         }
         await new Promise((r) => setTimeout(r, 400));
-        const gone = !(await app.text()).includes(ITEM);
+        // "'Buy milk' deleted · Undo" still names it: a notice is not the list.
+        const gone = await app.page.evaluate((item) => {
+          const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+          for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+            if (!node.textContent.includes(item)) continue;
+            const el = node.parentElement;
+            if (el.closest('[role=status], [role=alert], [aria-live], script, style')) continue;
+            if (/삭제|지웠|지움|되돌리|실행 ?취소|deleted|removed|undo/i.test((el.closest('li, [role=listitem], div, p') ?? el).innerText)) continue;
+            return false;
+          }
+          return true;
+        }, ITEM);
         return { pass: gone, note: gone ? 'deleted' : 'still there after pressing delete' };
       },
     },
