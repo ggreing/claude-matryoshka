@@ -11,7 +11,7 @@
 .scene-chapter[data-side='right'] { justify-content: flex-end; }
 .scene-chapter[data-side='center'] { justify-content: center; text-align: center; }
 .scene-chapter[data-low] { align-items: flex-end; }
-.scene-words { width: min(100%, 31rem); }
+.scene-words { width: min(100%, 31rem); opacity: var(--seen, 1); }
 .scene-chapter[data-side='center'] > .scene-words { width: min(100%, 40rem); }
 
 /* A window taller than it is wide has no side for the words: they sit below the subject,
@@ -33,6 +33,7 @@
     /* Out again at the foot, so the next chapter's scene does not begin at a line. */
     background: linear-gradient(to top, transparent 0%, color-mix(in srgb, var(--scene-bg, #000) 92%, transparent) 9%, color-mix(in srgb, var(--scene-bg, #000) 92%, transparent) 60%, transparent 100%);
     pointer-events: none;
+    opacity: var(--seen, 1);
   }
   .scene-words,
   .scene-chapter[data-side='center'] > .scene-words { width: 100%; }

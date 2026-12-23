@@ -43,7 +43,7 @@ export function Backdrop({ top = '#0a1422', bottom = '#030508', band = '#3f76b8'
     [top, bottom, band, strength],
   );
   return (
-    <mesh name={name} material={material} scale={60} renderOrder={-10} raycast={still} {...usedAt(rest)}>
+    <mesh name={name} material={material} scale={60} renderOrder={-10} raycast={still} userData-around {...usedAt(rest)}>
       <sphereGeometry args={[1, 32, 16]} />
     </mesh>
   );
@@ -65,7 +65,7 @@ export function Grid({ height = 0, color = '#6f9bc8', cell = 0.75, reach = 14, n
     [color, cell, reach],
   );
   return (
-    <mesh name={name} rotation={[-Math.PI / 2, 0, 0]} position={[0, height, 0]} material={material} raycast={still} {...usedAt(rest)}>
+    <mesh name={name} rotation={[-Math.PI / 2, 0, 0]} position={[0, height, 0]} material={material} raycast={still} userData-around {...usedAt(rest)}>
       <planeGeometry args={[reach * 4, reach * 4]} />
     </mesh>
   );
@@ -85,7 +85,7 @@ export function Pool({ height = 0, color = '#2a4a73', size = 9, name = 'Pool', .
     [color],
   );
   return (
-    <mesh name={name} rotation={[-Math.PI / 2, 0, 0]} position={[0, height, 0]} material={material} raycast={still} {...usedAt(rest)}>
+    <mesh name={name} rotation={[-Math.PI / 2, 0, 0]} position={[0, height, 0]} material={material} raycast={still} userData-around {...usedAt(rest)}>
       <planeGeometry args={[size * 2, size * 2]} />
     </mesh>
   );
@@ -108,7 +108,7 @@ export function Shade({ position = [0, 0, 0], size = 2, strength = 0.55, name = 
     [strength],
   );
   return (
-    <mesh name={name} rotation={[-Math.PI / 2, 0, 0]} position={[position[0], position[1] + 0.012, position[2]]} material={material} renderOrder={-1} raycast={still} {...usedAt(rest)}>
+    <mesh name={name} rotation={[-Math.PI / 2, 0, 0]} position={[position[0], position[1] + 0.012, position[2]]} material={material} renderOrder={-1} raycast={still} userData-around {...usedAt(rest)}>
       <planeGeometry args={[size, size]} />
     </mesh>
   );
@@ -132,7 +132,7 @@ export function Dust({ count = 900, spread = [16, 7, 16], color = '#d8ecff', siz
     if (ref.current && !calm()) ref.current.rotation.y -= delta * 0.015;
   });
   return (
-    <points name={name} ref={ref} geometry={geometry} raycast={still} {...usedAt(rest)}>
+    <points name={name} ref={ref} geometry={geometry} raycast={still} userData-around {...usedAt(rest)}>
       <pointsMaterial size={size} color={color} transparent opacity={0.75} depthWrite={false} sizeAttenuation />
     </points>
   );

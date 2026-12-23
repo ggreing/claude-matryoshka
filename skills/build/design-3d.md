@@ -22,15 +22,31 @@ Write it before the tokens, in six lines. It goes at the top of the design stage
 The screen file (`src/screens/<Screen>.tsx`) is yours. It holds the one `Stage`, the `Lighting`, the `CameraPath` with its stops, the kit's ready parts (`Backdrop`, `Grid` or `Pool`, `Dust`) and the things of the scene, and after the Stage the page's chapters:
 
 ```tsx
-import { Backdrop, CameraPath, Dust, Lighting, Pool, Shade, Stage, type Stop } from '../three';
+import { useRef } from 'react';
+import type { Group } from 'three';
+import { Backdrop, CameraPath, Dust, Lighting, Pool, Shade, Stage, useSpin, useTurn, type Look } from '../three';
 
-// One view per chapter. `tall` is the same view for a phone held upright: aimed lower, from
-// further back, so the subject stands in the upper half and the words below it.
-const VIEWS: Stop[] = [
-  { at: 0,   position: [0, 3.6, 9.4],  target: [-1.8, 1.2, 0],  tall: { position: [0, 4.2, 11.5], target: [0, -1.6, 0] } },
-  { at: 0.5, position: [6.2, 2.5, 4.6], target: [0.9, 1.1, -1.2], tall: { position: [7, 3.6, 7.5],  target: [0, -1.4, 0] } },
-  { at: 1,   position: [-4.4, 6.4, 6.8], target: [-1.6, 0.8, -1], tall: { position: [-5, 7.5, 9],   target: [0, -1.8, 0] } },
+// One view per chapter, said by where the camera stands around the subject. The kit frames
+// each for the window: beside the words on a wide one, above them on a phone.
+const VIEWS: Look[] = [
+  { at: 0,   angle: -18, lift: 14, side: 'right' },           // the opening: the words are on the left
+  { at: 0.5, angle: 50,  lift: 26, fill: 0.9, side: 'left' }, // closer, from higher, the words on the right
+  { at: 1,   angle: 150, lift: 10, side: 'right' },
 ];
+
+/** The subject: one named group that holds its parts, turns slowly and can be dragged round. */
+function Planetarium() {
+  const ref = useRef<Group>(null);
+  useSpin(ref, 0.6);
+  const turn = useTurn(ref);
+  return (
+    <group ref={ref} name="Planetarium" {...turn}>
+      <Plinth />
+      <Gears />
+      <Planets />
+    </group>
+  );
+}
 
 export function Home() {
   return (
@@ -38,8 +54,9 @@ export function Home() {
       <Stage background="#12100e" haze={[13, 34]}>
         <Backdrop top="#1d1813" bottom="#0a0908" band="#8a6232" />
         <Lighting warm="#ffd9a8" cool="#a8c4e0" />
-        <CameraPath stops={VIEWS} />
+        <CameraPath subject="Planetarium" stops={VIEWS} />
         <Planetarium />
+        <FarRings />
         <Shade size={7} />
         <Pool color="#6b4a24" />
         <Dust />
@@ -56,11 +73,12 @@ export function Home() {
 - **One Stage in the app.** A second canvas halves the frame rate.
 - **Each thing of the scene is a piece**: `src/scene/<Thing>.tsx`, one agent each. Split the subject from what surrounds it, and a large subject into parts that can be made apart (the crystals, the base they stand on, the rings behind). Three to six scene pieces is usual. Their placeholder is an empty group with a name: `export function Cluster() { return <group name="Ice cluster" />; }`.
 - **The chapters are pieces as before**, in `src/components/`, and each is built on the kit's `Chapter`: one window tall, its words in a column on the side the subject is not (`side="left"`, `"right"` or `"center"`: say which in the brief, from the camera's view at that stop). On a phone `Chapter` puts the words below the subject on a fade, by itself. Their number sets the camera's stops: with three chapters the stops are at 0, 0.5 and 1. The top bar is a piece too, built on the kit's `Bar`.
-- **Every stop has its `tall` view**, for a phone held upright: the subject in the upper half of the window, whole, with the lower half left to the words. Aim below the subject (a `target` about a third of the subject's height under its foot) and stand further back. A page that is only composed for a wide window is half done.
+- **The camera is told where to stand, not where exactly.** Put the parts of the subject in one named group and give `CameraPath` that name (`subject="Planetarium"`): the kit measures the group and frames it for whatever window there is, so the subject is never small in a corner on a wide screen or cut off on a phone. Each stop says the `angle` round the subject (0 in front, 90 at its right, 180 behind), the `lift` (how far above level), the `side` of the window the subject stands on, and for a closer view a larger `fill`. A stop's `side` is the opposite of its chapter's `side`. Change the angle by 40 degrees or more between neighbours, and the lift too, so that scrolling is a walk round the thing and not a nudge. What is around the subject (far rings, a sky, a floor) stays outside the group.
 - **The menu's links go to chapters of the same page**: give each chapter an `id` and link to it (`<a href="#pricing">`). With `html { scroll-behavior: smooth; }` in `src/index.css` the camera travels there.
 - **Nothing that lies over the scene has a background.** Not `<main>`, not a chapter, not `#root`: a background anywhere above the canvas hides the scene. The colour of the page is the Stage's `background`; set `body`'s background to the same in `src/index.css`.
 - **The fades are the kit's.** The top bar's fade and the fade under a chapter's words on a phone come with `Bar` and `Chapter`, in the Stage's `background` colour. Do not add others.
-- **The subject can be held.** Wrap the things of the subject in one group in the screen file that turns slowly (`useSpin`) and can be dragged round by the reader (`useTurn`): that, the camera on the scroll and things that answer the mouse are what make the page interactive rather than a film.
+- **The subject can be held.** Its group turns slowly (`useSpin`) and can be dragged round by the reader (`useTurn`), as above: that, the camera on the scroll and things that answer the mouse are what make the page interactive rather than a film.
+- **The words leave while the page travels.** `Chapter` fades its words out as its chapter leaves the window and the next one's in as it arrives, and the camera rests on a view and travels in between: in the middle of the way there is only the scene. Nothing to write for it; do not undo it with a chapter shorter than the window.
 - **Say in each scene piece's brief** where the thing stands (the ground is `y = 0`, the subject stands at the origin, one unit is about a metre), how large it is, its material, how it moves, and what it does when the page scrolls or the mouse comes near. The agent cannot see the other pieces.
 - `src/three/` is the kit and only you may edit it. If the direction needs a material or a part the kit lacks, add it there before `add_pieces`, and name it in the shared instructions.
 

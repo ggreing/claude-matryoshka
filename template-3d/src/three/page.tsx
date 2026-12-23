@@ -5,8 +5,8 @@ import './page.css';
 /**
  * The page that lies over the scene is made of these. They carry what is easy to get wrong:
  * a chapter is one window tall, its words keep to one side of the subject on a wide window and
- * sit below it, on a fade, on a phone; the bar at the top keeps the chapters' words out of its
- * links. Colours, type and what is inside are the app's own.
+ * sit below it, on a fade, on a phone; the words leave while the page travels to the next
+ * chapter; the bar at the top keeps the chapters' words out of its links. Colours, type and what is inside are the app's own.
  */
 
 /**
@@ -21,8 +21,36 @@ import './page.css';
  *   </Chapter>
  */
 export function Chapter({ children, side = 'left', low = false, id, className, ...rest }: { children: ReactNode; side?: 'left' | 'right' | 'center'; low?: boolean; id?: string; className?: string }) {
+  const ref = useRef<HTMLElement>(null);
+  // The words are there while their chapter fills the window, and gone while the page travels
+  // to the next one: the camera moves then, and the subject passes behind where they were.
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || calm()) return;
+    let frame = 0;
+    const measure = () => {
+      frame = 0;
+      const box = el.getBoundingClientRect();
+      const tall = window.innerHeight;
+      const seen = Math.max(0, Math.min(box.bottom, tall) - Math.max(box.top, 0)) / Math.max(1, Math.min(box.height, tall));
+      const k = Math.min(1, Math.max(0, (seen - 0.55) / 0.3));
+      el.style.setProperty('--seen', String(k * k * (3 - 2 * k)));
+    };
+    const soon = () => {
+      if (!frame) frame = requestAnimationFrame(measure);
+    };
+    measure();
+    window.addEventListener('scroll', soon, { passive: true });
+    window.addEventListener('resize', soon);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('scroll', soon);
+      window.removeEventListener('resize', soon);
+      el.style.removeProperty('--seen');
+    };
+  }, []);
   return (
-    <section id={id} className={`scene-chapter${className ? ` ${className}` : ''}`} data-side={side} data-low={low ? '' : undefined} {...rest}>
+    <section ref={ref} id={id} className={`scene-chapter${className ? ` ${className}` : ''}`} data-side={side} data-low={low ? '' : undefined} {...rest}>
       <div className="scene-words">{children}</div>
     </section>
   );

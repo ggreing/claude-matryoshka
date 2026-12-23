@@ -1,5 +1,5 @@
 import { useFrame, useThree } from '@react-three/fiber';
-import { useMemo, useRef } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { calm, damp, ease } from './motion';
 
@@ -54,28 +54,154 @@ export interface Stop {
   tall?: { position: [number, number, number]; target: [number, number, number] };
 }
 
+/** A view said by where the camera stands around the subject. The kit works out the rest for the window. */
+export interface Look {
+  /** Where on the page this view is reached, 0 to 1. */
+  at: number;
+  /** Which way round the subject the camera stands, in degrees: 0 in front, 90 at its right, -90 at its left, 180 behind. */
+  angle: number;
+  /** How far above level it looks from, in degrees: 0 level, 90 from straight above. Default 12. */
+  lift?: number;
+  /** How much of the window's height the subject takes on a wide window, 0 to 1. Default 0.72. Closer: larger. */
+  fill?: number;
+  /** Which side of a wide window the subject stands on: the side the chapter's words are not. Default 'right'. */
+  side?: 'left' | 'right' | 'center';
+}
+
+/** The thing the scene is about, as a ball around it: its middle and how far it reaches. */
+export interface Subject {
+  center: [number, number, number];
+  radius: number;
+}
+
+/** The subject as the camera needs it: its middle, how far it reaches sideways, and half its height. */
+type Size = { center: [number, number, number]; reach: number; half: number };
+
+/**
+ * Measures the group of that name: where its meshes are and how far they reach from its
+ * upright axis. Turning the group does not change the answer. Null until the group has a mesh.
+ */
+function measure(scene: THREE.Object3D, name: string): Size | null {
+  const root = scene.getObjectByName(name);
+  if (!root) return null;
+  const axis = root.getWorldPosition(new THREE.Vector3());
+  const ball = new THREE.Sphere();
+  let low = Infinity, high = -Infinity, reach = 0;
+  const walk = (o: THREE.Object3D): void => {
+    // Not what is hidden, and not the kit's surroundings (a shade on the ground, a pool of light).
+    if (!o.visible || o.userData.around) return;
+    for (const child of o.children) walk(child);
+    const mesh = o as THREE.Mesh & { boundingSphere?: THREE.Sphere | null; computeBoundingSphere?: () => void };
+    if (!mesh.isMesh || !mesh.geometry) return;
+    // A mesh drawn many times knows the ball around all of them; any other, the ball around its shape.
+    if ((mesh as unknown as THREE.InstancedMesh).isInstancedMesh) {
+      if (!mesh.boundingSphere) mesh.computeBoundingSphere?.();
+      if (!mesh.boundingSphere) return;
+      ball.copy(mesh.boundingSphere);
+    } else {
+      if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
+      if (!mesh.geometry.boundingSphere) return;
+      ball.copy(mesh.geometry.boundingSphere);
+    }
+    ball.applyMatrix4(mesh.matrixWorld);
+    if (!Number.isFinite(ball.radius) || ball.radius <= 0) return;
+    low = Math.min(low, ball.center.y - ball.radius);
+    high = Math.max(high, ball.center.y + ball.radius);
+    reach = Math.max(reach, Math.hypot(ball.center.x - axis.x, ball.center.z - axis.z) + ball.radius);
+  };
+  walk(root);
+  if (!(high > low) || reach <= 0) return null;
+  return { center: [axis.x, (low + high) / 2, axis.z], reach, half: (high - low) / 2 };
+}
+
+/** The part of the way between two views that the camera rests at each end. */
+const HOLD = 0.16;
+
+type Placed = { at: number; position: [number, number, number]; target: [number, number, number]; fitted: boolean };
+const RAD = Math.PI / 180;
+
+/** Where the camera stands and looks for one Look, in a window of this shape. */
+function frame(look: Look, subject: Size, fov: number, aspect: number): Placed {
+  const tan = Math.tan((fov * RAD) / 2);
+  const upright = aspect < 1;
+  const fill = Math.min(0.95, Math.max(0.2, look.fill ?? 0.72));
+  const side = upright ? 'center' : (look.side ?? 'right');
+  // Far enough that the subject takes its share of the height, and of the part of the width
+  // the words leave free. Upright: the upper half is the subject's.
+  // Beside the words it has a little over half the width; a closer view (a larger fill) takes more.
+  const wide = side === 'center' ? 0.8 : 0.56 + Math.max(0, fill - 0.72) * 0.5;
+  const a = look.angle * RAD;
+  const l = Math.min(89, Math.max(-30, look.lift ?? 12)) * RAD;
+  // How wide and how tall it looks from there: seen from above, its footprint adds to its height.
+  const across = Math.max(0.01, subject.reach);
+  const tall = Math.max(0.01, subject.half * Math.cos(l) + subject.reach * Math.abs(Math.sin(l)));
+  const distance = upright ? Math.max(across / (0.88 * aspect * tan), tall / (0.44 * tan)) : Math.max(tall / (fill * tan), across / (wide * aspect * tan));
+  const center = new THREE.Vector3(...subject.center);
+  const from = new THREE.Vector3(Math.sin(a) * Math.cos(l), Math.sin(l), Math.cos(a) * Math.cos(l));
+  const position = center.clone().addScaledVector(from, distance);
+  const right = new THREE.Vector3().crossVectors(from, new THREE.Vector3(0, 1, 0)).normalize().negate();
+  const up = new THREE.Vector3().crossVectors(from, right).normalize();
+  // Moving the camera one way puts the subject the other way in the picture.
+  const halfHeight = distance * tan;
+  const shift = new THREE.Vector3();
+  if (upright) shift.addScaledVector(up, -0.42 * halfHeight);
+  else if (side !== 'center') shift.addScaledVector(right, (side === 'right' ? -1 : 1) * 0.4 * halfHeight * aspect);
+  position.add(shift);
+  center.add(shift);
+  return { at: look.at, position: position.toArray(), target: center.toArray(), fitted: true };
+}
+
 /**
  * Moves the camera through a few views as the page scrolls, along one smooth line, and lets
- * it lean a little toward the mouse. One per Stage. Give it two to six stops, each a
- * composed view: the first is what the page opens on.
+ * it lean a little toward the mouse. One per Stage. Give it two to six stops, one for each
+ * chapter of the page: the first is what the page opens on.
  *
- *   <CameraPath stops={[
- *     { at: 0,   position: [0, 0.6, 8],  target: [-1.5, 0.4, 0], tall: { position: [0, 1.2, 10], target: [0, -0.8, 0] } },
- *     { at: 0.5, position: [5, 1.4, 4],  target: [0, 0.6, 0],    tall: { position: [5, 2, 6],   target: [0, -0.6, 0] } },
- *     { at: 1,   position: [0, 4, 3],    target: [0, 0, 0],      tall: { position: [0, 6, 5],   target: [0, -0.8, 0] } },
+ * Say each view by where the camera stands around the subject, and the kit frames it for the
+ * window: on a wide window the subject fills its share of the height on the side the words
+ * are not, on a phone held upright it stands whole in the upper half.
+ *
+ *   <CameraPath subject="Planetarium" stops={[
+ *     { at: 0,   angle: -20, side: 'right' },
+ *     { at: 0.5, angle: 55, lift: 24, fill: 0.9, side: 'left' },
+ *     { at: 1,   angle: 150, lift: 8, side: 'right' },
  *   ]} />
  *
- * When the page opens, the camera comes in from a little further away.
+ * `subject` is the `name` of the group that holds the thing the scene is about: the kit
+ * measures it, and measures again as its parts arrive. (A ball can be given instead:
+ * `{ center, radius }`.) A stop can also be written out as `position` and `target` (with a
+ * `tall` pair for a phone), for a view the angles cannot say.
+ *
+ * The camera rests on a view while its chapter is read and travels between chapters. When
+ * the page opens, it comes in from a little further away.
  */
-export function CameraPath({ stops, lean = 0.25 }: { stops: Stop[]; lean?: number }) {
+export function CameraPath({ stops, subject, lean = 0.25 }: { stops: Array<Stop | Look>; subject?: Subject | string; lean?: number }) {
   const camera = useThree((s) => s.camera);
   const size = useThree((s) => s.size);
   const upright = size.width < size.height;
+  const aspect = size.width / Math.max(1, size.height);
+  const fov = (camera as THREE.PerspectiveCamera).fov ?? 35;
+  // A subject given by name is measured in the scene, now and then, as its parts arrive.
+  const [found, setFound] = useState<Size | null>(null);
+  const since = useRef(0);
+  useFrame(({ scene }, delta) => {
+    if (typeof subject !== 'string') return;
+    since.current -= delta;
+    if (since.current > 0) return;
+    since.current = 0.5;
+    const now = measure(scene, subject);
+    if (!now) return;
+    const far = (a: number, b: number) => Math.abs(a - b) > 0.03 * Math.max(0.5, Math.abs(b));
+    if (!found || far(now.reach, found.reach) || far(now.half, found.half) || now.center.some((v, i) => Math.abs(v - found.center[i]) > 0.05)) setFound(now);
+  });
   const path = useMemo(() => {
-    const sorted = [...stops].sort((a, b) => a.at - b.at).map((s) => ({ at: s.at, position: (upright && s.tall ? s.tall : s).position, target: (upright && s.tall ? s.tall : s).target, fitted: upright && Boolean(s.tall) }));
+    const given = typeof subject === 'object' ? { center: subject.center, reach: subject.radius, half: subject.radius } : null;
+    const ball: Size = given ?? found ?? { center: [0, 1, 0], reach: 2, half: 1.5 };
+    const sorted: Placed[] = [...stops]
+      .sort((a, b) => a.at - b.at)
+      .map((s) => ('angle' in s ? frame(s, ball, fov, aspect) : { at: s.at, position: (upright && s.tall ? s.tall : s).position, target: (upright && s.tall ? s.tall : s).target, fitted: upright && Boolean(s.tall) }));
     const line = (key: 'position' | 'target') => new THREE.CatmullRomCurve3(sorted.map((s) => new THREE.Vector3(...s[key])), false, 'centripetal');
     return { sorted, position: sorted.length > 1 ? line('position') : null, target: sorted.length > 1 ? line('target') : null, fitted: sorted.every((s) => s.fitted) };
-  }, [stops, upright]);
+  }, [stops, subject, found, upright, aspect, fov]);
   const at = useRef({ position: new THREE.Vector3(), target: new THREE.Vector3(), aim: new THREE.Vector3(), started: false });
 
   useFrame(({ pointer }, delta) => {
@@ -90,14 +216,14 @@ export function CameraPath({ stops, lean = 0.25 }: { stops: Stop[]; lean?: numbe
       let i = 0;
       while (i < sorted.length - 2 && scroll.now > sorted[i + 1].at) i += 1;
       const span = Math.max(0.0001, sorted[i + 1].at - sorted[i].at);
-      const part = ease(Math.min(1, Math.max(0, (scroll.now - sorted[i].at) / span)));
+      // It rests on a view for a while on either side of it, and travels in between.
+      const part = ease(Math.min(1, Math.max(0, ((scroll.now - sorted[i].at) / span - HOLD) / (1 - 2 * HOLD))));
       const along = (i + part) / (sorted.length - 1);
       position.getPoint(along, want.position);
       target.getPoint(along, want.target);
     }
     // A tall, narrow window sees less to the sides: step back so the same things stay in view.
     // Not where the stops were written for such a window.
-    const aspect = size.width / Math.max(1, size.height);
     if (aspect < 1.2 && !path.fitted) want.position.sub(want.target).multiplyScalar(1 + (1.2 - aspect) * 0.85).add(want.target);
     // The opening: from a little further away, and in.
     if (intro.now < 1) want.position.sub(want.target).multiplyScalar(1 + (1 - intro.now) * 0.16).add(want.target);
