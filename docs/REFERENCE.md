@@ -73,6 +73,17 @@ An error that stayed: it is listed under the memos, and the Worker says in the c
 
 In all of these the app is a small four-screen fixture served by the real dev server; the agents beside it are the scripted ones.
 
+### An app with a 3D scene
+
+When the request is for a 3D page, the plan carries `scene3d`, and from the design stage on the app has three.js, React Three Fiber and post-processing (pinned) and a scene kit in `src/three/`.
+
+- **One thing of the scene is one piece**, in `src/scene/`, as one part of the page is one piece in `src/components/`. The screen file and the kit are the Worker's.
+- **The kit composes the picture.** A camera stop says where the camera stands round the subject (`angle`, `lift`), which `side` of the window the subject is on and how much of it it fills. The kit measures the subject's group by its points and frames it for the window: beside the words on a wide one, above them on an upright one. The haze begins beyond the subject, and a chapter's words fade while the page travels to the next chapter.
+- **The scene cannot be covered.** The canvas lies behind the page, so the Stage puts the page's colour on the root and clears the background of the body and of whatever it is inside.
+- **Memos on things.** A press in the workspace casts a ray into the scene; the thing it meets is found in the source by the mark the dev server put on it, and the memo goes to the piece of that file. Things move, so a press at the place where the mouse came to rest takes the thing that was outlined there.
+- **The workspace shows it as a window**, not as a whole page: scroll, and the camera travels. At phone width it is shown with a phone's proportions.
+- Everything in the scene is written in code. No models or textures are downloaded.
+
 The full design, in Korean: [docs/PLANNING.md](PLANNING.md). The look of the workspace: [docs/DESIGN.md](DESIGN.md).
 
 ## Settings

@@ -68,6 +68,21 @@ The title is pressed while it is still being built, and the memo says "make this
 
 A booking made in the app is saved by its server, and the request shows up in the API tab. A memo on that request ("answer 400 unless the number starts with 010") was fixed in 6.8 seconds, and sending it again returned 400. Sped up 2×.
 
+### An interactive 3D page, on desktop and phone
+
+<p align="center"><img src="docs/assets/gif/scene3d.gif" width="100%" alt="Ten agents building a 3D scene and the page over it, then a press on a thing in the scene becoming a memo"></p>
+
+Ask for a 3D page and the plan gets a scene. The app is given three.js (through React Three Fiber) and a small scene kit, and the agents build the things of the scene, one file each, beside the parts of the page. Here ten agents built a desk planetarium under glass and the page over it. A press on the glass dome became a memo ("make this one amber, and glow brighter"), and the agent of that file finished it in 19 seconds. Sped up.
+
+<table>
+<tr>
+<td width="24%" valign="top"><img src="docs/assets/gif/scene3d-phone.gif" width="100%" alt="The same 3D page on a phone, scrolled from top to bottom"></td>
+<td valign="top"><img src="docs/assets/scene3d.jpg" width="100%" alt="The finished 3D page on a desktop: the planetarium on the right, the words on the left"><br><br>
+<b>Left:</b> the same page on a phone. The camera frames the subject for whatever window there is: beside the words on a wide screen, above them on an upright one. A memo left in the workspace's phone view ("on a phone, make this button as wide as the screen") was done in 11 seconds.<br><br>
+<b>Above:</b> the finished page, opened on its own. Everything in the scene is made in code: no models or textures are downloaded. The run took 7 min 23 s of work, 13 pieces and 3.43 USD of usage.</td>
+</tr>
+</table>
+
 ### Rests for free, wakes on a memo · Points at a website
 
 <table>
@@ -156,6 +171,7 @@ Matryoshka runs inside your Claude Code session. It does not ask for, read or st
 - A pointer moves when an edit happens, not in between; an agent writing its next change stands still for a while.
 - Checks catch what breaks, not what is wrong. An app that runs but does the wrong thing is yours to notice.
 - The app's server is for building on your computer: its login is pretend, and it is not meant to go online.
+- A 3D scene is made of shapes, materials and light written in code. It does not import models, and it was recorded on a machine without a graphics card, so the build looked slower there than it is.
 
 All of them, with the reasons: [docs/REFERENCE.md#known-limits](docs/REFERENCE.md#known-limits).
 
