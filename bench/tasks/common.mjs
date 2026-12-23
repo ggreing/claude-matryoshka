@@ -24,13 +24,23 @@ export async function warmMood(app) {
 }
 
 /** Clean and minimal: a neutral background, no gradients, at most one saturated accent hue. */
+/**
+ * White, grey or black to the eye. Saturation alone misleads near white, where three steps of
+ * one channel (#f5f6f3) already read as 0.14: there the spread of the channels decides. A cream
+ * such as #f7f4ee spreads nine steps and is a tint a person sees.
+ */
+export function colourless(bg) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(bg.hex.slice(i, i + 2), 16));
+  return bg.s < 0.12 || Math.max(r, g, b) - Math.min(r, g, b) <= 6;
+}
+
 export async function minimalMood(app) {
   const bgs = await app.call('backgrounds');
   const bg = mostCommon(bgs);
   const buttons = await app.call('shapedButtons');
   const hues = new Set(buttons.filter((b) => b.bg && b.bg.s >= 0.35).map((b) => Math.round(b.bg.h / 30)));
   const gradient = bgs.some((b) => b.gradient) || buttons.some((b) => b.gradient);
-  const pass = bg && bg.s < 0.12 && !gradient && hues.size <= 1;
+  const pass = bg && colourless(bg) && !gradient && hues.size <= 1;
   return { pass, note: `background ${bg?.hex} s${bg?.s}; gradient ${gradient}; accent hues ${hues.size}` };
 }
 

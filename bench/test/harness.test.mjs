@@ -220,6 +220,32 @@ test('form values follow what the field asks for', () => {
   assert.match(valueFor({ type: 'date', hint: '' }), /^\d{4}-\d{2}-\d{2}$/);
 });
 
+test('a booking is confirmed in words or by its number, and a look-up form is neither', async () => {
+  const { BOOKED, SUBMIT } = await import('../tasks/bakery.mjs');
+  for (const words of ['예약하기', '예약 확정', '주문하기', '이대로 예약할게요']) assert.equal(SUBMIT.test(words), true, words);
+  for (const words of ['예약 확인', '예약 확인·취소', '예약 찾기', '예약 취소', '내 예약 내역']) assert.equal(SUBMIT.test(words), false, words);
+  for (const said of ['예약이 완료되었습니다', '예약했어요! 예약번호 FQRCN8', '예약되어 있어요. 예약 번호를 적어 두세요.', '예약 번호\nLMCZ7J\n12월 24일 (목) 11:00에 받기', '예약됨']) assert.equal(BOOKED.test(said), true, said);
+  for (const said of ['예약번호로 찾기 / 예약번호 / 휴대전화', '예약을 찾지 못했어요. 번호를 다시 확인해 주세요.', '빵과 날짜, 연락처를 확인해 주세요']) assert.equal(BOOKED.test(said), false, said);
+});
+
+test('the survey is answered by thanks or by saying that the opinion arrived', async () => {
+  const { THANKS } = await import('../tasks/survey.mjs');
+  for (const said of ['소중한 의견 감사합니다', '의견 잘 받았습니다', '의견이 잘 전달되었어요', '고맙습니다!']) assert.equal(THANKS.test(said), true, said);
+  for (const said of ['별점을 골라 주세요', '다시 시도해 주세요', '한 줄 의견']) assert.equal(THANKS.test(said), false, said);
+});
+
+test('a background is colourless when the eye cannot tell its tint, and a cream is not', async () => {
+  const { colourless, minimalMood } = await import('../tasks/common.mjs');
+  assert.equal(colourless({ hex: '#f5f6f3', s: 0.14 }), true);
+  assert.equal(colourless({ hex: '#fafaf9', s: 0.09 }), true);
+  assert.equal(colourless({ hex: '#ffffff', s: 0 }), true);
+  assert.equal(colourless({ hex: '#f7f4ee', s: 0.36 }), false);
+  assert.equal(colourless({ hex: '#fdf1e2', s: 0.87 }), false);
+  const app = (hex, s) => ({ call: async (name) => (name === 'backgrounds' ? Array(9).fill({ hex, s, gradient: false }) : []) });
+  assert.equal((await minimalMood(app('#f5f6f3', 0.14))).pass, true);
+  assert.equal((await minimalMood(app('#f7f4ee', 0.36))).pass, false);
+});
+
 test('a session that was resumed is paid for once: its last total, not the sum of its totals', () => {
   // Claude Code reports the cost of the session so far each time it stops.
   const resumed = [{ sessionId: 'a', costUsd: 0.667 }, { sessionId: 'a', costUsd: 0.818 }, { sessionId: 'a', costUsd: 1.002 }];

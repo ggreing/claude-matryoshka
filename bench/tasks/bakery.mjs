@@ -3,6 +3,15 @@ import { atMostScreens, fieldSomewhere, roundedButtons, textSomewhere, warmMood 
 
 const DAY = /(\d{1,2}\s*[/.월]\s*\d{1,2})|(\d{1,2}\s*일)|(^|\s)(월|화|수|목|금|토|일)(요일)?(\s|$|\d)|\((월|화|수|목|금|토|일)\)|오늘|내일|모레/;
 
+/**
+ * The page says that the booking is made: in so many words ("예약되었습니다", "예약했어요!",
+ * "예약되어 있어요"), or by showing the number the booking was given.
+ */
+export const BOOKED = /예약.{0,12}(완료|되었|되어 있|됐|끝났|접수|확정(되|됐|이에요|입니다|\s*완료))|예약(을|이)?\s*(했|됨)|예약\s*번호\s*[:：]?\s*[A-Z0-9][A-Z0-9-]{3,}|감사합니다/;
+
+/** What sends the booking. "Look up a booking" (예약 확인, 예약 찾기) goes somewhere else. */
+export const SUBMIT = /^(?!.*(취소|내역|조회|목록|다시|새 예약|찾기))(?!\s*예약\s*확인\s*(·\s*취소)?\s*$).*(예약|신청|주문|확정)/s;
+
 const TIME = /^\s*(오전|오후)?\s*\d{1,2}\s*(:\s*\d{2}|시)/;
 
 /**
@@ -53,7 +62,7 @@ export default {
         // From a home screen that has no form of its own, the booking is often one press away.
         // "Look up a booking" is not that press, and a home that is the form is left as it is.
         if (s.path === '/' && app.screens.length > 1 && (await app.call('fields')).length === 0) await press(app, /^(?!.*(확인|조회|내역|목록|취소|찾기)).*예약/s);
-        const how = { submit: /^(?!.*(취소|내역|조회|목록|다시|새 예약)).*(예약|신청|주문|확정)/s, success: /예약.{0,12}(완료|되었|됐|끝났|접수|확정(되|됐|이에요|입니다|\s*완료))|예약(을|이)?\s*(했|됨)|감사합니다/, prepare: chooseBreadAndDay };
+        const how = { submit: SUBMIT, success: BOOKED, prepare: chooseBreadAndDay };
         let r = await fillAndSubmit(app, how);
         // The bread may be picked on an earlier screen than the form ("put some bread in first"):
         // then start where a person starts, on the first screen, and go along from there.

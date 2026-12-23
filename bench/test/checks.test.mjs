@@ -26,9 +26,16 @@ try {
 describe('the checks on hand-written apps', { skip: browser ? false : 'Playwright with Chromium is not installed' }, () => {
   let server;
   let base;
+  let late = null;
   before(async () => {
     server = http.createServer((req, res) => {
-      const name = req.url.split('/')[1];
+      let name = req.url.split('/')[1];
+      // "-late": nothing on the page for the first five seconds, as while an agent saves a file.
+      if (name.endsWith('-late')) {
+        late ??= Date.now();
+        name = Date.now() - late < 5000 ? 'blank' : name.slice(0, -5);
+      }
+      if (name === 'blank') return res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end('<!doctype html><html><body><div id="root"><div></div></div></body></html>');
       if (!pages[name]) return res.writeHead(404).end();
       res.writeHead(200, { 'content-type': 'text/html; charset=utf-8' }).end(pages[name]);
     });
@@ -38,6 +45,15 @@ describe('the checks on hand-written apps', { skip: browser ? false : 'Playwrigh
   after(async () => {
     await browser?.close();
     server?.close();
+  });
+
+  test('a page that is blank for a moment is looked at again, not judged as it is', async () => {
+    const task = TASKS.todo;
+    const results = await judge(browser, `${base}/todo-good-late`, task, { only: ['count'] });
+    assert.equal(results.count.pass, true, results.count.note);
+    // A page that stays blank fails, after the same few looks.
+    const never = await judge(browser, `${base}/blank`, task, { only: ['count'] });
+    assert.equal(never.count.pass, false);
   });
 
   for (const task of Object.values(TASKS)) {

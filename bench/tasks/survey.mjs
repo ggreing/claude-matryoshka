@@ -2,7 +2,8 @@ import { chooseInGroups, disabledButton, fillAndSubmit, press } from '../lib/jud
 import { boldMood, fieldSomewhere, fitsPhone, textSomewhere } from './common.mjs';
 
 const SEND = /제출|보내기|완료|등록|send|submit/i;
-const THANKS = /감사|고맙|잘 받았|제출(되었|됐|완료)|접수(되었|됐|완료)|소중한 의견|전송(되었|됐|완료)/;
+// Thanks, or saying that it arrived: "your opinion was passed on" is the same answer as "received".
+export const THANKS = /감사|고맙|잘 받았|제출(되었|됐|완료)|접수(되었|됐|완료)|소중한 의견|전송(되었|됐|완료)|전달(되었|됐|했)/;
 const STAR = /별\s*[1-5]|[1-5]\s*점|[1-5]\s*개|★|☆|⭐|star/i;
 /** A group of radio buttons that is the rating, by its name or labels. */
 const STAR_RADIOS = /rating|star|score|별|평점|점수|★|☆|⭐|[1-5]\s*점/i;

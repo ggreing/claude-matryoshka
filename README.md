@@ -98,7 +98,7 @@ Longer recordings, start to finish, with captions in Korean: [docs/demo/](docs/d
 
 ## Measured in live sessions
 
-Thirty-one live sessions so far, with a script playing the user: most of one small request (a two-screen bakery booking site, usually with its own server), the last four of a 3D page. These are what they measured; nothing here is a benchmark yet.
+Thirty-one live sessions so far, with a script playing the user: most of one small request (a two-screen bakery booking site, usually with its own server), the last four of a 3D page. These are what they measured. The comparison with plain Claude Code follows the table.
 
 | | Result | Session |
 |---|---|---|
@@ -114,9 +114,20 @@ Thirty-one live sessions so far, with a script playing the user: most of one sma
 | A memo on a thing in a 3D scene: done | **19 s** | 31st |
 | A 3D page with ten agents, plan to finish | **7 min 23 s** of work, 13 pieces, 3.4 USD of usage | 31st |
 
-**The main metric is not claimed yet.** The project's headline number will be *how many change requests it takes until the user is satisfied*, Matryoshka against plain Claude Code, measured with simulated users who have hidden preferences ([bench/](bench/README.md)). Two trial rounds of six runs have been made to try the harness on live sessions, and they showed that its judge was not ready: in the second round 8 of the 14 change requests it recorded were the judge misreading an app that already did the thing, on both sides. So no reduction is claimed from them. The judge is corrected, each misreading is now a case in its tests, and the round of eighteen runs comes next. What those six runs did show, one run per task: the first screen was visible sooner with Matryoshka in all three tasks (1.3, 0.9 and 1.0 min against 3.4, 1.4 and 1.1), and Matryoshka used about **2.1 times** the usage of plain Claude Code (3.63 against 1.73 USD).
+**Against plain Claude Code: it did not cut the number of change requests. It moved them into the build.** Eighteen live runs: three small tasks, each built three times by plain Claude Code and three times by Matryoshka with ten agents (Sonnet), for a simulated user who has hidden preferences and asks for a change for every item of a checklist that does not hold. Every failed item was checked by hand before it was counted ([bench/](bench/README.md)).
 
-Automated tests: 218 (`npm run check`), including ten scripted agents driving the bundled server over MCP and the workspace in a real browser, plus 26 for the benchmark harness.
+| Nine runs each | Plain Claude Code | Matryoshka |
+|---|---|---|
+| Change requests until the user was satisfied | **10** | **14** |
+| of them made while it was being built | 0 | 13 |
+| of them made after it was finished | 10 | 1 |
+| Checklist items right when the build finished (of 8) | 7.0 | 7.9 |
+| First screen visible after | 1.9 min | 1.1 min |
+| Usage per run | 0.53 USD | 1.39 USD |
+
+The number this project set out to improve, change requests until the user is satisfied, went the wrong way: 14 against 10. What changed is when they are made. Plain Claude Code shows nothing until it is done, so every request comes afterwards and costs another round. With Matryoshka the user spoke at 1.4 minutes, while the app was being built, and the build finished with those changes in it. That costs 2.6 times the usage. Eight of Matryoshka's fourteen requests were about things its own start questions had asked (an answer of "clean and minimal" that got a cream background, "vivid and bold" that got a quiet page): the cause was found afterwards (the answers reached the proxy but never the session that decides the plan and the look) and is fixed. It has not been measured again. Three tasks and nine runs a side show a direction, not a precise figure.
+
+Automated tests: 218 (`npm run check`), including ten scripted agents driving the bundled server over MCP and the workspace in a real browser, plus 31 for the benchmark harness.
 
 ## Quick start
 

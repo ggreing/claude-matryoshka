@@ -355,19 +355,28 @@ export async function fillAndSubmit(app, { submit, success, prepare, steps = 6, 
  * Run every item of a task on the app at `origin`. Returns { [itemId]: { pass, note } }.
  * `only` limits it to some items. A check that throws counts as a fail, with the reason.
  */
+const BLANK_LOOKS = 3;
+const BLANK_WAIT_MS = 4000;
+
 export async function judge(browser, origin, task, { only } = {}) {
   const out = {};
   for (const item of task.items) {
     if (only && !only.includes(item.id)) continue;
-    let app = null;
-    try {
-      app = await openApp(browser, origin, item.viewport ?? {});
-      const r = await item.check(app);
-      out[item.id] = { pass: Boolean(r.pass), note: String(r.note ?? '').slice(0, 200) };
-    } catch (err) {
-      out[item.id] = { pass: false, note: `check failed: ${String(err?.message ?? err).slice(0, 160)}` };
-    } finally {
-      await app?.close().catch(() => {});
+    // An app that is looked at while it is built can be blank for a moment, between two saves
+    // of an agent. A person waits and looks again; so does the judge, a few times.
+    for (let look = 0; !out[item.id]; look++) {
+      let app = null;
+      try {
+        app = await openApp(browser, origin, item.viewport ?? {});
+        const r = await item.check(app);
+        const blank = !r.pass && look < BLANK_LOOKS && (await app.page.evaluate(() => document.body.innerText.trim().length < 20).catch(() => false));
+        if (!blank) out[item.id] = { pass: Boolean(r.pass), note: String(r.note ?? '').slice(0, 200) };
+      } catch (err) {
+        out[item.id] = { pass: false, note: `check failed: ${String(err?.message ?? err).slice(0, 160)}` };
+      } finally {
+        await app?.close().catch(() => {});
+      }
+      if (!out[item.id]) await sleep(BLANK_WAIT_MS);
     }
   }
   return out;

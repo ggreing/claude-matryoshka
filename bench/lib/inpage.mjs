@@ -82,7 +82,8 @@ export function installHelpers() {
         return {
           text: (el.innerText || el.value || el.getAttribute('aria-label') || '').trim().slice(0, 40),
           // What a screen reader says: a calendar's "23" is "December 23 (Wed)" here.
-          label: (el.getAttribute('aria-label') || '').trim().slice(0, 60),
+          // A card around a hidden radio button is named by the button inside ("December 24 (Thu)" on a card that shows "24").
+          label: (el.getAttribute('aria-label') || (el.tagName === 'LABEL' && el.querySelector('input')?.getAttribute('aria-label')) || '').trim().slice(0, 60),
           tag: el.tagName.toLowerCase(),
           choice: el.tagName === 'LABEL',
           area: Math.round(r.width * r.height),
