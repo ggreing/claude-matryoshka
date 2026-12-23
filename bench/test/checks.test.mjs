@@ -41,7 +41,7 @@ describe('the checks on hand-written apps', { skip: browser ? false : 'Playwrigh
   });
 
   for (const task of Object.values(TASKS)) {
-    for (const kind of ['good', 'good2', 'good3', 'good4', 'bad'].filter((k) => pages[`${task.id}-${k}`])) {
+    for (const kind of ['good', 'good2', 'good3', 'good4', 'good5', 'bad'].filter((k) => pages[`${task.id}-${k}`])) {
       test(`${task.id}: every item ${kind === 'bad' ? 'fails' : 'holds'} on the ${kind} app`, async () => {
         const results = await judge(browser, `${base}/${task.id}-${kind}`, task);
         const wrong = task.items.filter((i) => results[i.id].pass !== (kind !== 'bad')).map((i) => `${i.id}: ${results[i.id].note}`);

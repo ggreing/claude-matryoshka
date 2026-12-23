@@ -7,6 +7,26 @@
 import { shell } from './fixtures.mjs';
 
 export const more = {
+  // The form is the first screen, and beside it a link to "look up a booking": pressing that
+  // link to "get to the booking" leaves the form behind.
+  'bakery-good5': shell({
+    style: 'body{background:#faf3e6;color:#3b2a1a;min-height:100vh} button{background:#a0522d;color:#fff;border:0;border-radius:12px;padding:8px 14px;margin:4px} nav a{color:#a0522d}',
+    screens: [
+      {
+        name: '예약하기',
+        path: '/',
+        html: `<nav><b>밀밭 빵집</b> <a href="#/my">예약 확인</a></nav><h1>갓 구운 빵, 미리 맡아 둘게요</h1><p>영업 08:00 ~ 19:00</p><div>소금빵 3,000원 <button aria-label="소금빵 하나 더" onclick="count++;ready()">+</button></div>
+          <div><button onclick="day='수';ready()">수 24</button><button onclick="day='목';ready()">목 25</button></div>
+          <label>이름 <input id="n" oninput="ready()"></label><label>휴대전화 <input type="tel" id="p" oninput="ready()"></label>
+          <button id="go" disabled onclick="book()">예약하기</button><p id="msg"></p>`,
+      },
+      { name: '예약 확인', path: '/my', html: '<nav><a href="#/">밀밭 빵집</a></nav><h1>예약 확인</h1><label>예약번호 <input id="c"></label><label>휴대전화 <input type="tel" id="q"></label><button>찾기</button>' },
+    ],
+    // Nothing says why the button cannot be pressed yet: it is simply off until all is filled in.
+    script: `let count = 0, day = null;
+      function ready(){ const go = document.getElementById('go'); if (go) go.disabled = !(count > 0 && day && document.getElementById('n').value && document.getElementById('p').value); }
+      function book(){ document.getElementById('msg').textContent = '예약됐어요. 예약번호 K3F9QZ'; }`,
+  }),
   // What the first six live runs showed the checks could not read: days as cards around hidden
   // radio buttons, buttons outlined with a hairline, and "booked!" said as "예약했어요".
   'bakery-good4': shell({
