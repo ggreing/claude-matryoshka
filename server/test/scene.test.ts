@@ -55,6 +55,19 @@ describe('an app with a 3D scene', () => {
     expect(joined.design_guide_3d).toContain('## A polish pass on a piece of the scene');
     expect(joined.design_guide_3d).not.toContain('## How the scene is split');
     expect(joined.next).toContain('design_guide_3d');
+    // An agent sees briefs, not the user: it is given the request, to write in its language.
+    expect(joined.user_request).toBe('A 3D landing page for a cold storage service');
+    expect(joined.write_for_the_user_in).toContain('user_request');
+  });
+
+  it('keeps the scene from being covered by the page, and frames a subject by its name', () => {
+    const stage = fs.readFileSync(path.join(sceneTemplateDir, 'src/three/Stage.tsx'), 'utf8');
+    // The canvas lies behind the page: the Stage clears the body and what it is inside.
+    expect(stage).toContain("document.body.style.background = 'transparent'");
+    expect(stage).toContain("el.style.background = 'transparent'");
+    const guide = fs.readFileSync(path.join(sceneTemplateDir, '../skills/build/design-3d.md'), 'utf8');
+    expect(guide).toContain('<CameraPath subject="Planetarium" stops={VIEWS} />');
+    expect(guide).toContain('write no `background` for `html` or `body`');
   });
 
   it('names in the guide only what the kit has, and keeps the kit for the Worker', () => {

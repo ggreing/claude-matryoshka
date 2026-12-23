@@ -85,29 +85,40 @@ function measure(scene: THREE.Object3D, name: string): Size | null {
   const root = scene.getObjectByName(name);
   if (!root) return null;
   const axis = root.getWorldPosition(new THREE.Vector3());
-  const ball = new THREE.Sphere();
+  const v = new THREE.Vector3();
+  const m = new THREE.Matrix4();
   let low = Infinity, high = -Infinity, reach = 0;
+  const take = (pad: number): void => {
+    low = Math.min(low, v.y - pad);
+    high = Math.max(high, v.y + pad);
+    reach = Math.max(reach, Math.hypot(v.x - axis.x, v.z - axis.z) + pad);
+  };
   const walk = (o: THREE.Object3D): void => {
     // Not what is hidden, and not the kit's surroundings (a shade on the ground, a pool of light).
     if (!o.visible || o.userData.around) return;
     for (const child of o.children) walk(child);
-    const mesh = o as THREE.Mesh & { boundingSphere?: THREE.Sphere | null; computeBoundingSphere?: () => void };
-    if (!mesh.isMesh || !mesh.geometry) return;
-    // A mesh drawn many times knows the ball around all of them; any other, the ball around its shape.
-    if ((mesh as unknown as THREE.InstancedMesh).isInstancedMesh) {
-      if (!mesh.boundingSphere) mesh.computeBoundingSphere?.();
-      if (!mesh.boundingSphere) return;
-      ball.copy(mesh.boundingSphere);
-    } else {
+    const mesh = o as THREE.Mesh;
+    const points = mesh.isMesh ? mesh.geometry?.getAttribute('position') : null;
+    if (!points) return;
+    const many = mesh as unknown as THREE.InstancedMesh;
+    if (many.isInstancedMesh) {
+      // Drawn many times: the middle of each one, and the size of the shape around it.
       if (!mesh.geometry.boundingSphere) mesh.geometry.computeBoundingSphere();
-      if (!mesh.geometry.boundingSphere) return;
-      ball.copy(mesh.geometry.boundingSphere);
+      const shape = mesh.geometry.boundingSphere;
+      if (!shape) return;
+      for (let i = 0, step = Math.max(1, Math.floor(many.count / 200)); i < many.count; i += step) {
+        many.getMatrixAt(i, m);
+        m.premultiply(mesh.matrixWorld);
+        v.copy(shape.center).applyMatrix4(m);
+        take(shape.radius * m.getMaxScaleOnAxis());
+      }
+      return;
     }
-    ball.applyMatrix4(mesh.matrixWorld);
-    if (!Number.isFinite(ball.radius) || ball.radius <= 0) return;
-    low = Math.min(low, ball.center.y - ball.radius);
-    high = Math.max(high, ball.center.y + ball.radius);
-    reach = Math.max(reach, Math.hypot(ball.center.x - axis.x, ball.center.z - axis.z) + ball.radius);
+    // Its own points, some of them: a ball or a box around a flat or a long shape says far too much.
+    for (let i = 0, step = Math.max(1, Math.floor(points.count / 400)); i < points.count; i += step) {
+      v.fromBufferAttribute(points as THREE.BufferAttribute, i).applyMatrix4(mesh.matrixWorld);
+      take(0);
+    }
   };
   walk(root);
   if (!(high > low) || reach <= 0) return null;
@@ -129,7 +140,7 @@ function frame(look: Look, subject: Size, fov: number, aspect: number): Placed {
   // Far enough that the subject takes its share of the height, and of the part of the width
   // the words leave free. Upright: the upper half is the subject's.
   // Beside the words it has a little over half the width; a closer view (a larger fill) takes more.
-  const wide = side === 'center' ? 0.8 : 0.56 + Math.max(0, fill - 0.72) * 0.5;
+  const wide = side === 'center' ? 0.8 : 0.56 + Math.max(0, fill - 0.72) * 0.3;
   const a = look.angle * RAD;
   const l = Math.min(89, Math.max(-30, look.lift ?? 12)) * RAD;
   // How wide and how tall it looks from there: seen from above, its footprint adds to its height.
@@ -182,16 +193,20 @@ export function CameraPath({ stops, subject, lean = 0.25 }: { stops: Array<Stop 
   const fov = (camera as THREE.PerspectiveCamera).fov ?? 35;
   // A subject given by name is measured in the scene, now and then, as its parts arrive.
   const [found, setFound] = useState<Size | null>(null);
-  const since = useRef(0);
+  const since = useRef({ wait: 0, same: 0 });
   useFrame(({ scene }, delta) => {
     if (typeof subject !== 'string') return;
-    since.current -= delta;
-    if (since.current > 0) return;
-    since.current = 0.5;
+    since.current.wait -= delta;
+    if (since.current.wait > 0) return;
+    // Often while the subject is still being made, seldom once it has kept its size.
+    since.current.wait = since.current.same > 6 ? 2 : 0.5;
     const now = measure(scene, subject);
     if (!now) return;
     const far = (a: number, b: number) => Math.abs(a - b) > 0.03 * Math.max(0.5, Math.abs(b));
-    if (!found || far(now.reach, found.reach) || far(now.half, found.half) || now.center.some((v, i) => Math.abs(v - found.center[i]) > 0.05)) setFound(now);
+    if (!found || far(now.reach, found.reach) || far(now.half, found.half) || now.center.some((v, i) => Math.abs(v - found.center[i]) > 0.05)) {
+      since.current.same = 0;
+      setFound(now);
+    } else since.current.same += 1;
   });
   const path = useMemo(() => {
     const given = typeof subject === 'object' ? { center: subject.center, reach: subject.radius, half: subject.radius } : null;
@@ -200,11 +215,12 @@ export function CameraPath({ stops, subject, lean = 0.25 }: { stops: Array<Stop 
       .sort((a, b) => a.at - b.at)
       .map((s) => ('angle' in s ? frame(s, ball, fov, aspect) : { at: s.at, position: (upright && s.tall ? s.tall : s).position, target: (upright && s.tall ? s.tall : s).target, fitted: upright && Boolean(s.tall) }));
     const line = (key: 'position' | 'target') => new THREE.CatmullRomCurve3(sorted.map((s) => new THREE.Vector3(...s[key])), false, 'centripetal');
-    return { sorted, position: sorted.length > 1 ? line('position') : null, target: sorted.length > 1 ? line('target') : null, fitted: sorted.every((s) => s.fitted) };
+    return { sorted, position: sorted.length > 1 ? line('position') : null, target: sorted.length > 1 ? line('target') : null, fitted: sorted.every((s) => s.fitted), ball: given || found ? ball : null };
   }, [stops, subject, found, upright, aspect, fov]);
-  const at = useRef({ position: new THREE.Vector3(), target: new THREE.Vector3(), aim: new THREE.Vector3(), started: false });
+  const haze = useRef<{ near: number; far: number } | null>(null);
+  const at = useRef({ position: new THREE.Vector3(), target: new THREE.Vector3(), aim: new THREE.Vector3(), middle: new THREE.Vector3(), started: false });
 
-  useFrame(({ pointer }, delta) => {
+  useFrame(({ pointer, scene }, delta) => {
     const { sorted, position, target } = path;
     if (sorted.length === 0) return;
     const want = at.current;
@@ -241,6 +257,15 @@ export function CameraPath({ stops, subject, lean = 0.25 }: { stops: Array<Stop 
       want.aim.lerp(want.target, k);
     }
     camera.lookAt(want.aim);
+    // A narrow window makes the camera stand further off. The haze is for what lies behind
+    // the subject: it begins beyond it, wherever the camera stands.
+    const fog = scene.fog as THREE.Fog | null;
+    if (fog && fog.isFog && path.ball) {
+      haze.current ??= { near: fog.near, far: fog.far };
+      const beyond = camera.position.distanceTo(want.middle.set(...path.ball.center)) + path.ball.reach * 1.5;
+      fog.near = Math.max(haze.current.near, beyond);
+      fog.far = fog.near + (haze.current.far - haze.current.near);
+    }
   });
   return null;
 }

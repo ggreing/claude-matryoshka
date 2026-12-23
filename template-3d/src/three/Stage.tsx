@@ -41,13 +41,25 @@ export function Stage({ children, background = '#06080c', haze = [9, 26], exposu
   const effects = useRef<Composer>(null);
   // The scene comes up out of the page's colour once it is really drawn, not half-made.
   const [drawn, setDrawn] = useState(false);
-  // The page's colour is the scene's: the body has it, and the page's fades start from it.
+  // The canvas lies behind the page, so nothing between it and the window may be painted: a
+  // background on the body, or on anything the Stage is inside, would cover the whole scene.
+  // The colour goes on the root of the page, and those are cleared, whatever the app's CSS says.
+  const canvas = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
-    document.documentElement.style.setProperty('--scene-bg', background);
-    document.body.style.backgroundColor = background;
-  }, [background]);
+    const root = document.documentElement;
+    root.style.setProperty('--scene-bg', background);
+    root.style.background = background;
+    document.body.style.background = 'transparent';
+    let el: HTMLElement | null = canvas.current;
+    while (el && getComputedStyle(el).position !== 'fixed') el = el.parentElement;
+    for (el = el?.parentElement ?? null; el && el !== document.body && el !== root; el = el.parentElement) {
+      const painted = getComputedStyle(el);
+      if (painted.backgroundColor !== 'rgba(0, 0, 0, 0)' || painted.backgroundImage !== 'none') el.style.background = 'transparent';
+    }
+  }, [background, drawn]);
   return (
     <Canvas
+      ref={canvas}
       style={{ position: 'fixed', inset: 0, zIndex: -10, background, opacity: drawn ? 1 : 0, transition: 'opacity 900ms ease' }}
       dpr={[1, 1.75]}
       camera={{ position: [0, 0.6, 8], fov: lens, near: 0.1, far: 120 }}

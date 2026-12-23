@@ -37459,7 +37459,7 @@ var Project = class extends EventEmitter {
     a.continuations = 0;
     a.lastSeenAt = this.iso();
     this.commit({ type: "agent_joined", agent: n });
-    return { agents: s.settings.agents, stage: s.stage };
+    return { agents: s.settings.agents, stage: s.stage, user_request: s.request, write_for_the_user_in: "the language of user_request, for every report, summary and note" };
   }
   /** Called by the hook that sees an agent's `join`: later hook events carry only the id. */
   bindAgent(agentId, n) {

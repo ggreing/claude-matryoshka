@@ -629,7 +629,7 @@ export class Project extends EventEmitter {
   // ---------------------------------------------------------------- the agents
 
   /** An agent says which number it is. The hook on this call ties its Claude Code id to the number. */
-  join(n: number): { agents: number; stage: string } {
+  join(n: number): { agents: number; stage: string; user_request: string; write_for_the_user_in: string } {
     const s = this.require();
     const a = this.agent(n);
     a.live = true;
@@ -637,7 +637,8 @@ export class Project extends EventEmitter {
     a.continuations = 0;
     a.lastSeenAt = this.iso();
     this.commit({ type: 'agent_joined', agent: n });
-    return { agents: s.settings.agents, stage: s.stage };
+    // An agent sees briefs, not the user: without the request it guesses the user's language.
+    return { agents: s.settings.agents, stage: s.stage, user_request: s.request, write_for_the_user_in: 'the language of user_request, for every report, summary and note' };
   }
 
   /** Called by the hook that sees an agent's `join`: later hook events carry only the id. */
