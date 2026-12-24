@@ -152,6 +152,8 @@ The version is written in `package.json`, `package-lock.json`, `.claude-plugin/p
 
 `npm publish` runs `scripts/release-check.mjs` first (`npm run release:check` runs it by hand). It needs Node alone, and stops the publish when the versions disagree, when the bundle was built from another version, when a file the plugin reads at run time is missing or left out of `files`, when the changelog has no entry for the version, or when a text file has Windows line endings (0.3.0 went out with those). `release.test.ts` runs the same check on the repository and on a copy with one thing wrong at a time.
 
+If the upload itself answers `E404` (on the `PUT`), npm does not take you for an owner of the package: the login ran out, or it is another account. `npm login`, then publish again.
+
 `.claude-plugin/marketplace.json` names the version on npm that an install fetches. It is moved to a new version only after that version is published; before that, installs would fail.
 
 To try what `npm pack` made before publishing it, unpack it and point the bundle tests at it:
