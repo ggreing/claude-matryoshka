@@ -1,0 +1,51 @@
+# Changelog
+
+What changed in each version published to npm.
+
+## 0.4.0 (2026-12-24)
+
+### Added
+
+- **3D scenes.** A plan can say that the app has a 3D scene. The project then gets three.js and React Three Fiber on top of the template's packages, and a scene kit in `src/three/`: a stage, a camera path that follows the scroll, materials, parts, shapes and motion, with views for a phone held upright. Things in a scene are marked with the file that made them, so pressing one leaves a memo for that file, and the agents' pointers stand on them. A press on a thing that is moving takes the thing that was outlined under the mouse. The workspace shows such an app in a frame of a window's height, so a scene fixed to the window behaves as it does in a browser.
+- **The workspace in English, Korean, Japanese and Simplified Chinese.** It follows the browser's language and has a picker at the top right.
+- **A design guide for the apps the agents build** (`skills/build/design.md`, adapted from [unslop](https://github.com/heydamir/unslop), CC BY 4.0). The main session gets all of it when the design stage starts; each agent gets the rules for building when it joins. The app template now ships lucide-react and fonts that work offline (Geist, Instrument, Newsreader, Space Grotesk, Pretendard, Noto Sans JP and SC).
+- A plugin icon.
+
+### Changed
+
+- **The answers to the three start questions now reach the session that writes the plan and sets the look.** They used to be shown only to the proxy, so an answer of "clean and minimal" could still get a cream page. `save_plan` and `set_stage` now carry them, the chosen feel picks the row of the design guide's table, and a plan larger than "only what is essential" is told so.
+- Agents write their reports and summaries in the language of the user's request.
+- The app-server template keeps the sentences a user reads when a request fails in one place, written in the app's language.
+- Calling `start_project` again in the same session corrects the request, until there is a plan.
+
+### Fixed
+
+- The server, and with it the app's dev server on its port, now ends when Claude Code crashes or its terminal is closed.
+
+### Measured
+
+- Against plain Claude Code, on two tasks written after the last change to the product: 11 change requests against 16, and 4 against 16 once the app was finished, for about four times the usage. On tasks that small, plain Claude Code is the faster of the two. The tasks, the runs and the limits are in [bench/README.md](https://github.com/ggreing/claude-matryoshka/blob/main/bench/README.md).
+
+### Packaging
+
+- Text files are published with LF line endings (0.3.0 carried CRLF), and `npm publish` now runs a release check first: one version everywhere, every file the plugin reads in the package, LF endings.
+
+To update an installed plugin, run these and restart Claude Code:
+
+```bash
+claude plugin marketplace update claude-matryoshka
+claude plugin update matryoshka@claude-matryoshka
+```
+
+## 0.3.0 (2026-12-21)
+
+- A memo left while the main session rests wakes it within seconds. It now rests after 3 idle minutes instead of 15.
+- A memo that names a website: the server takes a picture of the page with the Chrome or Edge on the computer and hands it to the agent. `MATRYOSHKA_CAPTURE=off` takes none. Agents may use web tools for addresses the user gives.
+- The timeline at the bottom can be dragged, scrolled sideways or moved with the arrow keys, and stays put until "now" is pressed.
+- `/matryoshka:start` without a request resumes the project in the folder.
+- While agents build, the main session stays off the shell, so nothing waits for a permission answer in a terminal nobody is watching.
+- Prompts that Claude Code puts in by itself are no longer taken for the user's words.
+
+## 0.2.0 (2026-12-21)
+
+The first published version: the live workspace, 1 to 20 agents building pieces at the same time with a pointer each, memos that become tasks while the work goes on, a proxy that takes small decisions, and a generated app server (Hono and SQLite) with an API tab.

@@ -135,15 +135,22 @@
 
 이 비교는 비율이 아니라 방향으로 읽어 주세요. 조건마다 6판과 9판입니다. 이만큼 작은 과제에서는 그냥 Claude Code가 더 싸고 더 빠르기도 합니다(끝까지 1.7분 대 3.1분). 시뮬레이션 사용자는 보는 즉시 답하므로, 사람이 살펴보고 요청을 쓰는 시간은 이 숫자에 없습니다. 그냥 Claude Code는 시작 질문의 답을 받지 않습니다. 새로 돌린 12판 가운데 한 판은 판정기의 실수로 망가져서, 진짜였던 요청 1건만 셌습니다(확인한 방법은 bench 문서에 있습니다). 앞서 잰 과제를 따로 적은 것은 그 결과를 보고 제품을 고쳤기 때문입니다. 거기서의 첫 측정은 반대였습니다(14 대 10). 시작 질문을 묻기는 했지만, 답이 대리인에게만 가고 기획과 디자인을 정하는 세션에는 전달되지 않았습니다.
 
-자동 테스트: 218개(`npm run check`). 대본대로 움직이는 에이전트 10명이 번들된 서버를 MCP로 몰고, 작업 화면을 실제 브라우저로 띄우는 시험을 포함합니다. 벤치마크 하네스 시험 50개는 따로 돕니다.
+자동 테스트: 234개(`npm run check`). 대본대로 움직이는 에이전트 10명이 번들된 서버를 MCP로 몰고, 작업 화면을 실제 브라우저로 띄우는 시험을 포함합니다. 벤치마크 하네스 시험 50개는 따로 돕니다.
 
 ## 시작하기
 
-**필요한 것:** 내 계정으로 로그인한 최신 Claude Code(2.1.352, 2.1.353에서 확인), Node.js 20.19 이상과 npm(서버가 있는 앱은 22.13 이상), 처음 한 번 앱의 패키지를 설치할 인터넷.
+**필요한 것:** 내 계정으로 로그인한 최신 Claude Code(2.1.352, 2.1.353, 2.1.357, 2.1.358에서 확인), Node.js 20.19 이상과 npm(서버가 있는 앱은 22.13 이상), 처음 한 번 앱의 패키지를 설치할 인터넷.
 
 ```bash
 claude plugin marketplace add ggreing/claude-matryoshka
 claude plugin install matryoshka@claude-matryoshka
+```
+
+나중에 새 버전으로 올릴 때는 아래 두 줄을 실행하고 Claude Code를 다시 시작합니다(바뀐 내용은 [CHANGELOG.md](CHANGELOG.md)):
+
+```bash
+claude plugin marketplace update claude-matryoshka
+claude plugin update matryoshka@claude-matryoshka
 ```
 
 빈 폴더에서:
@@ -204,12 +211,13 @@ Matryoshka는 내 Claude Code 세션 안에서 돕니다. 인증 정보를 묻�
 | [docs/PLANNING.md](docs/PLANNING.md) | 전체 기획과 실제 세션마다의 기록 |
 | [docs/CHECKLIST.md](docs/CHECKLIST.md) | 직접 확인하는 방법, 단계별로 |
 | [docs/DESIGN.md](docs/DESIGN.md) | 작업 화면의 디자인 규칙 |
+| [CHANGELOG.md](CHANGELOG.md) | 버전마다 바뀐 내용 (영어) |
 
 ## 개발
 
 ```bash
 npm install
-npm run check                                # 타입 검사, 테스트, 번들
+npm run check                                # 타입 검사, 번들, 테스트
 claude --plugin-dir /path/to/this/checkout   # 설치한 플러그인 대신 이 폴더를 씀
 ```
 

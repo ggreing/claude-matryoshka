@@ -11,7 +11,8 @@ import { sceneTemplateDir } from './scenario.js';
  * An app with a 3D scene, through the bundled server: the plan says so, and from then on the
  * Worker and every agent are given the 3D guide along with the design guide.
  */
-const bundle = path.resolve(import.meta.dirname, '../dist/index.mjs');
+// MX_BUNDLE points the same test at the bundle of an unpacked package, to try what npm would ship.
+const bundle = process.env.MX_BUNDLE ?? path.resolve(import.meta.dirname, '../dist/index.mjs');
 let dir: string;
 let client: Client;
 

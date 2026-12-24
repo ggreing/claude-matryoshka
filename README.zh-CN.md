@@ -135,15 +135,22 @@
 
 请把这个对比看作方向，而不是比例：每种条件 6 次和 9 次。在这么小的任务上，原生 Claude Code 不仅更便宜，也更快（全程 1.7 分钟对 3.1 分钟）。模拟用户看到后立刻回答，所以人查看并写下请求的时间不在这些数字里。原生 Claude Code 不会得到开始提问的回答。新的 12 次运行中有一次被判定器的错误破坏，只计入其中真实的 1 个请求（核对方法见 bench 文档）。之前的任务单独列出，是因为产品是在看到它们的结果之后修改的。那里的第一次测量结果相反（14 对 10）：开始时的三个问题虽然问了，但回答只传给了代理，没有传给决定规划和外观的会话。
 
-自动化测试：218 个（`npm run check`），包括由脚本驱动的 10 个智能体通过 MCP 操作打包后的服务器，以及在真实浏览器中打开工作台的测试。另有 50 个基准测试框架的测试单独运行。
+自动化测试：234 个（`npm run check`），包括由脚本驱动的 10 个智能体通过 MCP 操作打包后的服务器，以及在真实浏览器中打开工作台的测试。另有 50 个基准测试框架的测试单独运行。
 
 ## 快速开始
 
-**需要：** 用你自己的账号登录的较新版 Claude Code（已在 2.1.352 和 2.1.353 上验证），Node.js 20.19 及以上和 npm（带服务器的应用需要 22.13 及以上），以及首次安装应用依赖时的网络连接。
+**需要：** 用你自己的账号登录的较新版 Claude Code（已在 2.1.352、2.1.353、2.1.357 和 2.1.358 上验证），Node.js 20.19 及以上和 npm（带服务器的应用需要 22.13 及以上），以及首次安装应用依赖时的网络连接。
 
 ```bash
 claude plugin marketplace add ggreing/claude-matryoshka
 claude plugin install matryoshka@claude-matryoshka
+```
+
+以后要升级到新版本时，运行下面两行并重启 Claude Code（更新内容见 [CHANGELOG.md](CHANGELOG.md)）：
+
+```bash
+claude plugin marketplace update claude-matryoshka
+claude plugin update matryoshka@claude-matryoshka
 ```
 
 然后在一个空文件夹里：
@@ -204,12 +211,13 @@ Matryoshka 运行在你的 Claude Code 会话之内。它不索取、不读取�
 | [docs/PLANNING.md](docs/PLANNING.md) | 完整设计与每次真实会话的记录（韩语） |
 | [docs/CHECKLIST.md](docs/CHECKLIST.md) | 一步步自己验证的方法（韩语） |
 | [docs/DESIGN.md](docs/DESIGN.md) | 工作台的设计规范（韩语） |
+| [CHANGELOG.md](CHANGELOG.md) | 每个版本的更新内容（英文） |
 
 ## 开发
 
 ```bash
 npm install
-npm run check                                # 类型检查、测试、打包
+npm run check                                # 类型检查、打包、测试
 claude --plugin-dir /path/to/this/checkout   # 用这个目录代替已安装的插件
 ```
 

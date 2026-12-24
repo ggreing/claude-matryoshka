@@ -4,7 +4,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { describe, expect, it } from 'vitest';
 
-const bundle = path.resolve(import.meta.dirname, '../dist/index.mjs');
+// MX_BUNDLE points the same test at the bundle of an unpacked package, to try what npm would ship.
+const bundle = process.env.MX_BUNDLE ?? path.resolve(import.meta.dirname, '../dist/index.mjs');
 
 describe('when Claude Code goes away', () => {
   it('ends with it, also without a signal: the pipe closing is enough', async () => {

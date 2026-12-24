@@ -117,6 +117,7 @@ To see what the server is asked, set `MATRYOSHKA_TRACE=1`. It then writes one li
 | `server/ui/` | The workspace (no build step, no dependencies) |
 | `server/test/scenario.ts` | A scripted project with stand-in agents, for the browser checks and for looking at the workspace without Claude Code |
 | `server/dist/index.mjs` | The bundled server, committed so the plugin runs without `npm install` |
+| `scripts/release-check.mjs` | What `npm publish` runs first: one version everywhere, every file the plugin reads in the package, LF line endings |
 
 Project state lives in `.matryoshka/` inside your project folder: `state.json` (including each agent's stretches of work, which the timeline draws), `activity.jsonl` (who did what, when; the record is built from it), `decisions.jsonl` (who decided what) and, when asked for, `trace.jsonl`.
 
@@ -124,11 +125,11 @@ Project state lives in `.matryoshka/` inside your project folder: `state.json` (
 
 ```bash
 npm install
-npm run check   # type-check, tests, bundle
+npm run check   # type-check, bundle, tests
 claude --plugin-dir /path/to/this/checkout   # use the checkout in place of the installed plugin
 ```
 
-The npm package holds only what the plugin runs (`files` in `package.json`): the committed bundle, the hooks, skills and agents, the workspace, the preview runner and the two app templates. It has no dependencies.
+The npm package holds only what the plugin runs (`files` in `package.json`): the committed bundle, the hooks, skills and agents, the workspace, the preview runner and the three app templates. It has no dependencies.
 
 The tests include an end-to-end run that drives the bundled server the way Claude Code does: MCP over stdio for the Worker, ten agents and the proxy, the hook script for what Claude Code would report, and the HTTP API for the user.
 
@@ -144,6 +145,21 @@ MX_SHOTS=shots npx vitest run server/test/ui.test.ts server/test/preview-ui.test
 ```
 
 Rebuild (`npm run build`) after changing anything under `server/src/`, since the plugin runs the bundle.
+
+### Releasing a version
+
+The version is written in `package.json`, `package-lock.json`, `.claude-plugin/plugin.json` and `server/src/index.ts`, and so in the bundle. What changed goes into [CHANGELOG.md](../CHANGELOG.md).
+
+`npm publish` runs `scripts/release-check.mjs` first (`npm run release:check` runs it by hand). It needs Node alone, and stops the publish when the versions disagree, when the bundle was built from another version, when a file the plugin reads at run time is missing or left out of `files`, when the changelog has no entry for the version, or when a text file has Windows line endings (0.3.0 went out with those). `release.test.ts` runs the same check on the repository and on a copy with one thing wrong at a time.
+
+`.claude-plugin/marketplace.json` names the version on npm that an install fetches. It is moved to a new version only after that version is published; before that, installs would fail.
+
+To try what `npm pack` made before publishing it, unpack it and point the bundle tests at it:
+
+```bash
+mkdir -p /tmp/pack && npm pack --pack-destination /tmp/pack && tar -xzf /tmp/pack/claude-matryoshka-*.tgz -C /tmp/pack
+MX_BUNDLE=/tmp/pack/package/server/dist/index.mjs npx vitest run server/test/integration.test.ts server/test/scene.test.ts server/test/preview-e2e.test.ts server/test/shutdown.test.ts
+```
 
 ## Known limits
 

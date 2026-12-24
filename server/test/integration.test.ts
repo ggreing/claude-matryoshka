@@ -13,7 +13,8 @@ import { handle } from '../../hooks/mx-hook.mjs';
  * agents and the proxy, the hook script for what Claude Code would report, and the HTTP
  * API for the user in the browser. One project from the request to "finish".
  */
-const bundle = path.resolve(import.meta.dirname, '../dist/index.mjs');
+// MX_BUNDLE points the same test at the bundle of an unpacked package, to try what npm would ship.
+const bundle = process.env.MX_BUNDLE ?? path.resolve(import.meta.dirname, '../dist/index.mjs');
 let dir: string;
 let client: Client;
 let base: string;

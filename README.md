@@ -135,15 +135,22 @@ What goes away is what the start questions cover. The user wanted a vivid and bo
 
 Read this as a direction, not as a rate: six and nine runs a side. On tasks this small plain Claude Code is faster as well as cheaper, done in 1.7 minutes against 3.1, and the simulated user answers at once, so a person's time to look and write is not in those minutes. Plain Claude Code is not given the answers to the start questions. One of the twelve new runs was spoiled by a mistake of the judge and is counted as the one request that was real; the bench notes say how that was checked. The earlier tasks are listed apart because the product was changed after seeing them. The first measurement there went the wrong way, 14 against 10: the start questions were asked, but their answers reached only the proxy and never the session that decides the plan and the look.
 
-Automated tests: 218 (`npm run check`), including ten scripted agents driving the bundled server over MCP and the workspace in a real browser, plus 50 for the benchmark harness.
+Automated tests: 234 (`npm run check`), including ten scripted agents driving the bundled server over MCP and the workspace in a real browser, plus 50 for the benchmark harness.
 
 ## Quick start
 
-**Requirements:** a recent Claude Code signed in with your account (tested with 2.1.352 and 2.1.353), Node.js 20.19+ with npm (22.13+ for apps with a server), and a network connection the first time, to install the app's packages.
+**Requirements:** a recent Claude Code signed in with your account (tested with 2.1.352, 2.1.353, 2.1.357 and 2.1.358), Node.js 20.19+ with npm (22.13+ for apps with a server), and a network connection the first time, to install the app's packages.
 
 ```bash
 claude plugin marketplace add ggreing/claude-matryoshka
 claude plugin install matryoshka@claude-matryoshka
+```
+
+To move to a newer version later, run these and restart Claude Code (what changed is in [CHANGELOG.md](CHANGELOG.md)):
+
+```bash
+claude plugin marketplace update claude-matryoshka
+claude plugin update matryoshka@claude-matryoshka
 ```
 
 Then, in an empty folder:
@@ -204,12 +211,13 @@ All of them, with the reasons: [docs/REFERENCE.md#known-limits](docs/REFERENCE.m
 | [docs/PLANNING.md](docs/PLANNING.md) | The full design and the log of every live session (Korean) |
 | [docs/CHECKLIST.md](docs/CHECKLIST.md) | How to check it yourself, step by step (Korean) |
 | [docs/DESIGN.md](docs/DESIGN.md) | The look of the workspace (Korean) |
+| [CHANGELOG.md](CHANGELOG.md) | What changed in each version |
 
 ## Development
 
 ```bash
 npm install
-npm run check                                # type-check, tests, bundle
+npm run check                                # type-check, bundle, tests
 claude --plugin-dir /path/to/this/checkout   # use the checkout instead of the installed plugin
 ```
 

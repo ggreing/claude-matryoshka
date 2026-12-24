@@ -135,15 +135,22 @@
 
 この比較は、割合ではなく方向として読んでください。条件ごとに 6 回と 9 回です。これほど小さな課題では、素の Claude Code のほうが安いだけでなく速くもあります（最後まで 1.7 分に対して 3.1 分）。シミュレーションユーザーは見た瞬間に答えるので、人が確認して依頼を書く時間はこの数字に入っていません。素の Claude Code は開始時の質問の答えを受け取りません。新しい 12 回のうち 1 回は判定器の誤りで台無しになったため、本物だった依頼 1 件だけを数えました（確認の方法は bench の文書にあります）。以前の課題を分けて載せているのは、その結果を見て製品を直したからです。そこでの最初の測定は逆の結果でした（14 対 10）。開始時の質問はしていたものの、その答えが代理人にだけ届き、企画とデザインを決めるセッションには渡っていませんでした。
 
-自動テスト：218 件（`npm run check`）。スクリプトで動く 10 人のエージェントがバンドル済みサーバーを MCP で動かし、ワークスペースを実際のブラウザで開くテストを含みます。ベンチマークハーネスのテスト 50 件は別に実行します。
+自動テスト：234 件（`npm run check`）。スクリプトで動く 10 人のエージェントがバンドル済みサーバーを MCP で動かし、ワークスペースを実際のブラウザで開くテストを含みます。ベンチマークハーネスのテスト 50 件は別に実行します。
 
 ## はじめかた
 
-**必要なもの：** 自分のアカウントでログインした最新の Claude Code（2.1.352 と 2.1.353 で確認）、Node.js 20.19 以上と npm（サーバー付きアプリは 22.13 以上）、初回にアプリのパッケージを入れるためのネット接続。
+**必要なもの：** 自分のアカウントでログインした最新の Claude Code（2.1.352、2.1.353、2.1.357、2.1.358 で確認）、Node.js 20.19 以上と npm（サーバー付きアプリは 22.13 以上）、初回にアプリのパッケージを入れるためのネット接続。
 
 ```bash
 claude plugin marketplace add ggreing/claude-matryoshka
 claude plugin install matryoshka@claude-matryoshka
+```
+
+あとで新しいバージョンに上げるときは、次の 2 行を実行して Claude Code を再起動します（変更点は [CHANGELOG.md](CHANGELOG.md)）：
+
+```bash
+claude plugin marketplace update claude-matryoshka
+claude plugin update matryoshka@claude-matryoshka
 ```
 
 空のフォルダーで：
@@ -204,12 +211,13 @@ Matryoshka はあなたの Claude Code セッションの中で動きます。�
 | [docs/PLANNING.md](docs/PLANNING.md) | 全体の企画と、実セッションごとの記録（韓国語） |
 | [docs/CHECKLIST.md](docs/CHECKLIST.md) | 自分で確認する方法、手順ごとに（韓国語） |
 | [docs/DESIGN.md](docs/DESIGN.md) | ワークスペースのデザインルール（韓国語） |
+| [CHANGELOG.md](CHANGELOG.md) | バージョンごとの変更点（英語） |
 
 ## 開発
 
 ```bash
 npm install
-npm run check                                # 型チェック、テスト、バンドル
+npm run check                                # 型チェック、バンドル、テスト
 claude --plugin-dir /path/to/this/checkout   # インストール済みプラグインの代わりにこのフォルダーを使う
 ```
 

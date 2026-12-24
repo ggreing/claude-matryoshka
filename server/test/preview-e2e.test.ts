@@ -12,7 +12,8 @@ import { afterAll, describe, expect, it } from 'vitest';
  * the real npm and the real dev server. Installing needs the network the first time: where npm
  * cannot install, the failure must be reported as such, and the rest is skipped.
  */
-const bundle = path.resolve(import.meta.dirname, '../dist/index.mjs');
+// MX_BUNDLE points the same test at the bundle of an unpacked package, to try what npm would ship.
+const bundle = process.env.MX_BUNDLE ?? path.resolve(import.meta.dirname, '../dist/index.mjs');
 let dir = '';
 let client: Client | null = null;
 
