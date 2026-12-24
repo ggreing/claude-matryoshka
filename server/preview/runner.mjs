@@ -1362,6 +1362,29 @@ function freePortNumber() {
   });
 }
 
+/**
+ * The packages the dev server prepares at the start, of those the project has: every one a
+ * piece may be the first to import. (React is prepared by its own plugin.)
+ *
+ * Left to itself the dev server prepares a package when the first file that uses it is saved.
+ * Preparing one then also rewrites React under the open page: for a moment the app runs two
+ * copies of it, stops with "Invalid hook call", and is loaded again under the user.
+ */
+export function prepared(root) {
+  const installed = (name) => fs.existsSync(path.join(root, 'node_modules', ...name.split('/'), 'package.json'));
+  return [
+    // The icons of the design guide.
+    'lucide-react',
+    // The packages and the kit of a 3D scene.
+    ...(installed('@react-three/fiber')
+      ? [
+          'three', '@react-three/fiber', '@react-three/postprocessing', 'postprocessing',
+          'three/examples/jsm/environments/RoomEnvironment.js', 'three/examples/jsm/geometries/RoundedBoxGeometry.js', 'three/examples/jsm/utils/BufferGeometryUtils.js',
+        ]
+      : []),
+  ].filter((name) => name.includes('/examples/') || installed(name));
+}
+
 if (isMain()) await run();
 
 function isMain() {
@@ -1492,23 +1515,13 @@ try {
     const { parseAst } = await import(pathToFileURL(createRequire(require.resolve('vite')).resolve('rolldown/parseAst')).href);
     return (code) => parseAst(code, { lang: 'tsx' });
   };
+  const ready = prepared(root);
   server = await vite.createServer({
     root,
     clearScreen: false,
     server: { host: '127.0.0.1', port, strictPort: true, open: false },
     plugins: [bridge(workspace, root), styles(), sources(root, parser), api],
-    // The first file of a 3D scene an agent saves would otherwise make the dev server prepare
-    // these packages then, and reload the page under the user while it does.
-    ...(fs.existsSync(path.join(root, 'node_modules', '@react-three', 'fiber', 'package.json'))
-      ? {
-          optimizeDeps: {
-            include: [
-              'three', '@react-three/fiber', '@react-three/postprocessing', 'postprocessing',
-              'three/examples/jsm/environments/RoomEnvironment.js', 'three/examples/jsm/geometries/RoundedBoxGeometry.js', 'three/examples/jsm/utils/BufferGeometryUtils.js',
-            ].filter((name) => name.includes('/examples/') || fs.existsSync(path.join(root, 'node_modules', ...name.split('/'), 'package.json'))),
-          },
-        }
-      : {}),
+    ...(ready.length > 0 ? { optimizeDeps: { include: ready } } : {}),
   });
   watchBuilds(server, root);
   await server.listen();

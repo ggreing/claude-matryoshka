@@ -299,6 +299,38 @@ describe.skipIf(!playwright)('the app in the workspace', () => {
     expect(problems).toEqual([]);
   }, 120_000);
 
+  it('has the icon package ready from the start: the first piece to use an icon neither reloads the page nor stops the app', async (ctx) => {
+    const sc = await real(ctx);
+    const page = await open();
+    await page.waitForSelector('.tab.scr[data-path="/mine"]', { timeout: 60_000 });
+    await page.click('.tab.scr[data-path="/mine"]');
+    await expect.poll(() => app(page).locator('h1').textContent()).toBe('내 예약');
+    // Nothing in the app has used an icon so far, as when only the skeleton is written.
+    for (const name of fs.readdirSync(path.join(sc.dir, 'src'), { recursive: true }) as string[]) {
+      if (/\.tsx?$/.test(name)) expect(fs.readFileSync(path.join(sc.dir, 'src', name), 'utf8'), name).not.toContain('lucide-react');
+    }
+    // Whatever the workspace says about a stopped app from here on is kept, however briefly it shows.
+    await page.evaluate(() => {
+      const seen: string[] = ((window as any).__broke = []);
+      const el = document.getElementById('broke')!;
+      new MutationObserver(() => el.textContent && seen.push(el.textContent)).observe(el, { childList: true, subtree: true, characterData: true });
+    });
+    await app(page).locator('h1').evaluate((el: HTMLElement) => (el.dataset.kept = 'yes'));
+
+    // An agent's piece is the first file to import an icon.
+    const file = path.join(sc.dir, 'src/bakery/Mine.tsx');
+    const original = fs.readFileSync(file, 'utf8');
+    fs.writeFileSync(file, `import { Clock } from 'lucide-react';\n${original.replace('아직 예약이 없습니다.', '<Clock data-icon className="inline size-4" /> 아직 예약이 없습니다.')}`);
+    await app(page).locator('svg[data-icon]').waitFor({ timeout: 20_000 });
+    // A reload that is on its way has the time to happen.
+    await page.waitForTimeout(1500);
+    await app(page).locator('svg[data-icon]').waitFor({ timeout: 20_000 });
+    // The dev server did not prepare its packages again under the page: the page is the one that was open, and the app never stopped.
+    expect.soft(await app(page).locator('h1').getAttribute('data-kept')).toBe('yes');
+    expect.soft(await page.evaluate(() => (window as any).__broke)).toEqual([]);
+    expect.soft(problems).toEqual([]);
+  }, 120_000);
+
   it('says so when a half-done edit leaves the page blank, and takes it back when the app is drawn again', async (ctx) => {
     const sc = await real(ctx);
     const page = await open();

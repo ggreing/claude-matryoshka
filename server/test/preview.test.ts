@@ -10,7 +10,7 @@ import { Project } from '../src/store.js';
 import { FakePreview, sceneTemplateDir, templateDir } from './scenario.js';
 import { parseAst } from 'vite';
 // @ts-expect-error plain JS module without types
-import { bridgeSource, mark } from '../preview/runner.mjs';
+import { bridgeSource, mark, prepared } from '../preview/runner.mjs';
 
 /**
  * The part of the server that keeps the app on screen, with npm and the dev server played by
@@ -240,6 +240,44 @@ describe('the app preview', () => {
     for (const [name, version] of Object.entries(all)) {
       expect(version, name).toMatch(/^\d+\.\d+\.\d+$/);
       expect(lock.packages[`node_modules/${name}`].version, name).toBe(version);
+    }
+  });
+
+  it('prepares at the start every package a piece can be the first to import, and asks for none the project lacks', () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'mx-prepared-'));
+    const install = (name: string) => {
+      fs.mkdirSync(path.join(dir, 'node_modules', name), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'node_modules', name, 'package.json'), '{}');
+    };
+    const packagesOf = (template: string) => Object.keys(JSON.parse(fs.readFileSync(path.join(template, 'package.json'), 'utf8')).dependencies);
+    // Fonts are stylesheets, Hono is the app's own server, and React is prepared by its plugin.
+    const forPieces = (name: string) => !/^@fontsource/.test(name) && !['hono', '@hono/node-server', 'react', 'react-dom'].includes(name);
+    /** Every package path the files under a folder import. */
+    const imported = (folder: string) => {
+      const found = new Set<string>();
+      for (const name of fs.readdirSync(folder, { recursive: true }) as string[]) {
+        if (!/\.tsx?$/.test(name)) continue;
+        for (const [, from] of fs.readFileSync(path.join(folder, name), 'utf8').matchAll(/(?:from|import) '([^.'][^']*)'/g)) if (from) found.add(from);
+      }
+      return [...found];
+    };
+    try {
+      // A name the dev server cannot find is an error to it, so only what is installed is named.
+      expect(prepared(dir)).toEqual([]);
+
+      packagesOf(templateDir).forEach(install);
+      expect(packagesOf(templateDir).filter(forPieces)).toEqual(['lucide-react']);
+      expect(prepared(dir)).toEqual(['lucide-react']);
+
+      packagesOf(sceneTemplateDir).forEach(install);
+      const all = prepared(dir);
+      for (const name of packagesOf(sceneTemplateDir).filter(forPieces)) expect(all, name).toContain(name);
+      // And every path the templates' own files import, the single files of three among them.
+      const paths = [...imported(path.join(templateDir, 'src')), ...imported(path.join(sceneTemplateDir, 'src'))].filter((name) => !/^react(-dom)?(\/|$)/.test(name));
+      expect(paths.length).toBeGreaterThan(5);
+      for (const name of paths) expect(all, name).toContain(name);
+    } finally {
+      fs.rmSync(dir, { recursive: true, force: true });
     }
   });
 
