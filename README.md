@@ -13,8 +13,8 @@ Several agents build at once, you watch the app take shape in your browser,<br>a
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-161615" alt="MIT"></a>
 </p>
 
-<p align="center"><img src="docs/assets/gif/build.gif" width="100%" alt="Seven agents building one screen at once in the workspace"></p>
-<p align="center"><sub>A real Claude Code session with ten agents set: seven pieces of one screen built at the same time. Each save is drawn as it is written, and each agent's pointer goes to what it changed.</sub></p>
+<p align="center"><img src="docs/assets/gif/build.en.gif" width="100%" alt="Six agents building one screen at once in the workspace, and a memo left on the heading done seconds later"></p>
+<p align="center"><sub>A real Claude Code session with ten agents set, at its real speed: six pieces of one screen are built at the same time, and a memo left on the heading while they work is done four seconds later. Each save is drawn as it is written, and each agent's pointer goes to what it changed.</sub></p>
 
 ## Why
 
@@ -58,15 +58,15 @@ Everything below is recorded from real Claude Code sessions. Only the orange dot
 
 ### Leave a memo by pressing the app
 
-<p align="center"><img src="docs/assets/gif/memo.gif" width="100%" alt="Pressing the title of the app while it is built, writing a memo, and the title getting bigger seconds later"></p>
+<p align="center"><img src="docs/assets/gif/memo.en.gif" width="100%" alt="Pressing the heading of the app while it is built, writing a memo, and the heading getting bigger seconds later"></p>
 
-The title is pressed while it is still being built, and the memo says "make this text bigger". An agent took it 1.9 seconds later and was done at 5.2 seconds; the number on the title turns into a tick.
+The heading is pressed while the page is still being built, and the memo says "Make this text bigger, please". An agent took it 0.2 seconds later and was done at 4.3 seconds; the number on the heading turns into a tick. This is the same moment as in the recording at the top, closer up.
 
 ### The app gets its own server
 
 <p align="center"><img src="docs/assets/gif/api.gif" width="100%" alt="The API tab listing the requests the app sent, a memo on one request, and the fix"></p>
 
-A booking made in the app is saved by its server, and the request shows up in the API tab. A memo on that request ("answer 400 unless the number starts with 010") was fixed in 6.8 seconds, and sending it again returned 400. Sped up 2×.
+A booking made in the app is saved by its server, and the request shows up in the API tab. A memo on that request ("answer 400 unless the number starts with 010") was fixed in 6.8 seconds, and sending it again returned 400. Sped up 2×. This one is from a session in Korean.
 
 ### An interactive 3D page, on desktop and phone
 
@@ -87,10 +87,10 @@ Ask for a 3D page and the plan gets a scene. The app is given three.js (through 
 
 <table>
 <tr>
-<td width="30%" valign="top"><img src="docs/assets/gif/wake.gif" width="100%" alt="A memo arrives while the Worker rests, the Worker is woken, and the memo is done"></td>
-<td valign="top"><img src="docs/assets/reference.png" width="100%" alt="The nodejs.org page the server photographed, and the app's button changed to match it"><br><br>
-<b>Left:</b> after everything was built the Worker went to rest and used nothing. A memo left then woke it 8.2 seconds later, and an agent applied it (1.5×).<br><br>
-<b>Above:</b> a memo said "make the booking button like the main button on https://nodejs.org/en". The server photographed that page with Chrome and the agent matched the button: solid deep green, full width, small corners. 12.6 seconds from memo to change.</td>
+<td width="30%" valign="top"><img src="docs/assets/gif/wake.en.gif" width="100%" alt="A memo arrives while the Worker rests, the Worker is woken, and the memo is done"></td>
+<td valign="top"><img src="docs/assets/reference.en.png" width="100%" alt="The nodejs.org page the server photographed, and the app's header changed to match it"><br><br>
+<b>Left:</b> after everything was built the Worker went to rest and used nothing. A memo left then woke it, and an agent had the memo 8.8 seconds after it was left (1.5×).<br><br>
+<b>Above:</b> that memo said "Look at https://nodejs.org/en and make the header at the top a dark green band like that site". The server photographed the page with Chrome and passed the picture on. The site's own header is white, so the agent took the green of its main button, darkened it, and set the menu beside the name as the site does. 17.3 seconds from memo to change, the wake-up included.</td>
 </tr>
 </table>
 

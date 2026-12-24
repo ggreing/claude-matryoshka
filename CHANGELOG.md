@@ -8,6 +8,10 @@ What changed in each version published to npm.
 
 - **The server's own sentences follow the workspace's language.** A request for an address that is not in the plan, a contract change given to a piece, an app server that does not start, and the answer to a click the server turns down were shown in Korean, or in English, whatever the language of the page. The server now writes them in English, as agents read them, and the page shows them in its user's language. An error in a compiler's words is still shown as it came.
 
+### Changed
+
+- **The recordings in the README are from a session in English.** The opening recording, the memo, the wake-up and the reference site now come from one English session, with that session's times. The Korean README keeps the Korean recordings. The recording of the API tab is still the Korean one.
+
 ## 0.4.0 (2026-12-24)
 
 ### Added

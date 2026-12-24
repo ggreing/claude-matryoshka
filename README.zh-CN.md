@@ -13,8 +13,8 @@
 <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-161615" alt="MIT"></a>
 </p>
 
-<p align="center"><img src="docs/assets/gif/build.gif" width="100%" alt="工作台中 7 个智能体同时构建同一个页面"></p>
-<p align="center"><sub>真实的 Claude Code 会话，设置为 10 个智能体：同一页面的 7 个片段同时构建。每次保存都按写入顺序画出来，每个智能体的指针会移到它改动的元素上。</sub></p>
+<p align="center"><img src="docs/assets/gif/build.en.gif" width="100%" alt="工作台中 6 个智能体同时构建同一个页面，标题上留下的备注几秒后完成"></p>
+<p align="center"><sub>真实的 Claude Code 会话，设置为 10 个智能体，原速播放：同一页面的 6 个片段同时构建，其间在标题上留下的备注 4 秒后完成。每次保存都按写入顺序画出来，每个智能体的指针会移到它改动的元素上。</sub></p>
 
 ## 为什么做它
 
@@ -54,13 +54,13 @@
 
 ## 实际运行
 
-以下全部录自真实的 Claude Code 会话。只有扮演用户的橙色圆点是后来画上的。
+以下全部录自真实的 Claude Code 会话。只有扮演用户的橙色圆点是后来画上的。录像来自英文会话（只有 API 那段是韩文会话）。
 
 ### 点击应用留下备注
 
-<p align="center"><img src="docs/assets/gif/memo.gif" width="100%" alt="点击正在构建的应用标题并留下备注，几秒后标题变大"></p>
+<p align="center"><img src="docs/assets/gif/memo.en.gif" width="100%" alt="点击正在构建的应用标题并留下备注，几秒后标题变大"></p>
 
-标题还在构建中时点击它，留下“把这行字再放大些”。智能体 1.9 秒后接手，5.2 秒完成，标题上的编号变成对勾。
+页面还在构建中时点击标题，留下“Make this text bigger, please”（把这行字再放大些）。智能体 0.2 秒后接手，4.3 秒完成，标题上的编号变成对勾。这是开头那段录像同一时刻的放大画面。
 
 ### 应用有了自己的服务器
 
@@ -87,10 +87,10 @@
 
 <table>
 <tr>
-<td width="30%" valign="top"><img src="docs/assets/gif/wake.gif" width="100%" alt="主控休息时来了一条备注，主控被唤醒并完成备注"></td>
-<td valign="top"><img src="docs/assets/reference.png" width="100%" alt="服务器拍下的 nodejs.org 页面，以及据此修改后的应用按钮"><br><br>
-<b>左：</b>全部构建完成后，主控进入休息，不消耗用量。此时留下的备注让它在 8.2 秒后醒来，由智能体完成修改（1.5 倍速）。<br><br>
-<b>上：</b>“把预约按钮改成 https://nodejs.org/en 主按钮的样子”。服务器用 Chrome 拍下那个页面，智能体把按钮改成了深绿纯色、通栏宽度、小圆角。从留备注到改好用了 12.6 秒。</td>
+<td width="30%" valign="top"><img src="docs/assets/gif/wake.en.gif" width="100%" alt="主控休息时来了一条备注，主控被唤醒并完成备注"></td>
+<td valign="top"><img src="docs/assets/reference.en.png" width="100%" alt="服务器拍下的 nodejs.org 页面，以及据此修改后的应用顶部导航栏"><br><br>
+<b>左：</b>全部构建完成后，主控进入休息，不消耗用量。此时留下的备注把它唤醒，备注留下 8.8 秒后由智能体接手（1.5 倍速）。<br><br>
+<b>上：</b>这条备注写的是“看看 https://nodejs.org/en ，把顶部导航栏改成那个网站那样的深绿色横条”（原文为英文）。服务器用 Chrome 拍下那个页面并转交。网站自己的导航栏是白色的，所以智能体取了它主按钮的绿色并加深，菜单也像网站那样排在名称旁边。从留备注到改好用了 17.3 秒，含唤醒时间。</td>
 </tr>
 </table>
 
