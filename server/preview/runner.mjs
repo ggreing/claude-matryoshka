@@ -45,6 +45,8 @@ async function stop(code) {
   }
 }
 const BRIDGE_PATH = '/@matryoshka/bridge.js';
+/** How often a file that does not build is looked at again, in case its next save was never told (watchBuilds). */
+const LOOK_AGAIN_MS = 250;
 
 /** The page's side of the conversation with the workspace. Runs in the app, only inside the workspace's frame. */
 export function bridgeSource(workspaceOrigin, options = {}) {
@@ -1380,7 +1382,8 @@ process.stdin.on('end', () => void stop(0));
 function watchBuilds(dev, root) {
   const env = dev.environments?.client;
   if (!env || typeof env.transformRequest !== 'function') return;
-  const failing = new Set();
+  // The files that do not build, each with what was on disk when the build that failed began.
+  const failing = new Map();
   const inProject = (id) => {
     if (typeof id !== 'string') return null;
     const file = id.split('?')[0];
@@ -1396,15 +1399,44 @@ function watchBuilds(dev, root) {
     const rel = inProject(file);
     if (rel) say({ build: { file: rel, ok: true, saved: true } });
   });
+  /** A file as it is on disk now: another save gives another answer. Null when it is not there. */
+  const onDisk = (rel) => {
+    try {
+      const stat = fs.statSync(path.join(root, rel));
+      return `${stat.mtimeMs}:${stat.size}:${stat.ino}`;
+    } catch {
+      return null;
+    }
+  };
+  // The watcher tells of one change of a file in 50 ms and drops a second one for good. A file
+  // saved wrong and then right again that fast would stay failed: the page is never told to load
+  // it again, and the workspace would send an agent to an error that is no longer in the file.
+  // So a file that does not build is looked at until it does. When it is no longer the file
+  // whose build failed, the change is told here, as the watcher would have told it.
+  let looking = null;
+  const look = () => {
+    for (const [rel, was] of failing) {
+      const now = onDisk(rel);
+      if (now === null || now === was) continue;
+      failing.set(rel, now);
+      dev.watcher?.emit('change', path.join(root, rel));
+    }
+  };
   const transform = env.transformRequest.bind(env);
   env.transformRequest = async (url, ...rest) => {
+    const asked = inProject(path.join(root, String(url).split('?')[0]));
+    // Before the build reads the file: a save after this is one the build may not have seen.
+    const was = asked ? onDisk(asked) : null;
     try {
       const result = await transform(url, ...rest);
-      const rel = inProject(path.join(root, String(url).split('?')[0]));
-      if (rel && failing.delete(rel)) say({ build: { file: rel, ok: true } });
+      if (asked && failing.delete(asked)) say({ build: { file: asked, ok: true } });
+      if (failing.size === 0 && looking) {
+        clearInterval(looking);
+        looking = null;
+      }
       return result;
     } catch (err) {
-      const rel = inProject(err?.id ?? err?.loc?.file) ?? inProject(path.join(root, String(url).split('?')[0]));
+      const rel = inProject(err?.id ?? err?.loc?.file) ?? asked;
       if (rel) {
         const text = String(err?.message ?? err);
         // "Transform failed with 1 error:" says nothing: the lines under it do.
@@ -1415,7 +1447,11 @@ function watchBuilds(dev, root) {
         const first = ownLine || (/^Transform failed/.test(lines[0] ?? '') && lines[1] ? lines[1] : (lines[0] ?? 'The file does not build.'));
         const at = /:([0-9]+):[0-9]+ ?\]/.exec(text);
         const line = err?.loc?.line ?? own?.loc?.line ?? (at ? Number(at[1]) : null);
-        failing.add(rel);
+        failing.set(rel, (rel === asked ? was : null) ?? onDisk(rel));
+        if (!looking) {
+          looking = setInterval(look, LOOK_AGAIN_MS);
+          looking.unref();
+        }
         say({ build: { file: rel, ok: false, message: first.slice(0, 300), line: Number.isInteger(line) ? line : null } });
       }
       throw err;

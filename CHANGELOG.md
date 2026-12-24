@@ -7,6 +7,7 @@ What changed in each version published to npm.
 ### Fixed
 
 - **The server's own sentences follow the workspace's language.** A request for an address that is not in the plan, a contract change given to a piece, an app server that does not start, and the answer to a click the server turns down were shown in Korean, or in English, whatever the language of the page. The server now writes them in English, as agents read them, and the page shows them in its user's language. An error in a compiler's words is still shown as it came.
+- **A file saved wrong and right again within 50 ms no longer stays failed.** The dev server's watcher tells of one change of a file in 50 ms and drops a second one. A file fixed that quickly kept its build error: the preview was not loaded again, and a few seconds later an agent was sent to an error that was no longer in the file. The preview now looks again at a file that does not build and tells of the save the watcher dropped.
 - **The English workspace says one of a thing as one.** It wrote "1 pieces", "1 reference sites" and "1 decisions made". Eleven sentences now have their own words for a count of one.
 
 ### Changed

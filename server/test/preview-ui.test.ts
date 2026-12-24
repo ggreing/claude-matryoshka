@@ -813,8 +813,10 @@ describe.skipIf(!playwright)('the app in the workspace', () => {
     const original = fs.readFileSync(file, 'utf8');
 
     // 1. A file that does not build, saved right again at once: an agent's two edits. Nobody is sent.
+    // The second save follows the first within 50 ms, where the dev server's watcher drops a change
+    // and never tells of it: the runner has to see by itself that the file is another one now.
     fs.writeFileSync(file, original.replace('</h1>', '</h2>'));
-    await expect.poll(() => sc.project.snapshot().problems?.map((x) => [x.source, x.file]), { timeout: 15_000 }).toEqual([['build', 'src/bakery/Mine.tsx']]);
+    await expect.poll(() => sc.project.snapshot().problems?.map((x) => [x.source, x.file]), { timeout: 15_000, interval: 2 }).toEqual([['build', 'src/bakery/Mine.tsx']]);
     fs.writeFileSync(file, original);
     await expect.poll(() => sc.project.snapshot().problems, { timeout: 15_000 }).toEqual([]);
     await page.waitForTimeout(2000);
