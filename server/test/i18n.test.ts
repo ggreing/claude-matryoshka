@@ -5,13 +5,14 @@ import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain JavaScript served to the browser
 import { SAID, known } from '../ui/said.js';
 // @ts-expect-error plain JavaScript served to the browser
-import { STRINGS } from '../ui/strings.js';
+import { STRINGS, wordsFor } from '../ui/strings.js';
 
 const ui = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'ui');
 const read = (name: string) => fs.readFileSync(path.join(ui, name), 'utf8');
 const hangul = /[\uac00-\ud7a3]/;
 const holes = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
-const table = STRINGS as Record<string, { en: string; ja: string; zh: string }>;
+const table = STRINGS as Record<string, { en: string; en1?: string; ja: string; zh: string }>;
+const words = wordsFor as (key: string, lang: string, vars?: Record<string, unknown>) => string;
 /** The server's sentences the page knows: [as the server writes it, its key, whether 0.4.0 wrote it in Korean]. */
 const said = SAID as [string, string, boolean?][];
 const find = known as (text: unknown) => { key: string; vars: Record<string, string> } | null;
@@ -55,6 +56,36 @@ describe('the workspace in four languages', () => {
     }
     // Nothing kept that the screen no longer uses.
     expect(Object.keys(table).filter((k) => !keys.includes(k))).toEqual([]);
+  });
+
+  it('says one of a thing as one in English: "1 piece", not "1 pieces"', () => {
+    // A count written before a plural, with a word or two between: "{n} pieces", "{n} reference sites",
+    // "{n} other decisions made", "the {n} pieces that use it".
+    const plural = /\{n\}(?: [a-z]+){0,2} [a-z]+s\b/;
+    const counted = Object.entries(table).filter(([, row]) => plural.test(row.en));
+    expect(counted.length).toBeGreaterThan(8);
+    expect(counted.filter(([, row]) => !row.en1).map(([key]) => key)).toEqual([]);
+    for (const [key, row] of Object.entries(table)) {
+      if (row.en1 === undefined) continue;
+      expect(row.en1, key).toBeTruthy();
+      expect(row.en1, key).not.toBe(row.en);
+      expect(hangul.test(row.en1), key).toBe(false);
+      expect(plural.test(row.en1), `still plural: ${key}`).toBe(false);
+      // "one piece" may be said without the number, but with no blank the key does not have.
+      expect(holes(row.en1).filter((name) => !holes(key).includes(name)), key).toEqual([]);
+    }
+    const key = '조각 {n}개';
+    expect(words(key, 'en', { n: 1 })).toBe('{n} piece');
+    expect(words(key, 'en', { n: '1' })).toBe('{n} piece');
+    for (const n of [0, 2, 11, 21]) expect(words(key, 'en', { n }), String(n)).toBe('{n} pieces');
+    expect(words(key, 'en')).toBe('{n} pieces');
+    // A number that is not a count leaves the words alone: "Memo 1".
+    expect(words('메모 {n}', 'en', { n: 1 })).toBe('Memo {n}');
+    // Only English counts this way.
+    expect(words(key, 'ja', { n: 1 })).toBe(table[key]!.ja);
+    expect(words(key, 'zh', { n: 1 })).toBe(table[key]!.zh);
+    expect(words(key, 'ko', { n: 1 })).toBe(key);
+    expect(words('에이전트|열', 'ko')).toBe('에이전트');
   });
 
   it('leaves no Korean in app.js outside T()', () => {

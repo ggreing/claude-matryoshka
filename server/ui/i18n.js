@@ -4,7 +4,7 @@
 // after "|" when one Korean word needs another word elsewhere: '에이전트|열' is "에이전트" in Korean
 // and a word short enough for a narrow column in the others.
 import { known } from './said.js';
-import { STRINGS } from './strings.js';
+import { wordsFor } from './strings.js';
 
 export const LANGS = ['en', 'ko', 'ja', 'zh'];
 export const LANG_NAMES = { en: 'English', ko: '한국어', ja: '日本語', zh: '中文' };
@@ -47,8 +47,7 @@ export function setLang(next) {
 }
 
 export function T(key, vars) {
-  const row = lang === 'ko' ? null : STRINGS[key];
-  const text = row?.[lang] ?? key.split('|')[0];
+  const text = wordsFor(key, lang, vars);
   return vars ? text.replace(/\{(\w+)\}/g, (all, name) => (name in vars ? String(vars[name]) : all)) : text;
 }
 

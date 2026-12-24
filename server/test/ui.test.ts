@@ -446,6 +446,14 @@ describe.skipIf(!playwright)('the workspace in a browser', () => {
     await expect.poll(() => state().tasks.filter((t) => t.kind === 'check').map((t) => t.text)).toEqual(['GET /api/reviews/:id: a screen called an API that is not in the plan (404)']);
     // And the server turns down a twenty-first agent.
     s.project.setSettings({ agents: 20 });
+    // One more piece, added on its own: the page tells of it, and English says one of a thing as one.
+    s.project.addPieces('design', '홈', [{ name: '공지', file: 'src/home/Notice.tsx', brief: '공지 한 줄' }]);
+    const alone = {
+      'ko-KR': '‘홈’ 화면을 조각 1개로 나눴습니다.',
+      'en-US': 'One piece for the ‘홈’ screen.',
+      'ja-JP': '「홈」画面を 1 個のピースに分けました。',
+      'zh-CN': '已把“홈”页面拆成 1 个片段。',
+    } as const;
     const words = {
       'ko-KR': ['GET /api/reviews/:id: 화면이 기획서에 없는 API를 불렀습니다 (404)', '반영하지 못했습니다: 에이전트 수는 1명에서 20명 사이여야 합니다.'],
       'en-US': ['GET /api/reviews/:id: a screen called an API that is not in the plan (404)', 'Could not apply that: The number of agents must be between 1 and 20.'],
@@ -456,6 +464,8 @@ describe.skipIf(!playwright)('the workspace in a browser', () => {
       const page = await open(1440, 900, locale);
       expect(await page.textContent('#checks .memo.ck .mt'), locale).toBe(check);
       if (locale !== 'ko-KR') expect(await page.innerText('#checks'), `${locale}: Korean left in the checks`).not.toMatch(/[\uac00-\ud7a3]/);
+      expect(await page.innerText('#feed'), locale).toContain(alone[locale as keyof typeof alone]);
+      if (locale === 'en-US') expect(await page.innerText('body')).not.toMatch(/\b1 (other )?(pieces|edits|errors|decisions|sites|screenshots)\b/);
       // The button is off at twenty: pressed anyway, the server's answer is what the page shows.
       await page.evaluate(() => ((document.getElementById('inc') as HTMLButtonElement).disabled = false));
       await page.click('#inc');

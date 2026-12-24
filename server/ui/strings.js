@@ -1,6 +1,8 @@
 // The workspace's words in English, Japanese and Chinese, keyed by the Korean they were written in.
 // Placeholders such as {n} are filled in by T() in i18n.js. A test checks every key app.js and
 // index.html use is here, with all three languages and the same placeholders.
+// English counts: "2 pieces" but "1 piece". A row whose English puts {n} before a plural carries
+// the words for one thing as en1 (wordsFor, at the end of this file).
 export const STRINGS = {
   "높이": { en: "Height", ja: "高さ", zh: "高度" },
   "페이지": { en: "Page", ja: "ページ", zh: "整页" },
@@ -205,16 +207,16 @@ export const STRINGS = {
   "확신이 낮으면 멈춤": { en: "Stop when unsure", ja: "確信が低ければ止める", zh: "把握低时暂停" },
   "켬": { en: "on", ja: "オン", zh: "开" },
   "끔": { en: "off", ja: "オフ", zh: "关" },
-  "그 밖에 정해진 결정 {n}건": { en: "{n} other decisions made", ja: "ほかに決まった決定 {n} 件", zh: "其他已定决策 {n} 项" },
-  "정해진 결정 {n}건": { en: "{n} decisions made", ja: "決まった決定 {n} 件", zh: "已定决策 {n} 项" },
+  "그 밖에 정해진 결정 {n}건": { en: "{n} other decisions made", en1: "{n} other decision made", ja: "ほかに決まった決定 {n} 件", zh: "其他已定决策 {n} 项" },
+  "정해진 결정 {n}건": { en: "{n} decisions made", en1: "{n} decision made", ja: "決まった決定 {n} 件", zh: "已定决策 {n} 项" },
   "접기": { en: "Hide", ja: "閉じる", zh: "收起" },
   "보기 · 바꾸기": { en: "Show · change", ja: "表示 · 変更", zh: "查看 · 更改" },
   "고쳤습니다": { en: "Fixed", ja: "直しました", zh: "已处理" },
   "고치는 중 · {t}째": { en: "Fixing · {t} so far", ja: "修正中 · {t}経過", zh: "处理中 · 已 {t}" },
   "위치 없음": { en: "not on the page", ja: "位置なし", zh: "找不到位置" },
   "화면에서 보기": { en: "Show on screen", ja: "画面で見る", zh: "在页面中查看" },
-  "참고 사이트 {n}곳": { en: "{n} reference sites", ja: "参考サイト {n} 件", zh: "参考网站 {n} 个" },
-  "화면 {n}장을 찍어 넘김": { en: "{n} screenshots passed on", ja: "画面を {n} 枚撮って渡しました", zh: "已截取 {n} 张截图转交" },
+  "참고 사이트 {n}곳": { en: "{n} reference sites", en1: "{n} reference site", ja: "参考サイト {n} 件", zh: "参考网站 {n} 个" },
+  "화면 {n}장을 찍어 넘김": { en: "{n} screenshots passed on", en1: "{n} screenshot passed on", ja: "画面を {n} 枚撮って渡しました", zh: "已截取 {n} 张截图转交" },
   "화면을 찍지 못해 주소만 넘김": { en: "Could not capture; address passed on", ja: "撮影できずアドレスだけ渡しました", zh: "无法截图，只转交了地址" },
   "아직 남긴 메모가 없습니다. 미리보기에서 고칠 곳을 누르거나, 기획서의 항목이나 조각 옆의 “메모”를 누르거나, 아래에 적으면 작업을 멈추지 않고 반영합니다.": { en: "No memos yet. Press the spot to change in the preview, press “Memo” next to a plan item or a piece, or write below: it is taken in without stopping the work.", ja: "まだメモはありません。プレビューで直したい所を押すか、企画書の項目やピースの横の「メモ」を押すか、下に書けば、作業を止めずに反映します。", zh: "还没有备注。在预览中点击要改的地方，或点规划条目、片段旁的“备注”，或在下方输入，工作不停也会处理。" },
   "점검": { en: "Checks", ja: "チェック", zh: "检查" },
@@ -243,7 +245,7 @@ export const STRINGS = {
   "기획서를 고쳐 쓰는 중": { en: "Revising the plan", ja: "企画書を書き直し中", zh: "正在修改规划" },
   "기획서를 쓰는 중": { en: "Writing the plan", ja: "企画書を作成中", zh: "正在写规划" },
   "저장 {n}": { en: "Saves {n}", ja: "保存 {n}", zh: "保存 {n}" },
-  "에이전트 {n}명은 디자인 단계부터 일합니다.": { en: "The {n} agents start in the design stage.", ja: "エージェント {n} 人はデザイン段階から働きます。", zh: "{n} 个智能体从设计阶段开始工作。" },
+  "에이전트 {n}명은 디자인 단계부터 일합니다.": { en: "The {n} agents start in the design stage.", en1: "The agent starts in the design stage.", ja: "エージェント {n} 人はデザイン段階から働きます。", zh: "{n} 个智能体从设计阶段开始工作。" },
   "메모를 남긴 때": { en: "When a memo was left", ja: "メモを残したとき", zh: "留下备注的时间" },
   "끊긴 때": { en: "Disconnected at", ja: "切断時", zh: "断开时" },
   "하는 중": { en: "In progress", ja: "作業中", zh: "进行中" },
@@ -251,12 +253,12 @@ export const STRINGS = {
   "대리인에게 물은 때": { en: "Asked the proxy", ja: "代理人に質問したとき", zh: "问代理的时间" },
   "모든 조각을 다 만들었습니다. 메모는 계속 받습니다.": { en: "Every piece is built. Memos are still taken.", ja: "すべてのピースを作りました。メモは引き続き受け付けます。", zh: "所有片段都已完成。仍然接收备注。" },
   "{stage} 단계를 시작합니다.": { en: "Starting the {stage} stage.", ja: "{stage}段階を始めます。", zh: "开始{stage}阶段。" },
-  "‘{screen}’ 화면을 조각 {n}개로 나눴습니다.": { en: "Split the ‘{screen}’ screen into {n} pieces.", ja: "「{screen}」画面を {n} 個のピースに分けました。", zh: "已把“{screen}”页面拆成 {n} 个片段。" },
+  "‘{screen}’ 화면을 조각 {n}개로 나눴습니다.": { en: "Split the ‘{screen}’ screen into {n} pieces.", en1: "One piece for the ‘{screen}’ screen.", ja: "「{screen}」画面を {n} 個のピースに分けました。", zh: "已把“{screen}”页面拆成 {n} 个片段。" },
   "{name}를 맡았습니다.": { en: "Took {name}.", ja: "{name} を引き受けました。", zh: "接手了{name}。" },
   "점검에서 나온 오류를 고칩니다.": { en: "Fixing an error a check found.", ja: "チェックで見つかったエラーを直します。", zh: "修复检查发现的错误。" },
   "작업자가 바꾼 계약에 맞춥니다.": { en: "Following the contract the Worker changed.", ja: "ワーカーが変えた契約に合わせます。", zh: "适配主控更改的约定。" },
   "바뀐 결정에 맞춰 그 부분을 다시 만듭니다.": { en: "Rebuilding that part for the changed decision.", ja: "変更された決定に合わせてその部分を作り直します。", zh: "按变更后的决策重做那一部分。" },
-  "공용 파일을 바꿔, 바뀐 것을 쓰는 조각 {n}개를 거기에 맞춥니다.": { en: "Changed a shared file; the {n} pieces that use it follow the change.", ja: "共有ファイルを変えたので、それを使うピース {n} 個を合わせます。", zh: "修改了共享文件，使用它的 {n} 个片段将随之调整。" },
+  "공용 파일을 바꿔, 바뀐 것을 쓰는 조각 {n}개를 거기에 맞춥니다.": { en: "Changed a shared file; the {n} pieces that use it follow the change.", en1: "Changed a shared file; the one piece that uses it follows the change.", ja: "共有ファイルを変えたので、それを使うピース {n} 個を合わせます。", zh: "修改了共享文件，使用它的 {n} 个片段将随之调整。" },
   "{error}가 남아 있어 작업자에게 맡깁니다.": { en: "A {error} remains; handed to the Worker.", ja: "{error}が残っているので、ワーカーに任せます。", zh: "{error}仍然存在，交给主控。" },
   "{error}가 남아 있어 에이전트에게 맡깁니다.": { en: "A {error} remains; handed to an agent.", ja: "{error}が残っているので、エージェントに任せます。", zh: "{error}仍然存在，交给智能体。" },
   "메모의 화면 쪽 일을 {who}에게 맡깁니다.": { en: "The screen side of the memo goes to {who}.", ja: "メモの画面側の作業を{who}に任せます。", zh: "备注中页面部分的工作交给{who}。" },
@@ -353,8 +355,8 @@ export const STRINGS = {
   "바꾼 것 {n}": { en: "changed {n}", ja: "変更 {n}", zh: "已更改 {n}" },
   "아직": { en: "Not yet", ja: "まだ", zh: "尚未" },
   "다듬음": { en: "polished", ja: "仕上げ", zh: "打磨" },
-  "조각 {n}개": { en: "{n} pieces", ja: "ピース {n} 個", zh: "{n} 个片段" },
-  "편집 {n}": { en: "{n} edits", ja: "編集 {n}", zh: "编辑 {n}" },
+  "조각 {n}개": { en: "{n} pieces", en1: "{n} piece", ja: "ピース {n} 個", zh: "{n} 个片段" },
+  "편집 {n}": { en: "{n} edits", en1: "{n} edit", ja: "編集 {n}", zh: "编辑 {n}" },
   "다음 저장에서 사라짐": { en: "Gone after the next save", ja: "次の保存で消えた", zh: "下次保存后消失" },
   "{t} 만에": { en: "in {t}", ja: "{t}で", zh: "用时 {t}" },
   "고치는 중": { en: "Fixing", ja: "修正中", zh: "处理中" },
@@ -363,10 +365,10 @@ export const STRINGS = {
   "내가 정함": { en: "I decided", ja: "自分で決定", zh: "我决定的" },
   "확신 낮음": { en: "unsure", ja: "確信が低い", zh: "把握低" },
   "아직 정해지지 않음": { en: "Not decided yet", ja: "まだ決まっていない", zh: "尚未决定" },
-  "앱이 알린 오류 {n}건": { en: "{n} errors the app reported", ja: "アプリが知らせたエラー {n} 件", zh: "应用报告的错误 {n} 项" },
+  "앱이 알린 오류 {n}건": { en: "{n} errors the app reported", en1: "{n} error the app reported", ja: "アプリが知らせたエラー {n} 件", zh: "应用报告的错误 {n} 项" },
   "다듬은 조각 {n}": { en: "polished {n}", ja: "仕上げたピース {n}", zh: "打磨片段 {n}" },
   "메모·점검 {n}": { en: "memos and checks {n}", ja: "メモ・チェック {n}", zh: "备注·检查 {n}" },
-  "편집 {n}번": { en: "{n} edits", ja: "編集 {n} 回", zh: "编辑 {n} 次" },
+  "편집 {n}번": { en: "{n} edits", en1: "{n} edit", ja: "編集 {n} 回", zh: "编辑 {n} 次" },
   "공용 파일과 화면 뼈대": { en: "Shared files and screen skeletons", ja: "共有ファイルと画面の骨組み", zh: "共享文件和页面骨架" },
   "시작": { en: "Started", ja: "開始", zh: "开始" },
   "다 만듦": { en: "All built", ja: "すべて作成", zh: "全部完成" },
@@ -450,3 +452,14 @@ export const STRINGS = {
   "이 페이지는 연결이 끊겼습니다. Claude Code가 알려 준 주소로 다시 열어 주세요.": { en: "Missing or wrong token. Reopen the page from Claude Code.", ja: "このページは接続が切れています。Claude Code が示したアドレスで開き直してください。", zh: "此页面的连接已失效。请使用 Claude Code 给出的地址重新打开。" },
   "서버 안에서 오류가 났습니다.": { en: "Internal error.", ja: "サーバー内部でエラーが起きました。", zh: "服务器内部出错了。" },
 };
+
+/**
+ * The words for a key in a language, with their blanks still open. Korean is the key itself, less
+ * any note after "|". In English a row may have other words for one thing (en1), used when the
+ * count it is given as {n} is 1.
+ */
+export function wordsFor(key, lang, vars) {
+  const row = lang === 'ko' ? null : STRINGS[key];
+  const one = lang === 'en' && vars && Number(vars.n) === 1 ? row?.en1 : null;
+  return one ?? row?.[lang] ?? key.split('|')[0];
+}

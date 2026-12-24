@@ -7,6 +7,7 @@ What changed in each version published to npm.
 ### Fixed
 
 - **The server's own sentences follow the workspace's language.** A request for an address that is not in the plan, a contract change given to a piece, an app server that does not start, and the answer to a click the server turns down were shown in Korean, or in English, whatever the language of the page. The server now writes them in English, as agents read them, and the page shows them in its user's language. An error in a compiler's words is still shown as it came.
+- **The English workspace says one of a thing as one.** It wrote "1 pieces", "1 reference sites" and "1 decisions made". Eleven sentences now have their own words for a count of one.
 
 ### Changed
 
