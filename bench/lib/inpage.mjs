@@ -50,15 +50,25 @@ export function installHelpers() {
     return st.visibility !== 'hidden' && st.display !== 'none' && Number(st.opacity) > 0.05;
   };
 
-  /** The colour seen behind the content at a point: the first painted background from the top. */
+  const painted = (el) => {
+    const st = getComputedStyle(el);
+    if (st.backgroundImage && st.backgroundImage.includes('gradient')) return { gradient: true, ...hsl(rgba(st.backgroundColor)) };
+    const c = rgba(st.backgroundColor);
+    return c.a > 0.5 ? { gradient: false, ...hsl(c) } : null;
+  };
+
+  /**
+   * The colour seen behind the content at a point: the first painted background from the top.
+   * Where nothing is painted the window shows the page's own ground, which CSS takes from the
+   * root or, when the root has none, from the body, and spreads over the whole window: a body
+   * that ends after a short list still colours the page below it.
+   */
   const backgroundAt = (x, y) => {
     for (const el of document.elementsFromPoint(x, y)) {
-      const st = getComputedStyle(el);
-      if (st.backgroundImage && st.backgroundImage.includes('gradient')) return { gradient: true, ...hsl(rgba(st.backgroundColor)) };
-      const c = rgba(st.backgroundColor);
-      if (c.a > 0.5) return { gradient: false, ...hsl(c) };
+      const c = painted(el);
+      if (c) return c;
     }
-    return { gradient: false, ...hsl({ r: 255, g: 255, b: 255, a: 1 }) };
+    return painted(document.documentElement) ?? (document.body && painted(document.body)) ?? { gradient: false, ...hsl({ r: 255, g: 255, b: 255, a: 1 }) };
   };
 
   /**

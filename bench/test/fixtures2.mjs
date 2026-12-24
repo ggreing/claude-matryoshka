@@ -7,6 +7,13 @@
 import { shell } from './fixtures.mjs';
 
 export const more = {
+  // As a real session made it: the body ends after the list and has no height of its own, and
+  // its cream is what the whole window shows. A person sees a cream page with a white card on it.
+  'todo-cream': shell({
+    style: 'body{background:#f7f4ee;color:#111} main{background:#fff;width:300px;margin:24px auto;padding:12px} button{background:#111;color:#fff;border:0;padding:6px 10px}',
+    screens: [{ name: '할 일', path: '/', html: '<main><h1>할 일</h1><input type="text" id="t" placeholder="할 일을 적어 주세요"><button onclick="add()">추가</button><p id="left">남은 할 일 0개</p><ul id="list"></ul></main>' }],
+    script: `let items = []; function add(){ const t = document.getElementById('t'); if (t.value) { items.push(t.value); t.value = ''; document.getElementById('list').innerHTML = items.map((x) => '<li>' + x + '</li>').join(''); document.getElementById('left').textContent = '남은 할 일 ' + items.length + '개'; } }`,
+  }),
   // The form is the first screen, and beside it a link to "look up a booking": pressing that
   // link to "get to the booking" leaves the form behind.
   'bakery-good5': shell({
@@ -176,6 +183,23 @@ export const more = {
           + '<label for="c">한 줄 의견 (선택)</label><input id="c" maxlength="100" placeholder="예: 라떼가 맛있었어요" oninput="text=this.value;document.getElementById(\\'cnt\\').textContent=this.value.length+\\'/100\\'" value="' + text + '"><span id="cnt">' + text.length + '/100</span>'
           + '<button class="go" ' + (all ? '' : 'disabled') + ' onclick="sent=true;draw()">보내기</button><p>' + (all ? '' : '맛, 친절, 분위기 별점을 모두 골라 주세요.') + '</p>';
       }
+      window.after = draw;`,
+  }),
+  // As a real session made it: the hint under the stars and the notice after sending without
+  // them are the same sentence, so the notice is a line the page already had.
+  'survey-good5': shell({
+    style: 'body{background:#fafafa;color:#111;margin:0} header{background:#d6361c;color:#fff;padding:28px} header h1{font-size:60px;font-weight:700;margin:0} main{max-width:420px;margin:20px auto} button{background:#fff;border:1px solid #ddd;border-radius:8px;padding:8px 12px;color:#111} button.star{border:0;background:none;font-size:32px;color:#bbb} button.star.on{color:#d6361c} button[aria-pressed=true]{background:#d6361c;color:#fff} button.go{background:#d6361c;color:#fff;border:0;width:100%}',
+    screens: [{ name: '설문', path: '/', html: '<header><h1>오늘 커피,<br>어땠어요?</h1></header><main id="body"></main>' }],
+    script: `let stars = 0, often = null, sent = false, text = '', error = '';
+      function draw(){
+        const el = document.getElementById('body'); if (!el) return;
+        if (sent) { el.innerHTML = '<p>의견을 잘 받았어요</p>'; return; }
+        el.innerHTML = '<p>별점</p><div>' + [1, 2, 3, 4, 5].map((k) => '<button type="button" class="star' + (stars >= k ? ' on' : '') + '" aria-label="별 ' + k + '개" onclick="stars=' + k + ';error=\\'\\';draw()">★</button>').join('') + '</div><p aria-live="polite">' + (stars ? stars + '점을 골랐어요' : '별점을 골라 주세요') + '</p>'
+          + '<p>얼마나 자주 오세요?</p>' + ['처음', '가끔', '주 1~2회', '거의 매일'].map((f) => '<button type="button" aria-pressed="' + (often === f) + '" onclick="often=\\'' + f + '\\';draw()">' + f + '</button>').join('')
+          + '<p><label for="c">한 줄 의견 (선택)</label></p><input id="c" maxlength="100" placeholder="라떼가 고소했어요" oninput="text=this.value;document.getElementById(\\'cnt\\').textContent=this.value.length+\\'/100\\'" value="' + text + '"><p id="cnt">' + text.length + '/100</p>'
+          + (error ? '<p role="alert">' + error + '</p>' : '') + '<button class="go" onclick="send()">의견 보내기</button>';
+      }
+      function send(){ if (!stars) { error = '별점을 골라 주세요'; draw(); return; } sent = true; draw(); }
       window.after = draw;`,
   }),
 };

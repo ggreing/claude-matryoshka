@@ -56,6 +56,13 @@ describe('the checks on hand-written apps', { skip: browser ? false : 'Playwrigh
     assert.equal(never.count.pass, false);
   });
 
+  test('the colour that shows around a short page is the colour of the page', async () => {
+    // The body ends after the list, and its cream is painted over the whole window.
+    const results = await judge(browser, `${base}/todo-cream`, TASKS.todo, { only: ['minimal-mood'] });
+    assert.equal(results['minimal-mood'].pass, false, results['minimal-mood'].note);
+    assert.match(results['minimal-mood'].note, /background #f7f4ee/);
+  });
+
   for (const task of Object.values(TASKS)) {
     for (const kind of ['good', 'good2', 'good3', 'good4', 'good5', 'bad'].filter((k) => pages[`${task.id}-${k}`])) {
       test(`${task.id}: every item ${kind === 'bad' ? 'fails' : 'holds'} on the ${kind} app`, async () => {

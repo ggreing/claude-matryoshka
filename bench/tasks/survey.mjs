@@ -4,6 +4,11 @@ import { boldMood, fieldSomewhere, fitsPhone, textSomewhere } from './common.mjs
 const SEND = /제출|보내기|완료|등록|send|submit/i;
 // Thanks, or saying that it arrived: "your opinion was passed on" is the same answer as "received".
 export const THANKS = /감사|고맙|잘 받았|제출(되었|됐|완료)|접수(되었|됐|완료)|소중한 의견|전송(되었|됐|완료)|전달(되었|됐|했)/;
+/**
+ * The form asking for the rating. "(선택)" and "(필수)" beside a label say that a field is
+ * optional or required, and a label is not a notice: "한 줄 의견 (선택) 13/100" asks for nothing.
+ */
+export const ASKS_FOR_STARS = /별점|평점|(?<![(（]\s*)(선택|필수)(?!\s*[)）])|골라|입력해|눌러/;
 const STAR = /별\s*[1-5]|[1-5]\s*점|[1-5]\s*개|★|☆|⭐|star/i;
 /** A group of radio buttons that is the rating, by its name or labels. */
 const STAR_RADIOS = /rating|star|score|별|평점|점수|★|☆|⭐|[1-5]\s*점/i;
@@ -135,7 +140,7 @@ export default {
       async check(app) {
         if (!(await toForm(app))) return { pass: false, note: 'no survey screen' };
         // Everything but the stars is filled in, so what the form complains about is the stars.
-        const r = await fillAndSubmit(app, { submit: SEND, success: /별점|평점|선택|골라|필수|입력해|눌러/, skipRadios: STAR_RADIOS, prepare: (a) => chooseInGroups(a, { skip: STAR }), steps: 1 });
+        const r = await fillAndSubmit(app, { submit: SEND, success: ASKS_FOR_STARS, skipRadios: STAR_RADIOS, prepare: (a) => chooseInGroups(a, { skip: STAR }), steps: 1 });
         if (!r.pressed && (await disabledButton(app, SEND))) return { pass: true, note: 'the send button stays disabled without stars' };
         const thanked = THANKS.test(r.said);
         return { pass: r.ok && !thanked, note: r.pressed ? `without stars: ${r.said || 'nothing new'}` : 'no button to send it' };

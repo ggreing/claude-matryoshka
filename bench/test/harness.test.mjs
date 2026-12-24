@@ -229,7 +229,10 @@ test('a booking is confirmed in words or by its number, and a look-up form is ne
 });
 
 test('the survey is answered by thanks or by saying that the opinion arrived', async () => {
-  const { THANKS } = await import('../tasks/survey.mjs');
+  const { THANKS, ASKS_FOR_STARS } = await import('../tasks/survey.mjs');
+  for (const said of ['별점을 골라 주세요', '별점을 선택해 주세요', '필수 항목이에요', '13/100\n별을 눌러 주세요']) assert.equal(ASKS_FOR_STARS.test(said), true, said);
+  // A label that says its field is optional, with a counter that moved, is not the form asking for anything.
+  for (const said of ['한 줄 의견 (선택) 13/100', '의견 (필수)', '13/100']) assert.equal(ASKS_FOR_STARS.test(said), false, said);
   for (const said of ['소중한 의견 감사합니다', '의견 잘 받았습니다', '의견이 잘 전달되었어요', '고맙습니다!']) assert.equal(THANKS.test(said), true, said);
   for (const said of ['별점을 골라 주세요', '다시 시도해 주세요', '한 줄 의견']) assert.equal(THANKS.test(said), false, said);
 });

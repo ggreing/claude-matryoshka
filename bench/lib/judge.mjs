@@ -316,17 +316,18 @@ export async function alongTheWay(app, { prepare, steps = 5 } = {}) {
  * (on the page or in a dialog). Up to four steps, pressing "next" between them.
  */
 export async function fillAndSubmit(app, { submit, success, prepare, steps = 6, skipRadios = false }) {
-  const before = new Set((await app.text()).split('\n').map((s) => s.trim()));
+  const lines = async () => (await app.text()).split('\n').map((s) => s.trim()).filter(Boolean);
+  const counted = (list) => list.reduce((m, s) => m.set(s, (m.get(s) ?? 0) + 1), new Map());
+  const before = counted(await lines());
   const dialogsBefore = app.dialogs.length;
   let pressed = false;
   // What the page says now that it did not say before. The words on buttons are not news: a
   // button that reads "complete the booking" is not the booking being complete.
   const news = async () => {
     const onButtons = new Set(await app.page.evaluate(() => [...document.querySelectorAll('button, a, [role=button], input[type=submit]')].map((el) => (el.innerText || el.value || '').trim())));
-    const fresh = (await app.text())
-      .split('\n')
-      .map((s) => s.trim())
-      .filter((s) => s && !before.has(s) && !onButtons.has(s));
+    // A line the page already had is news when it is there once more: a notice that repeats
+    // the hint above it ("choose a rating") was said again, and said for a reason.
+    const fresh = [...counted(await lines()).entries()].filter(([s, n]) => n > (before.get(s) ?? 0) && !onButtons.has(s)).map(([s]) => s);
     return [...fresh, ...app.dialogs.slice(dialogsBefore)].join('\n');
   };
   for (let step = 0; step < steps; step++) {
