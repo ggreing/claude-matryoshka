@@ -1463,6 +1463,8 @@ describe('an app with a server (M4)', () => {
     p.hookPostEdit(null, abs('src/api/contract.ts'));
     const syncs = p.snapshot().tasks.filter((t) => t.kind === 'sync');
     expect(syncs.map((t) => [t.file, t.sync?.names])).toEqual([[route.file, ['bookings']]]);
+    // In English, as the agent is given it. The workspace shows it in its user's language.
+    expect(syncs[0]!.text).toBe('Match what the Worker changed in backend/schema.sql: bookings');
   });
 
   it('tells an address the server does not answer from one the plan never had', () => {
@@ -1481,8 +1483,8 @@ describe('an app with a server (M4)', () => {
     p.checkProblems();
     const checks = p.snapshot().tasks.filter((t) => t.kind === 'check');
     expect(checks).toHaveLength(2);
-    expect(checks.find((t) => t.file === route.file)).toMatchObject({ for: 'agent', piece: route.id, text: 'GET /api/bookings: 기획서에 있는 API인데 서버가 답하지 않습니다 (404)' });
-    expect(checks.find((t) => t.file === null)).toMatchObject({ for: 'worker', text: 'GET /api/reviews/:id: 화면이 기획서에 없는 API를 불렀습니다 (404)' });
+    expect(checks.find((t) => t.file === route.file)).toMatchObject({ for: 'agent', piece: route.id, text: "GET /api/bookings: the plan has this API, but the app's server does not answer it (404)" });
+    expect(checks.find((t) => t.file === null)).toMatchObject({ for: 'worker', text: 'GET /api/reviews/:id: a screen called an API that is not in the plan (404)' });
   });
 
   it('does not polish a route', () => {

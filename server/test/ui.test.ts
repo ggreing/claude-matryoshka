@@ -439,6 +439,35 @@ describe.skipIf(!playwright)('the workspace in a browser', () => {
     await page.close();
   });
 
+  it("shows what the server wrote in the page's language: an error of the app, and a click it turned down", async () => {
+    s = await scene({ agents: 3, backend: true, checks: 50 });
+    // A screen asks for an address the plan never had. Nobody edits anything, so it becomes a check.
+    s.project.apiSaid({ kind: 'request', request: { id: 'q1', at: new Date().toISOString(), method: 'GET', path: '/api/reviews/3', status: 404, ms: 3, sent: '', got: '', missing: true } });
+    await expect.poll(() => state().tasks.filter((t) => t.kind === 'check').map((t) => t.text)).toEqual(['GET /api/reviews/:id: a screen called an API that is not in the plan (404)']);
+    // And the server turns down a twenty-first agent.
+    s.project.setSettings({ agents: 20 });
+    const words = {
+      'ko-KR': ['GET /api/reviews/:id: 화면이 기획서에 없는 API를 불렀습니다 (404)', '반영하지 못했습니다: 에이전트 수는 1명에서 20명 사이여야 합니다.'],
+      'en-US': ['GET /api/reviews/:id: a screen called an API that is not in the plan (404)', 'Could not apply that: The number of agents must be between 1 and 20.'],
+      'ja-JP': ['GET /api/reviews/:id：画面が企画書にない API を呼び出しました (404)', '反映できませんでした：エージェントの数は 1 人から 20 人の間にしてください。'],
+      'zh-CN': ['GET /api/reviews/:id：页面调用了规划中没有的 API (404)', '未能应用：智能体数量必须在 1 到 20 个之间。'],
+    } as const;
+    for (const [locale, [check, refusal]] of Object.entries(words)) {
+      const page = await open(1440, 900, locale);
+      expect(await page.textContent('#checks .memo.ck .mt'), locale).toBe(check);
+      if (locale !== 'ko-KR') expect(await page.innerText('#checks'), `${locale}: Korean left in the checks`).not.toMatch(/[\uac00-\ud7a3]/);
+      // The button is off at twenty: pressed anyway, the server's answer is what the page shows.
+      await page.evaluate(() => ((document.getElementById('inc') as HTMLButtonElement).disabled = false));
+      await page.click('#inc');
+      await expect.poll(() => page.textContent('#error'), { message: locale }).toBe(refusal);
+      expect(await page.isVisible('#error'), locale).toBe(true);
+      await shot(page, `said-${locale}`);
+      expect(problems.filter((line) => !line.includes('409')), locale).toEqual([]);
+      await page.close();
+    }
+    expect(state().settings.agents).toBe(20);
+  });
+
   it('says so when the connection is lost, and keeps what was on screen', async () => {
     s = await scene({ agents: 10 });
     const page = await open();

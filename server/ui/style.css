@@ -532,6 +532,8 @@ code { padding: 1px 5px 2px; background: var(--b3); color: var(--t1); font: 500 
 .no.ck { background: none; box-shadow: inset 0 0 0 1px var(--warn); color: var(--warn); }
 .no.ck.done { box-shadow: inset 0 0 0 1px var(--ln2); color: var(--t3); }
 .memo.ck .mt { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; font-weight: 400; line-height: 17px; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+/* A check in the server's own words reads as a sentence; a compiler's words keep the type of code. */
+.memo.ck .mt.prose { font-family: inherit; font-size: 12.5px; line-height: 18px; }
 .memo.lit { background: var(--b2); }
 .pop.nudge { animation: pop-nudge .5s ease-out; }
 @keyframes pop-nudge { 0%, 40% { box-shadow: 0 0 0 2px var(--me), 0 10px 26px rgba(0, 0, 0, .3); } }

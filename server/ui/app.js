@@ -2,7 +2,7 @@
 // No inline styles or scripts in the markup: the page is served with a strict content security
 // policy. Positions on the timeline are therefore set from script after the markup is in place.
 
-import { LANGS, LANG_NAMES, T, lang, setLang, translatePage } from './i18n.js';
+import { LANGS, LANG_NAMES, T, isSaid, lang, said, setLang, translatePage } from './i18n.js';
 
 const token = new URLSearchParams(location.search).get('t') ?? '';
 const $ = (id) => document.getElementById(id);
@@ -98,7 +98,7 @@ async function post(route, body) {
   });
   if (!res.ok) {
     const detail = await res.json().catch(() => ({}));
-    throw new Error(`${T('반영하지 못했습니다')}${detail.error ? `: ${detail.error}` : ` (${res.status})`}`);
+    throw new Error(detail.error ? T('반영하지 못했습니다: {why}', { why: said(detail.error) }) : `${T('반영하지 못했습니다')} (${res.status})`);
   }
   return res.json();
 }
@@ -525,7 +525,7 @@ function apiSheet() {
   const status = !appLive() && preview?.status !== 'ready' ? T('앱이 아직 뜨지 않았습니다') : API_STATUS[api?.status ?? 'off'];
   const head = `<div class="api-st"><span class="dot ${api?.status ?? 'off'}" aria-hidden="true"></span><b>${status}</b>${requests.length ? `<span>${T('요청 {n}', { n: requests.length })}${failing ? ` · <em class="bad">${T('오류 {n}', { n: failing })}</em>` : ''}</span>` : ''}
     <button type="button" class="tb" id="api-reset" ${api?.status === 'up' ? '' : 'disabled'} title="${T('데이터베이스를 지우고 처음 넣는 예시 데이터로 되돌립니다')}">${T('데이터 비우기')}</button></div>
-    ${api?.status === 'down' && api.error ? `<div class="api-down"><p><b>${esc(api.error.message)}</b>${where(api.error) ? ` <span class="mono">${esc(where(api.error))}</span>` : ''}</p>${api.error.log?.length ? `<pre>${esc(api.error.log.join('\n'))}</pre>` : ''}</div>` : ''}`;
+    ${api?.status === 'down' && api.error ? `<div class="api-down"><p><b>${esc(said(api.error.message))}</b>${where(api.error) ? ` <span class="mono">${esc(where(api.error))}</span>` : ''}</p>${api.error.log?.length ? `<pre>${esc(api.error.log.join('\n'))}</pre>` : ''}</div>` : ''}`;
 
   const routeRow = (r) => {
     const file = routeFile(r.path);
@@ -710,7 +710,7 @@ function renderMine(numbers) {
             const owner = waitOwner(t);
             st = `<span class="ms ${state.resting || state.finished ? 'held' : 'wait'}">${owner ? av(owner) : ''}<span>${esc(waitReason(t))}</span></span>`;
           }
-          return `<div class="memo ck${t.status === 'done' ? ' done' : ''}" data-check="${esc(t.id)}"><span class="no ck${t.status === 'done' ? ' done' : ''}">${t.status === 'done' ? CHECK : '!'}</span><span class="mb"><span class="mt">${esc(t.text)}</span><span class="mw">${esc(checkWhere(t))}</span></span>${st}</div>`;
+          return `<div class="memo ck${t.status === 'done' ? ' done' : ''}" data-check="${esc(t.id)}"><span class="no ck${t.status === 'done' ? ' done' : ''}">${t.status === 'done' ? CHECK : '!'}</span><span class="mb"><span class="mt${isSaid(t.text) ? ' prose' : ''}">${esc(said(t.text))}</span><span class="mw">${esc(checkWhere(t))}</span></span>${st}</div>`;
         })
         .join('')
     : '');
@@ -910,11 +910,11 @@ function feedWords(item, numbers) {
       return { head: task ? `${name} · ${whereOf(task)}` : T('메모'), line: task?.text ?? '' };
     case 'task_taken':
       if (task?.kind === 'memo') return { line: T('{name}를 맡았습니다.', { name }) };
-      return { line: task?.kind === 'check' ? T('점검에서 나온 오류를 고칩니다.') : task?.kind === 'sync' ? T('작업자가 바꾼 계약에 맞춥니다.') : T('바뀐 결정에 맞춰 그 부분을 다시 만듭니다.'), sub: task?.text };
+      return { line: task?.kind === 'check' ? T('점검에서 나온 오류를 고칩니다.') : task?.kind === 'sync' ? T('작업자가 바꾼 계약에 맞춥니다.') : T('바뀐 결정에 맞춰 그 부분을 다시 만듭니다.'), sub: said(task?.text) };
     case 'sync':
       return { head: T('계약 변경'), line: T('공용 파일을 바꿔, 바뀐 것을 쓰는 조각 {n}개를 거기에 맞춥니다.', { n: d.tasks.length }), sub: `${d.file} · ${d.names.join(', ')}` };
     case 'check':
-      return { head: T('점검'), line: task?.for === 'worker' ? T('{error}가 남아 있어 작업자에게 맡깁니다.', { error: sourceWord(d.source) }) : T('{error}가 남아 있어 에이전트에게 맡깁니다.', { error: sourceWord(d.source) }), sub: task ? `${d.file ? `${d.file} · ` : ''}${task.text}` : '' };
+      return { head: T('점검'), line: task?.for === 'worker' ? T('{error}가 남아 있어 작업자에게 맡깁니다.', { error: sourceWord(d.source) }) : T('{error}가 남아 있어 에이전트에게 맡깁니다.', { error: sourceWord(d.source) }), sub: task ? `${d.file ? `${d.file} · ` : ''}${said(task.text)}` : '' };
     case 'task_passed':
       if (d.from) return { line: T('메모의 화면 쪽 일을 {who}에게 맡깁니다.', { who: d.to ? agentName(d.to) : T('에이전트') }), sub: `${d.file}${task?.note ? ` · ${task.note}` : ''}` };
       if (d.to === 0) return { line: T('{name}를 작업자에게 넘겼습니다.', { name }), sub: T('서버의 공용 파일을 바꿔야 해서, 작업자가 고칩니다.') };
@@ -1905,7 +1905,7 @@ function recordSheet() {
     ? `<section class="sec"><h3>${T('점검')}<small>${T('앱이 알린 오류 {n}건', { n: r.checks.length })}</small></h3><ul class="rec-l">${r.checks
         .map(
           (t) =>
-            `<li><span class="rec-a"><span class="no ck${t.status === 'done' ? ' done' : ''}">!</span></span><span class="rec-b"><b class="mono">${esc(t.text)}</b><span class="rec-d">${sourceWord(t.source)}${t.file ? ` · ${esc(t.file)}` : ''}</span>${t.summary ? `<span class="rec-x">${esc(t.summary)}</span>` : ''}</span><span class="rec-c">${result(t)}</span></li>`,
+            `<li><span class="rec-a"><span class="no ck${t.status === 'done' ? ' done' : ''}">!</span></span><span class="rec-b"><b${isSaid(t.text) ? '' : ' class="mono"'}>${esc(said(t.text))}</b><span class="rec-d">${sourceWord(t.source)}${t.file ? ` · ${esc(t.file)}` : ''}</span>${t.summary ? `<span class="rec-x">${esc(t.summary)}</span>` : ''}</span><span class="rec-c">${result(t)}</span></li>`,
         )
         .join('')}</ul></section>`
     : '';
@@ -2229,10 +2229,10 @@ function syncPins() {
       p.el.dataset.face = face;
       p.el.innerHTML = p.done ? CHECK : face;
     }
-    const said = `${T('메모 {n}', { n: numbers.get(t.id) })} · ${t.text}`;
-    if (p.el.title !== said) {
-      p.el.title = said;
-      p.el.setAttribute('aria-label', said);
+    const tip = `${T('메모 {n}', { n: numbers.get(t.id) })} · ${t.text}`;
+    if (p.el.title !== tip) {
+      p.el.title = tip;
+      p.el.setAttribute('aria-label', tip);
     }
   }
   for (const [id, p] of pins) {

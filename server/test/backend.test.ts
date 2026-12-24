@@ -192,7 +192,7 @@ describe("the app's server", () => {
     expect(api.error!.log!.length).toBeGreaterThan(0);
     const res = await call(origin, 'GET', '/api/breads');
     expect(res.status).toBe(503);
-    expect(await res.json()).toEqual({ error: '서버가 꺼져 있습니다.' });
+    expect(await res.json()).toEqual({ error: 'The app server is not running.' });
     fs.writeFileSync(main, good);
     await expect.poll(() => preview!.snapshot().api?.status, { timeout: 20_000 }).toBe('up');
 

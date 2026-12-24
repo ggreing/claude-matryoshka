@@ -3,6 +3,8 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 // @ts-expect-error plain JavaScript served to the browser
+import { SAID, known } from '../ui/said.js';
+// @ts-expect-error plain JavaScript served to the browser
 import { STRINGS } from '../ui/strings.js';
 
 const ui = path.join(path.dirname(fileURLToPath(import.meta.url)), '..', 'ui');
@@ -10,6 +12,9 @@ const read = (name: string) => fs.readFileSync(path.join(ui, name), 'utf8');
 const hangul = /[\uac00-\ud7a3]/;
 const holes = (s: string) => [...s.matchAll(/\{(\w+)\}/g)].map((m) => m[1]).sort();
 const table = STRINGS as Record<string, { en: string; ja: string; zh: string }>;
+/** The server's sentences the page knows: [as the server writes it, its key, whether 0.4.0 wrote it in Korean]. */
+const said = SAID as [string, string, boolean?][];
+const find = known as (text: unknown) => { key: string; vars: Record<string, string> } | null;
 
 /** The keys app.js asks for: the first argument of every T('…'). */
 function keysInScript(src: string) {
@@ -36,7 +41,7 @@ describe('the workspace in four languages', () => {
   const markup = read('index.html');
 
   it('has every word the screen asks for, in English, Japanese and Chinese, with the same blanks', () => {
-    const keys = [...new Set([...keysInScript(script), ...keysInMarkup(markup)])];
+    const keys = [...new Set([...keysInScript(script), ...keysInMarkup(markup), ...said.map(([, key]) => key)])];
     expect(keys.length).toBeGreaterThan(350);
     const missing = keys.filter((k) => !table[k]);
     expect(missing).toEqual([]);
@@ -63,5 +68,55 @@ describe('the workspace in four languages', () => {
   it('marks every Korean word in the markup for translation', () => {
     const unmarked = [...markup.matchAll(/<[a-z][a-z0-9]*(\s[^<>]*)?>([^<]*)/g)].filter((m) => !/\bdata-t\b/.test(m[1] ?? '') && (hangul.test(m[1] ?? '') || hangul.test(m[2]!)));
     expect(unmarked.map((m) => m[0])).toEqual([]);
+  });
+});
+
+describe("what the server says, in the page's language", () => {
+  const server = path.join(ui, '..');
+  const written = [...fs.readdirSync(path.join(server, 'src')).map((name) => path.join(server, 'src', name)), path.join(server, 'preview', 'runner.mjs')]
+    .filter((file) => /\.(ts|mjs)$/.test(file))
+    .map((file) => fs.readFileSync(file, 'utf8'))
+    .join('\n');
+  const literal = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  /** Something to stand in each blank, as the server would put it there. */
+  const sample: Record<string, string> = { call: 'GET /api/reviews/:id', files: 'src/api/contract.ts, backend/schema.sql', names: 'Booking, listBookings', min: '1', max: '20', version: '20.11.1' };
+  const fill = (form: string) => form.replace(/\{(\w+)\}/g, (_, name: string) => sample[name]!);
+  const blanks = (form: string) => Object.fromEntries(holes(form).map((name) => [name!, sample[name!]]));
+
+  it('writes its sentences in English, none of them in Korean', () => {
+    const left = written
+      .split('\n')
+      .filter((line) => !/^\s*(\/\/|\*|\/\*)/.test(line) && hangul.test(line.replace(/\/\/.*$/, '')))
+      // An example inside a description an agent reads, not a sentence of the server's.
+      .filter((line) => !line.includes(".describe('"));
+    expect(left).toEqual([]);
+  });
+
+  it('knows only sentences the server writes, word for word', () => {
+    expect(said.length).toBeGreaterThan(15);
+    for (const [english] of said) {
+      // In the source a blank is one ${…} of a template string.
+      const inSource = new RegExp(english.split(/\{\w+\}/).map(literal).join('\\$\\{[^}]+\\}'));
+      expect(inSource.test(written), english).toBe(true);
+    }
+  });
+
+  it('shows English as the server wrote it', () => {
+    for (const [english, key] of said) expect(table[key]?.en, key).toBe(english);
+  });
+
+  it('finds a sentence by its English and, where 0.4.0 wrote it in Korean, by that Korean', () => {
+    for (const [english, key, onceInKorean] of said) {
+      for (const name of holes(key)) expect(sample[name!], `a sample for {${name}}`).toBeTruthy();
+      expect(holes(english), english).toEqual(holes(key));
+      expect(find(fill(english)), english).toEqual({ key, vars: blanks(english) });
+      // Any other Korean is somebody's own words, such as an error the app being built wrote for its users.
+      expect(find(fill(key)), key).toEqual(onceInKorean ? { key, vars: blanks(key) } : null);
+    }
+    expect(said.filter(([, , onceInKorean]) => onceInKorean).map(([english]) => english.replace(/^\{call\}: /, '').slice(0, 24))).toEqual(['the plan has this API, b', 'a screen called an API t', 'Match what the Worker ch']);
+  });
+
+  it('leaves anything else as it is', () => {
+    for (const text of ["src/App.tsx(3,7): error TS2304: Cannot find name 'Hero'.", 'Error: main broke (GET /api/bookings/:id)', 'The memo is empty', '', null, undefined, 7]) expect(find(text), String(text)).toBeNull();
   });
 });

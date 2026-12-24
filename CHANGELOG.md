@@ -2,6 +2,12 @@
 
 What changed in each version published to npm.
 
+## Unreleased
+
+### Fixed
+
+- **The server's own sentences follow the workspace's language.** A request for an address that is not in the plan, a contract change given to a piece, an app server that does not start, and the answer to a click the server turns down were shown in Korean, or in English, whatever the language of the page. The server now writes them in English, as agents read them, and the page shows them in its user's language. An error in a compiler's words is still shown as it came.
+
 ## 0.4.0 (2026-12-24)
 
 ### Added

@@ -37656,10 +37656,12 @@ ${this.memoLine(t)}`).join("")
     const shape = address.replace(/\/\d+(?=\/|$)/g, "/:id");
     const planned = s.plan.api.some((r) => r.method === method && samePath(r.path, address));
     const file2 = planned ? routeFileFor(address) : null;
+    const call = `${method} ${shape}`;
     this.reportProblem({
       source: "backend",
       file: file2,
-      message: planned ? `${method} ${shape}: \uAE30\uD68D\uC11C\uC5D0 \uC788\uB294 API\uC778\uB370 \uC11C\uBC84\uAC00 \uB2F5\uD558\uC9C0 \uC54A\uC2B5\uB2C8\uB2E4 (404)` : `${method} ${shape}: \uD654\uBA74\uC774 \uAE30\uD68D\uC11C\uC5D0 \uC5C6\uB294 API\uB97C \uBD88\uB800\uC2B5\uB2C8\uB2E4 (404)`,
+      // In English, as an agent is given it to fix. The workspace shows it in its user's language (server/ui/said.js).
+      message: planned ? `${call}: the plan has this API, but the app's server does not answer it (404)` : `${call}: a screen called an API that is not in the plan (404)`,
       line: null
     });
   }
@@ -38537,7 +38539,7 @@ function samePath(planned, address) {
   return a.length === b.length && a.every((part, i) => part.startsWith(":") ? b[i] !== "" : part === b[i]);
 }
 function syncText(files, names) {
-  return `\uC791\uC5C5\uC790\uAC00 ${files.join(", ")}\uC5D0\uC11C \uBC14\uAFBC \uAC83\uC5D0 \uB9DE\uCD94\uAE30: ${names.join(", ")}`;
+  return `Match what the Worker changed in ${files.join(", ")}: ${names.join(", ")}`;
 }
 function validateDecisionInput(input2) {
   if (!input2.question.trim()) throw new ProjectError("A decision needs a question.");
@@ -38560,6 +38562,7 @@ var STATIC_FILES = {
   "/index.html": "index.html",
   "/app.js": "app.js",
   "/i18n.js": "i18n.js",
+  "/said.js": "said.js",
   "/strings.js": "strings.js",
   "/style.css": "style.css",
   "/fonts/PretendardVariable.woff2": "fonts/PretendardVariable.woff2"

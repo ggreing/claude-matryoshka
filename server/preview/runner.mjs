@@ -1282,7 +1282,7 @@ function backend(root) {
       sent = (req.headers['content-type'] ?? '').includes('json') || body.length < 4000 ? body.toString('utf8') : `(${body.length} bytes)`;
       await ready();
       if (status !== 'up' || !port) {
-        answer(503, JSON.stringify({ error: status === 'starting' ? '서버가 다시 켜지는 중입니다.' : '서버가 꺼져 있습니다.' }));
+        answer(503, JSON.stringify({ error: status === 'starting' ? 'The app server is starting again.' : 'The app server is not running.' }));
       } else {
         const headers = {};
         for (const [k, v] of Object.entries(req.headers)) if (!DROP.has(k) && typeof v === 'string') headers[k] = v;

@@ -868,10 +868,12 @@ export class Project extends EventEmitter {
     const shape = address.replace(/\/\d+(?=\/|$)/g, '/:id');
     const planned = s.plan.api.some((r) => r.method === method && samePath(r.path, address));
     const file = planned ? routeFileFor(address) : null;
+    const call = `${method} ${shape}`;
     this.reportProblem({
       source: 'backend',
       file,
-      message: planned ? `${method} ${shape}: 기획서에 있는 API인데 서버가 답하지 않습니다 (404)` : `${method} ${shape}: 화면이 기획서에 없는 API를 불렀습니다 (404)`,
+      // In English, as an agent is given it to fix. The workspace shows it in its user's language (server/ui/said.js).
+      message: planned ? `${call}: the plan has this API, but the app's server does not answer it (404)` : `${call}: a screen called an API that is not in the plan (404)`,
       line: null,
     });
   }
@@ -1868,9 +1870,9 @@ function samePath(planned: string, address: string): boolean {
   return a.length === b.length && a.every((part, i) => (part.startsWith(':') ? b[i] !== '' : part === b[i]));
 }
 
-/** What a piece is told when the Worker changed a shared file it uses. Shown to the user too. */
+/** What a piece is told when the Worker changed a shared file it uses. Shown to the user too, in their language (server/ui/said.js). */
 function syncText(files: string[], names: string[]): string {
-  return `작업자가 ${files.join(', ')}에서 바꾼 것에 맞추기: ${names.join(', ')}`;
+  return `Match what the Worker changed in ${files.join(', ')}: ${names.join(', ')}`;
 }
 
 function validateDecisionInput(input: DecisionInput): void {
