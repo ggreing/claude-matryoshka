@@ -16,8 +16,10 @@ export function runClaude({ bin = 'claude', args, cwd, env = {}, logFile, timeou
     let sessionId = null;
     let result = null;
     let buffer = '';
+    // Once it is over the log is closed: what a process it started prints later is not kept.
+    let finished = false;
     const take = (line) => {
-      if (!line.trim()) return;
+      if (finished || !line.trim()) return;
       log.write(`${line}\n`);
       let event;
       try {
@@ -37,29 +39,42 @@ export function runClaude({ bin = 'claude', args, cwd, env = {}, logFile, timeou
         buffer = buffer.slice(i + 1);
       }
     });
-    child.stderr.on('data', (chunk) => log.write(`[stderr] ${chunk}`));
+    child.stderr.on('data', (chunk) => {
+      if (!finished) log.write(`[stderr] ${chunk}`);
+    });
     const timer = setTimeout(() => {
       log.write('[bench] timed out, stopping\n');
       child.kill('SIGTERM');
     }, timeoutMs);
     const finish = (code) => {
+      if (finished) return;
       clearTimeout(timer);
       take(buffer);
-      log.end();
-      resolve({
-        code,
-        sessionId: result?.session_id ?? sessionId,
-        costUsd: typeof result?.total_cost_usd === 'number' ? result.total_cost_usd : null,
-        turns: result?.num_turns ?? null,
-        isError: result ? Boolean(result.is_error) : true,
-        ms: Date.now() - started,
-      });
+      finished = true;
+      const ms = Date.now() - started;
+      // Resolve once the log is on disk: whoever reads it next reads all of it.
+      log.end(() =>
+        resolve({
+          code,
+          sessionId: result?.session_id ?? sessionId,
+          costUsd: typeof result?.total_cost_usd === 'number' ? result.total_cost_usd : null,
+          turns: result?.num_turns ?? null,
+          isError: result ? Boolean(result.is_error) : true,
+          ms,
+        }),
+      );
     };
     child.on('error', (err) => {
       log.write(`[bench] could not start ${bin}: ${err.message}\n`);
       finish(-1);
     });
-    child.on('exit', (code) => finish(code));
+    // What it printed last (the line with the cost) may still be on its way when it exits: wait
+    // for the stream to end, but not for long, since a process it started may hold the stream open.
+    child.on('exit', (code) => {
+      if (child.stdout.readableEnded) return finish(code);
+      child.stdout.once('end', () => finish(code));
+      setTimeout(() => finish(code), 1000);
+    });
   });
 }
 

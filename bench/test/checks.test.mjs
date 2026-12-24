@@ -12,8 +12,9 @@ import { judge, loadPlaywright } from '../lib/judge.mjs';
 import { TASKS } from '../tasks/index.mjs';
 import { pages as first } from './fixtures.mjs';
 import { more } from './fixtures2.mjs';
+import { held } from './fixtures3.mjs';
 
-const pages = { ...first, ...more };
+const pages = { ...first, ...more, ...held };
 
 const playwright = loadPlaywright();
 let browser = null;
@@ -61,6 +62,30 @@ describe('the checks on hand-written apps', { skip: browser ? false : 'Playwrigh
     const results = await judge(browser, `${base}/todo-cream`, TASKS.todo, { only: ['minimal-mood'] });
     assert.equal(results['minimal-mood'].pass, false, results['minimal-mood'].note);
     assert.match(results['minimal-mood'].note, /background #f7f4ee/);
+  });
+
+  // What a first build usually is: it does what was asked for, and none of what the user kept
+  // to itself. Words that only sound like a wish (a sandwich, a warm welcome) do not grant it.
+  for (const [name, holds] of [
+    ['menu-plain', ['both-kinds', 'prices']],
+    ['split-plain', ['inputs', 'splits', 'minimal-mood']],
+  ]) {
+    test(`${name}: what was asked for holds, and no hidden wish does`, async () => {
+      const task = TASKS[name.split('-')[0]];
+      const results = await judge(browser, `${base}/${name}`, task);
+      assert.deepEqual(task.items.filter((i) => results[i.id].pass).map((i) => i.id), holds, JSON.stringify(results));
+    });
+  }
+
+  test('the people of a calculator are set by buttons, a list or a slider as well as by typing', async () => {
+    const works = ['inputs', 'splits', 'won-commas', 'no-decimals', 'zero-guard'];
+    for (const name of ['split-chips', 'split-select', 'split-range']) {
+      const results = await judge(browser, `${base}/${name}`, TASKS.split, { only: [...works, 'stepper'] });
+      assert.deepEqual(Object.keys(results).filter((id) => !results[id].pass), ['stepper'], `${name}: ${JSON.stringify(results)}`);
+    }
+    // One thing at a time: the people are asked for after "next".
+    const steps = await judge(browser, `${base}/split-steps`, TASKS.split, { only: [...works, 'stepper'] });
+    assert.deepEqual(Object.keys(steps).filter((id) => !steps[id].pass), [], JSON.stringify(steps));
   });
 
   for (const task of Object.values(TASKS)) {

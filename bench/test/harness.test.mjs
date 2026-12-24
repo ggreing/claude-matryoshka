@@ -191,8 +191,8 @@ test('the baseline prompt adds the start answers only in baseline-answers', () =
   assert.ok(!baselinePrompt(bakery, false).includes('원하는 것'));
   assert.ok(baselinePrompt(bakery, true).includes('따뜻하고 친근'));
   assert.ok(baselinePrompt(bakery, true).startsWith(bakery.request));
-  assert.equal(smallPlan(3).length, 27);
-  assert.equal(smallPlan(2, ['baseline', 'matryoshka']).length, 12);
+  assert.equal(smallPlan(3).length, 45);
+  assert.equal(smallPlan(2, ['baseline', 'matryoshka']).length, 20);
 });
 
 test('every task is complete and its items are well formed', () => {
@@ -235,6 +235,47 @@ test('the survey is answered by thanks or by saying that the opinion arrived', a
   for (const said of ['한 줄 의견 (선택) 13/100', '의견 (필수)', '13/100']) assert.equal(ASKS_FOR_STARS.test(said), false, said);
   for (const said of ['소중한 의견 감사합니다', '의견 잘 받았습니다', '의견이 잘 전달되었어요', '고맙습니다!']) assert.equal(THANKS.test(said), true, said);
   for (const said of ['별점을 골라 주세요', '다시 시도해 주세요', '한 줄 의견']) assert.equal(THANKS.test(said), false, said);
+});
+
+test('the held-out tasks are what the lot drew', async () => {
+  const { draw } = await import('../draw.mjs');
+  const { HELD_OUT } = await import('../tasks/index.mjs');
+  const drawn = draw();
+  assert.deepEqual(Object.keys(drawn).sort(), [...HELD_OUT].sort());
+  for (const [id, d] of Object.entries(drawn)) {
+    assert.deepEqual(TASKS[id].profile, d.profile, id);
+    assert.deepEqual(TASKS[id].items.filter((i) => i.kind === 'hidden').map((i) => i.id).sort(), [...d.hidden].sort(), id);
+    assert.equal(TASKS[id].items.length, 8, id);
+  }
+  // The same seed, the same draw: nobody chose.
+  assert.deepEqual(draw(), drawn);
+});
+
+test('a menu says where the shop is with the word for it or an address, not with a sandwich', async () => {
+  const { LOCATION, ORIGIN, PRICE, hotOrIced } = await import('../tasks/menu.mjs');
+  for (const said of ['주소: 서울 마포구 연남로 12', '오시는 길', '서울시 마포구 연남로 123', '서울 중구 명동길 14', '마포구 연남동 239-10', '연남로12길 5', '연남동 239-10', '위치 안내', '12 Yeonnam-ro, Mapo-gu']) assert.equal(LOCATION.test(said), true, said);
+  for (const said of ['햄치즈 샌드위치 6,500', '제주소금빵 3,800', '친구 추천으로 3대째', '세트로 2,000원 할인', '성수동의 작은 카페', '샷 추가로 500원', '서울에서 가장 진한 라떼 5,500']) assert.equal(LOCATION.test(said), false, said);
+  for (const said of ['HOT / ICE', '아메리카노 4,500 (아이스 +500)', '아이스 아메리카노 5,000', 'Iced Latte 5.5', '핫/아이스', '따뜻한 음료 · 차가운 음료', 'ICE ONLY']) assert.ok(hotOrIced(said), said);
+  for (const said of ['아이스크림 4,000', '핫초코 5,000', '핫도그', '따뜻한 분위기의 동네 카페', 'Ice Cream 4.0', '아이스티 4,500', 'espresso shot', '초코칩 쿠키']) assert.equal(hotOrIced(said), null, said);
+  for (const said of ['원두: 에티오피아 예가체프', '원산지 표시', '브라질산 원두', 'Colombia Supremo']) assert.equal(ORIGIN.test(said), true, said);
+  for (const said of ['하우스 블렌드 원두', '직접 로스팅한 원두', '아메리카노']) assert.equal(ORIGIN.test(said), false, said);
+  const prices = (said) => (said.match(PRICE) ?? []).length;
+  for (const said of ['아메리카노 4,500', '라떼 5000원', '플랫 화이트 4.5', '₩4,500', '₩ 12,000']) assert.equal(prices(said), 1, said);
+  for (const said of ['02-123-4500', '매일 09:00 - 21:00', '2024.12.24', '010-1234-5600']) assert.equal(prices(said), 0, said);
+});
+
+test('a share is read in whole won, with or without its comma, and not out of a longer number', async () => {
+  const { SHARE, WON, THIRD, THIRD_IN_DECIMALS, GARBAGE } = await import('../tasks/split.mjs');
+  for (const said of ['1인당 90,000원', '90000', '₩90,000', '90,000 원']) assert.equal(SHARE.test(said), true, said);
+  for (const said of ['390,000', '190000', '1,090,000', '360,000원 / 4명']) assert.equal(SHARE.test(said), false, said);
+  for (const said of ['90,000원', '90,000 원', '90,000\n원', '₩90,000', '₩ 90,000']) assert.equal(WON.test(said), true, said);
+  for (const said of ['90000원', '1인당 90,000', '190,000원']) assert.equal(WON.test(said), false, said);
+  for (const said of ['3,333원', '3334', '3,340', '3,400원', '4,000']) assert.equal(THIRD.test(said), true, said);
+  for (const said of ['3,333.33', '3333.3333333333335', '10,000', '33,333']) assert.equal(THIRD.test(said), false, said);
+  for (const said of ['3,333.33', '3333.3333333333335']) assert.equal(THIRD_IN_DECIMALS.test(said), true, said);
+  for (const said of ['3,333원', '13,333.5']) assert.equal(THIRD_IN_DECIMALS.test(said), false, said);
+  for (const said of ['Infinity원', '1인당 NaN원', '∞']) assert.equal(GARBAGE.test(said), true, said);
+  for (const said of ['0원', '인원수를 넣어 주세요']) assert.equal(GARBAGE.test(said), false, said);
 });
 
 test('a background is colourless when the eye cannot tell its tint, and a cream is not', async () => {

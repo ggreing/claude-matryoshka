@@ -119,7 +119,8 @@ export function installHelpers() {
     },
     headings() {
       // Words only: a row of big stars or an emoji is not a heading.
-      return [...document.querySelectorAll('h1, h2, [class*="text-4xl"], [class*="text-5xl"], [class*="text-6xl"]')].filter((el) => visible(el) && /\p{L}/u.test(el.innerText)).map((el) => {
+      // A headline is not always an h1: a line set in a display size ("text-8xl", "text-[5rem]") is one to the eye.
+      return [...document.querySelectorAll('h1, h2, [class*="text-4xl"], [class*="text-5xl"], [class*="text-6xl"], [class*="text-7xl"], [class*="text-8xl"], [class*="text-9xl"], [class*="text-["]')].filter((el) => visible(el) && /\p{L}/u.test(el.innerText)).map((el) => {
         const st = getComputedStyle(el);
         return { text: el.innerText.trim().slice(0, 40), size: parseFloat(st.fontSize), weight: Number(st.fontWeight) || 400 };
       });

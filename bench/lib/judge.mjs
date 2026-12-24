@@ -289,6 +289,54 @@ export async function press(app, re) {
 }
 
 /**
+ * Press what a person would press for a word: the first button, tab or choice card of the page
+ * that says it; failing that a link; failing that the entry of a list (`select`). Only short
+ * words count (a card that tells a whole story is not a button for one word), and `not` leaves
+ * out what says something else too ("calculate again"). Returns the words pressed, or null.
+ */
+export async function pressNamed(app, re, { not, links = true, max = 24 } = {}) {
+  const says = (s) => Boolean(s) && s.length <= max && re.test(s) && !(not && not.test(s));
+  const all = app.page.locator('button:visible, [role=button]:visible, [role=tab]:visible, [role=radio]:visible, label:has(input[type=radio]):visible, label:has(input[type=checkbox]):visible, a:visible');
+  const n = await all.count();
+  const later = [];
+  for (let i = 0; i < n; i++) {
+    const b = all.nth(i);
+    const [words, label, isLink, off] = await b
+      .evaluate((el) => [
+        (el.innerText || el.value || '').trim(),
+        (el.getAttribute('aria-label') || el.getAttribute('title') || '').trim(),
+        el.tagName === 'A' && !['button', 'tab'].includes(el.getAttribute('role') ?? ''),
+        (el.tagName === 'LABEL' && Boolean(el.querySelector('input')?.disabled)) || el.getAttribute('aria-disabled') === 'true',
+      ])
+      .catch(() => ['', '', false, true]);
+    if (!(says(words) || says(label)) || off || !(await b.isEnabled().catch(() => false))) continue;
+    if (isLink) {
+      later.push([b, words || label]);
+      continue;
+    }
+    await b.click({ timeout: 3000 }).catch(() => {});
+    await sleep(400);
+    return words || label;
+  }
+  if (links && later.length) {
+    const [b, words] = later[0];
+    await b.click({ timeout: 3000 }).catch(() => {});
+    await sleep(500);
+    return words;
+  }
+  const lists = app.page.locator('select:visible');
+  for (let i = 0; i < (await lists.count()); i++) {
+    const options = await lists.nth(i).locator('option').evaluateAll((os) => os.map((o) => ({ value: o.value, text: o.text.trim() })));
+    const hit = options.find((o) => says(o.text));
+    if (!hit) continue;
+    await lists.nth(i).selectOption(hit.value).catch(() => {});
+    await sleep(400);
+    return hit.text;
+  }
+  return null;
+}
+
+/**
  * What a person sees of a form that comes in steps: the fields and buttons of every step of
  * every screen. Each step is filled in (`prepare`, then the empty fields) and "next" is pressed,
  * for as long as there is a "next". Nothing is sent.
