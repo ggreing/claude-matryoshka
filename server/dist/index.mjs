@@ -40109,7 +40109,7 @@ setInterval(() => {
     console.error("[matryoshka] check failed:", err);
   }
 }, Math.min(2e3, checkAfterMs)).unref();
-var server = new McpServer({ name: "matryoshka", version: "0.4.0" });
+var server = new McpServer({ name: "matryoshka", version: "0.4.1" });
 registerTools(server, {
   project,
   ensureUi: async () => (await startUi()).url,
