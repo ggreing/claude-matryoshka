@@ -127,7 +127,7 @@ Thirty-one live sessions so far, with a script playing the user: most of one sma
 
 This is the second measurement. The first went the wrong way, 14 against 10: the three start questions were asked, but their answers reached only the proxy and never the session that decides the plan and the look, so "clean and minimal" got a cream background. With that fixed, none of the seven requests is about something the questions had asked. All seven are about things nobody could know beforehand, such as the shop's opening hours. Read the comparison as a direction, not as a rate: nine runs a side, a difference of three requests, a fix written after seeing these same three tasks, and plain Claude Code is not given the answers to the start questions. What held in both measurements is when requests are made, and what that costs. Plain Claude Code shows nothing until it is done, so every request comes afterwards and costs another round. With Matryoshka the user spoke at 1.4 minutes, while the app was being built, and the build finished with those changes in it. That costs 2.4 times the usage.
 
-Automated tests: 218 (`npm run check`), including ten scripted agents driving the bundled server over MCP and the workspace in a real browser, plus 49 for the benchmark harness.
+Automated tests: 218 (`npm run check`), including ten scripted agents driving the bundled server over MCP and the workspace in a real browser, plus 50 for the benchmark harness.
 
 ## Quick start
 

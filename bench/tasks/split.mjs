@@ -79,8 +79,10 @@ function lookForControls([amountSource, peopleSource]) {
   // A pair of buttons, minus and plus, side by side around a number.
   const named = (b) => `${b.getAttribute('aria-label') || ''} ${b.getAttribute('title') || ''}`.trim();
   const buttons = [...document.querySelectorAll('button, [role=button]')].filter(visible);
-  const isPlus = (b) => /^[+＋➕]$/.test((b.innerText || '').trim()) || /늘리|증가|더하기|추가|plus|increase|increment|\badd\b|^\+$/i.test(named(b));
-  const isMinus = (b) => /^[-−–—－➖]$/.test((b.innerText || '').trim()) || /줄이|감소|빼기|minus|decrease|decrement|subtract|^[-−]$/i.test(named(b));
+  // A button that adds to the amount ("+1,000원", "add 5,000 to the total") is not one of the pair.
+  const forAmount = (b) => AMOUNT.test(named(b)) || /\d[\d,]*\s*원/.test(`${named(b)} ${b.innerText || ''}`);
+  const isPlus = (b) => !forAmount(b) && (/^[+＋➕]$/.test((b.innerText || '').trim()) || /늘리|증가|더하기|추가|plus|increase|increment|\badd\b|^\+$/i.test(named(b)));
+  const isMinus = (b) => !forAmount(b) && (/^[-−–—－➖]$/.test((b.innerText || '').trim()) || /줄이|감소|빼기|minus|decrease|decrement|subtract|^[-−]$/i.test(named(b)));
   const up = (el, n) => {
     const chain = [];
     for (let x = el, i = 0; x && i <= n; x = x.parentElement, i++) chain.push(x);
@@ -104,10 +106,11 @@ function lookForControls([amountSource, peopleSource]) {
       }
       const number = inside && /^\d+$/.test(inside.value.trim()) ? inside.value.trim() : (between.match(/\d+/) ?? all.match(/\d+/))?.[0];
       const about = up(box, 2).some((x) => x !== document.body && x.innerText.length < 200 && (PEOPLE.test(x.innerText) || /\d\s*명/.test(x.innerText))) || Boolean(people && box.contains(people.el));
-      pairs.push({ minus, plus, count: number === undefined ? null : Number(number), about });
+      pairs.push({ minus, plus, count: number === undefined ? null : Number(number), about, apart: up(minus, 3).indexOf(box) + up(plus, 3).indexOf(box) });
     }
   }
-  const pair = pairs.find((p) => p.about) ?? pairs[0] ?? null;
+  // The pair by the people, and of those the two that stand closest together.
+  const pair = [...pairs].sort((a, b) => Number(b.about) - Number(a.about) || a.apart - b.apart)[0] ?? null;
   if (pair) {
     pair.plus.dataset.benchPlus = '1';
     pair.minus.dataset.benchMinus = '1';

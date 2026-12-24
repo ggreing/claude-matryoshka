@@ -165,6 +165,31 @@ export const held = {
     script: `function move(d){ const c = document.querySelector('[name=count]'); c.value = Math.max(1, Number(c.value) + d); live(); }
       function live(){ const t = Number(document.querySelector('[name=amount]').value.replace(/[^0-9]/g, '')); const n = Number(document.querySelector('[name=count]').value); document.getElementById('o').value = t ? '₩' + (Math.ceil(t / n / 10) * 10).toLocaleString('en-US') + ' each' : ''; }`,
   }),
+  // As one live run built it: buttons that add to the amount ("add 1,000 won to the total") stand
+  // before the people's minus and plus, which are pictures with labels; the minus is off at one
+  // person, and the answer with its copy button shows only once there is an amount.
+  'split-good5': shell({
+    style: 'body{background:#fafafa;color:#18181b} section{max-width:420px;margin:32px auto;padding:20px;border:1px solid #ddd;background:#fff} input{font-size:24px;text-align:right;border:0;outline:0;width:80%} .quick{display:grid;grid-template-columns:repeat(3,1fr);gap:8px} .quick button{height:44px;border:0;background:#f0f0f0} .step{display:flex;align-items:center;justify-content:space-between} .step button{width:44px;height:44px;border:1px solid #ccc;background:#fff}',
+    screens: [
+      {
+        name: '계산기',
+        path: '/',
+        html: `<section aria-label="계산할 내용"><div><label for="total-amount">총 금액</label><div><input id="total-amount" type="text" inputmode="numeric" placeholder="0" oninput="typed(this)"><span>원</span></div>
+          <div class="quick"><button type="button" aria-label="총 금액에 1,000원 더하기" onclick="more(1000)">+1,000원</button><button type="button" aria-label="총 금액에 5,000원 더하기" onclick="more(5000)">+5,000원</button><button type="button" aria-label="총 금액에 10,000원 더하기" onclick="more(10000)">+10,000원</button></div></div>
+          <div role="group" aria-labelledby="people-label" class="step"><span id="people-label">인원수</span><div><button type="button" id="less" aria-label="인원 한 명 줄이기" onclick="people(-1)" disabled><svg width="18" height="18"><rect y="8" width="18" height="2"/></svg></button><output><span id="n">1</span><span>명</span></output><button type="button" aria-label="인원 한 명 늘리기" onclick="people(1)"><svg width="18" height="18"><rect y="8" width="18" height="2"/><rect x="8" width="2" height="18"/></svg></button></div></div>
+          <button type="button" onclick="s.total = 0; s.n = 1; document.getElementById('total-amount').value = ''; draw()">다시 하기</button></section>
+          <section aria-label="계산 결과" id="res"></section>`,
+      },
+    ],
+    script: `const s = { total: 0, n: 1 };
+      function typed(el){ s.total = Number(el.value.replace(/[^0-9]/g, '')); el.value = s.total ? s.total.toLocaleString('ko-KR') : ''; draw(); }
+      function more(k){ s.total += k; document.getElementById('total-amount').value = s.total.toLocaleString('ko-KR'); draw(); }
+      function people(d){ s.n = Math.min(99, Math.max(1, s.n + d)); draw(); }
+      function draw(){ const r = document.getElementById('res'); if (!r) return; document.getElementById('n').textContent = s.n; document.getElementById('less').disabled = s.n <= 1;
+        const each = Math.ceil(s.total / s.n);
+        r.innerHTML = s.total ? '<p>한 사람이 낼 돈</p><p><b>' + each.toLocaleString('ko-KR') + '</b>원</p><button type="button" onclick="navigator.clipboard.writeText(&quot;총 금액 ' + s.total.toLocaleString('ko-KR') + '원, ' + s.n + '명 한 사람이 낼 돈: ' + each.toLocaleString('ko-KR') + '원&quot;)">결과 복사</button>' : '<p>금액을 넣으면 한 사람이 낼 돈이 나와요</p>'; }
+      window.after = draw;`,
+  }),
   // Nothing to type into, a gradient, two colours of button, and a division by nothing left showing.
   'split-bad': shell({
     style: 'body{background:linear-gradient(135deg,#f97316,#ec4899);min-height:100vh;color:#fff} button{background:#22c55e;border:0;padding:8px} button.b{background:#3b82f6}',
