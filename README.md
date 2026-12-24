@@ -64,9 +64,9 @@ The heading is pressed while the page is still being built, and the memo says "M
 
 ### The app gets its own server
 
-<p align="center"><img src="docs/assets/gif/api.gif" width="100%" alt="The API tab listing the requests the app sent, a memo on one request, and the fix"></p>
+<p align="center"><img src="docs/assets/gif/api.en.gif" width="100%" alt="A booking made in the app, its request in the API tab, a memo on that request, and the same request refused when sent again"></p>
 
-A booking made in the app is saved by its server, and the request shows up in the API tab. A memo on that request ("answer 400 unless the number starts with 010") was fixed in 6.8 seconds, and sending it again returned 400. Sped up 2×. This one is from a session in Korean.
+A booking made in the app is saved by its server, and the request shows up in the API tab. A memo on that request ("If the same name and phone already booked that day, refuse it: answer 409") was done 12.4 seconds later, and sending the same request again returned 409. Sped up 2×. This recording, and the wake-up recording and the reference picture further down, are from a second session with the same request, so the app looks a little different from the one at the top.
 
 ### An interactive 3D page, on desktop and phone
 
@@ -89,8 +89,8 @@ Ask for a 3D page and the plan gets a scene. The app is given three.js (through 
 <tr>
 <td width="30%" valign="top"><img src="docs/assets/gif/wake.en.gif" width="100%" alt="A memo arrives while the Worker rests, the Worker is woken, and the memo is done"></td>
 <td valign="top"><img src="docs/assets/reference.en.png" width="100%" alt="The nodejs.org page the server photographed, and the app's header changed to match it"><br><br>
-<b>Left:</b> after everything was built the Worker went to rest and used nothing. A memo left then woke it, and an agent had the memo 8.8 seconds after it was left (1.5×).<br><br>
-<b>Above:</b> that memo said "Look at https://nodejs.org/en and make the header at the top a dark green band like that site". The server photographed the page with Chrome and passed the picture on. The site's own header is white, so the agent took the green of its main button, darkened it, and set the menu beside the name as the site does. 17.3 seconds from memo to change, the wake-up included.</td>
+<b>Left:</b> after everything was built the Worker went to rest and used nothing. A memo left then woke it (for a moment the memo reads "Waking the resting Worker"), and an agent had the memo 8.5 seconds after it was left (1.5×).<br><br>
+<b>Above:</b> that memo said "Look at https://nodejs.org/en and make the header at the top a dark green band like that site". The server photographed the page with Chrome and passed the picture on. The site's own header is white, so the agent kept the dark green the memo asked for, marked the open page with the green of the site's main button, and set the menu beside the name as the site does. 20.8 seconds from memo to change, the wake-up included.</td>
 </tr>
 </table>
 
@@ -98,7 +98,7 @@ Longer recordings, start to finish, with captions in Korean: [docs/demo/](docs/d
 
 ## Measured in live sessions
 
-Thirty-one live sessions so far, with a script playing the user: most of one small request (a two-screen bakery booking site, usually with its own server), the last four of a 3D page. These are what they measured. The comparison with plain Claude Code follows the table.
+Thirty-two live sessions so far, with a script playing the user: most of one small request (a two-screen bakery booking site, usually with its own server), four of a 3D page. These are what they measured. The comparison with plain Claude Code follows the table.
 
 | | Result | Session |
 |---|---|---|

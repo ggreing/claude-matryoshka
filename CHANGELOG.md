@@ -12,7 +12,7 @@ What changed in each version published to npm.
 
 ### Changed
 
-- **The recordings in the README are from a session in English.** The opening recording, the memo, the wake-up and the reference site now come from one English session, with that session's times. The Korean README keeps the Korean recordings. The recording of the API tab is still the Korean one.
+- **The recordings in the README are from sessions in English.** The opening recording and the memo come from one English session. The API tab, the wake-up and the reference site come from a second one with the same request, and each caption has its own session's times. The Korean README keeps the Korean recordings.
 
 ## 0.4.0 (2026-12-24)
 
