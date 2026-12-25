@@ -46,7 +46,8 @@
     "check": "npm run typecheck && npm run build && npm run test",
     "release:check": "node scripts/release-check.mjs",
     "prepublishOnly": "node scripts/release-check.mjs",
-    "bench:test": "node --test \"bench/test/*.test.mjs\""
+    "bench:test": "node --test \"bench/test/*.test.mjs\"",
+    "smoke": "node scripts/smoke.mjs"
   },
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

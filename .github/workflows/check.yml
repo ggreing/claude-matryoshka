@@ -1,5 +1,5 @@
-# What CONTRIBUTING.md asks a contributor to run, on a fresh machine: on every pull request and on
-# every push to main.
+# What CONTRIBUTING.md asks a contributor to run, on a fresh machine, and a start of the plugin on
+# the oldest Node it allows: on every pull request and on every push to main.
 name: Check
 
 on:
@@ -75,3 +75,33 @@ jobs:
             git diff --stat
             exit 1
           fi
+
+  # The plugin says it runs on Node 20.19 ("engines" in package.json), and the jobs above cannot
+  # say whether it does: the test runner needs Node 22. This one starts the plugin there as it is
+  # installed: the committed bundle, the workspace, an app from the template, the hooks, and a
+  # memo that wakes the Worker (scripts/smoke.mjs).
+  oldest-node:
+    name: Node 20.19, the plugin starts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          # The oldest Node that package.json allows: a test keeps the two in step.
+          node-version: 20.19.0
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            template/package-lock.json
+            template-3d/package-lock.json
+
+      # For the MCP client the script speaks to the server with. The plugin itself needs no install.
+      - name: Install
+        run: npm install
+
+      - name: The plugin starts
+        run: npm run smoke

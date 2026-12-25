@@ -135,7 +135,7 @@ What goes away is what the start questions cover. The user wanted a vivid and bo
 
 Read this as a direction, not as a rate: six and nine runs a side. On tasks this small plain Claude Code is faster as well as cheaper, done in 1.7 minutes against 3.1, and the simulated user answers at once, so a person's time to look and write is not in those minutes. Plain Claude Code is not given the answers to the start questions. One of the twelve new runs was spoiled by a mistake of the judge and is counted as the one request that was real; the bench notes say how that was checked. The earlier tasks are listed apart because the product was changed after seeing them. The first measurement there went the wrong way, 14 against 10: the start questions were asked, but their answers reached only the proxy and never the session that decides the plan and the look.
 
-Automated tests: 243 (`npm run check`), including ten scripted agents driving the bundled server over MCP and the workspace in a real browser, plus 50 for the benchmark harness.
+Automated tests: 244 (`npm run check`), including ten scripted agents driving the bundled server over MCP and the workspace in a real browser, plus 50 for the benchmark harness.
 
 ## Quick start
 

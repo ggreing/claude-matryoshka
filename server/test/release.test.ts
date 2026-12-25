@@ -19,7 +19,13 @@ const { problems, covers } = (await import(pathToFileURL(script).href)) as {
   problems: (root: string) => string[];
   covers: (files: string[], file: string) => boolean;
 };
-const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as { name: string; version: string; files: string[] };
+const pkg = JSON.parse(fs.readFileSync(path.join(root, 'package.json'), 'utf8')) as {
+  name: string;
+  version: string;
+  files: string[];
+  engines: { node: string };
+  scripts: Record<string, string>;
+};
 
 /** A copy of what the check reads: the package's files, its manifests and the server's source. */
 let copy = '';
@@ -116,5 +122,27 @@ describe('a release', () => {
     } finally {
       fs.writeFileSync(plugin, before);
     }
+  });
+});
+
+/**
+ * The tests cannot run on the oldest Node the package allows: the test runner needs a newer one.
+ * So the check on GitHub has a job that starts the plugin there (scripts/smoke.mjs). If the
+ * package moves to another Node and the job does not, the job says nothing about the package.
+ */
+describe('the oldest Node the package allows', () => {
+  it('is the one the check on GitHub starts the plugin on', () => {
+    const oldest = /^>=(\d+\.\d+)$/.exec(pkg.engines.node)?.[1];
+    expect(oldest, `"engines.node" is ${pkg.engines.node}: expected a lower bound like >=20.19`).toBeTruthy();
+    expect(pkg.scripts.smoke).toBe('node scripts/smoke.mjs');
+
+    const workflow = fs.readFileSync(path.join(root, '.github/workflows/check.yml'), 'utf8').replace(/\r\n/g, '\n');
+    // Each job begins with its name at two spaces, under "jobs:".
+    const jobs = workflow.slice(workflow.indexOf('\njobs:\n') + 1).split(/\n(?=  [\w-]+:\n)/);
+    const starting = jobs.filter((job) => /^ +run: npm run smoke$/m.test(job));
+    expect(starting, 'one job of check.yml runs "npm run smoke"').toHaveLength(1);
+    const asked = /^ +node-version: (.+)$/m.exec(starting[0] ?? '')?.[1];
+    // The first release of that line, exactly: "20.19" alone would be its newest.
+    expect(asked).toBe(`${oldest}.0`);
   });
 });

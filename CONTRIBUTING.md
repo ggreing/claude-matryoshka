@@ -55,6 +55,14 @@ claude --plugin-dir /path/to/claude-matryoshka
 
 Then start a project in an empty folder, as the [README](README.md#quick-start) shows. A live session uses your own Claude Code plan. Most changes do not need one: the tests drive the server with scripted agents in place of the models.
 
+To see in a few seconds that the plugin still starts, on the Node you have:
+
+```bash
+npm run smoke
+```
+
+It goes once through what a session does, with the parts as they are installed: the built server, the workspace, an app from the template, the hooks, and a memo that wakes the Worker. Like the tests, it installs the app template with the real npm. It runs the bundle as it is, so build first if you changed the server.
+
 To see the workspace without Claude Code, keep the pictures the browser tests take of each state (this needs the browser above):
 
 ```bash
@@ -81,6 +89,7 @@ Every file, rule, setting and test is in [docs/REFERENCE.md](docs/REFERENCE.md).
 
 - **A test.** A fix comes with a test that fails without it, and a new rule with tests of the rule. The tests are in `server/test/`, one file for each part.
 - **The bundle, built again.** The plugin runs `server/dist/index.mjs`, which is committed so that the plugin works without `npm install`. After changing anything under `server/src/`, run `npm run build` (`npm run check` does it too) and commit the bundle with your change. Some tests run the bundle and not the source, so build before you run `npx vitest` on its own. The check on your pull request builds it again, and fails if what you committed is not what your source builds.
+- **Nothing newer than Node 20.19 in what runs on the user's computer.** The server, the hooks (`hooks/`) and the preview runner (`server/preview/runner.mjs`) run on the user's Node, which may be 20.19. The type-check stops a JavaScript built-in that came later (`Map.groupBy`) in the server's source. It does not stop a later function of Node's own modules, and it does not read the packages inside the bundle, or the hooks and the runner, which are plain files. For those, the check on your pull request starts the plugin on Node 20.19.0 (`npm run smoke`), and notices only what that one start runs. The server an app gets (`template-backend/`) is the exception: it needs 22.13.
 - **A reason for any new package.** Installing the plugin installs nothing else: what the server needs is inside the bundle, and the hooks and the workspace are plain files. A package the server needs goes in `devDependencies` and into the bundle, and the pull request says why it is needed. The hooks and the workspace take none.
 - **What the README says of privacy, kept.** The plugin asks for, reads and stores no credentials, makes no model calls of its own, and its hooks talk only to its own server on 127.0.0.1. A change keeps to that, and adds no reporting of what a user does.
 - **No build step in the workspace.** `server/ui/` is plain JavaScript modules and one stylesheet, served as they are. The page may load only its own files (`Content-Security-Policy: default-src 'self'`): no inline script or style, and nothing from another site.
@@ -95,7 +104,7 @@ Line endings are LF everywhere, on Windows too; `.gitattributes` keeps them so.
 ## Pull requests
 
 - Branch from `main`, and keep one change to a pull request.
-- Run `npm run check` before you send it. GitHub then runs the same on the pull request ([check.yml](.github/workflows/check.yml)): on Node 22 with the tests that need a browser, and on Node 24 without. It fails too when the check leaves a file changed, which is what a bundle that was not built again, or a lockfile out of step with `package.json`, looks like. On a first pull request to this repository, GitHub waits for the maintainer to approve the run.
+- Run `npm run check` before you send it. GitHub then runs the same on the pull request ([check.yml](.github/workflows/check.yml)): on Node 22 with the tests that need a browser, and on Node 24 without. A third job starts the plugin on Node 20.19.0, the oldest it allows, where the tests themselves cannot run (`npm run smoke`). The run fails too when the check leaves a file changed, which is what a bundle that was not built again, or a lockfile out of step with `package.json`, looks like. On a first pull request to this repository, GitHub waits for the maintainer to approve the run.
 - When a user of the plugin would notice the change, add a line to `CHANGELOG.md` under `## Unreleased`. Add that heading above the newest version if it is not there.
 - `README.md` is the source of the other three READMEs. If you change it, change them where you can, and say which you left.
 - Leave the version numbers and `.claude-plugin/marketplace.json` as they are. Versions are published by the maintainer ([Releasing a version](docs/REFERENCE.md#releasing-a-version)).

@@ -118,7 +118,8 @@ To see what the server is asked, set `MATRYOSHKA_TRACE=1`. It then writes one li
 | `server/test/scenario.ts` | A scripted project with stand-in agents, for the browser checks and for looking at the workspace without Claude Code |
 | `server/dist/index.mjs` | The bundled server, committed so the plugin runs without `npm install` |
 | `scripts/release-check.mjs` | What `npm publish` runs first: one version everywhere, every file the plugin reads in the package, LF line endings |
-| `.github/workflows/check.yml` | What GitHub runs on every pull request and every push to `main`: install, the benchmark's own tests, `npm run check`, and that no file is left changed |
+| `scripts/smoke.mjs` | A start of the plugin without the test runner (`npm run smoke`): the built server, the workspace, an app from the template, the hooks as Claude Code runs them, and a memo that wakes the Worker. It runs on the Node it is started with |
+| `.github/workflows/check.yml` | What GitHub runs on every pull request and every push to `main`: install, the benchmark's own tests, `npm run check`, and that no file is left changed; and, in a job of its own on Node 20.19.0, `npm run smoke` |
 
 Project state lives in `.matryoshka/` inside your project folder: `state.json` (including each agent's stretches of work, which the timeline draws), `activity.jsonl` (who did what, when; the record is built from it), `decisions.jsonl` (who decided what) and, when asked for, `trace.jsonl`.
 
@@ -129,10 +130,13 @@ How to report a bug or send a change, and what a change needs, is in [CONTRIBUTI
 ```bash
 npm install
 npm run check   # type-check, bundle, tests
+npm run smoke   # a start of the plugin on the Node you have, in a few seconds
 claude --plugin-dir /path/to/this/checkout   # use the checkout in place of the installed plugin
 ```
 
 GitHub runs the same on every pull request and every push to `main` (`.github/workflows/check.yml`): on Node 22 with the tests that open the workspace in a real browser, and on Node 24 without, as on a fresh clone. The run fails as well when it leaves a file changed, so a bundle that was not built again from its source, or a lockfile out of step with `package.json`, does not go in unnoticed. The benchmark's own tests run before the browser is installed, because with one they also judge thirty-five small apps, which takes a long time.
+
+A third job is for the oldest Node the plugin allows, 20.19.0. The tests cannot run there, because the test runner needs Node 22, so the job runs `scripts/smoke.mjs`: it starts the committed bundle, fetches the workspace and its files, has an app copied from the template, installed and served, runs the hook script as Claude Code does (a write outside the project is refused, an edit reaches the server), ends the Worker's turn, leaves a memo and waits for the waker to wake it, and sees the app go down with the server. It is one path through the plugin: a function Node 20 lacks on a line this path does not run goes unnoticed. A test (`release.test.ts`) keeps the job's Node the same as the lower bound in `engines`.
 
 The npm package holds only what the plugin runs (`files` in `package.json`): the committed bundle, the hooks, skills and agents, the workspace, the preview runner and the three app templates. It has no dependencies.
 
