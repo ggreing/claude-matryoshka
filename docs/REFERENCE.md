@@ -198,4 +198,4 @@ MX_BUNDLE=/tmp/pack/package/server/dist/index.mjs npx vitest run server/test/int
 - The timeline's axis is time since the project started. A project resumed after Claude Code was closed shows the closed time as an empty stretch. The record's "time worked" leaves out every gap of more than two minutes instead.
 - **The record cannot be exported or replayed,** and after finish in a headless session (`claude -p`) the server ends with the session, so the workspace then shows its last state and says the session has ended.
 - Agents rarely used the `report` tool in live sessions, so the conversation cell shows little from them beyond questions to the proxy and memos taken and done.
-- Error messages from the server are in English; the workspace shows them after a Korean lead-in.
+- The server writes its messages in English. The workspace shows those listed in `server/ui/said.js` in its own language, and any other, such as an error in a compiler's words, as it is.
