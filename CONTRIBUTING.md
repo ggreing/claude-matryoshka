@@ -24,6 +24,7 @@ For anything bigger than a fix (a new feature, a change to a rule such as who ge
 
 Good places to start:
 
+- the issues labelled [good first issue](https://github.com/ggreing/claude-matryoshka/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22), each of which says what is asked and when it is done;
 - the [known limits](docs/REFERENCE.md#known-limits), each of which says what does not work yet;
 - the Japanese and Chinese of the workspace and of the READMEs, where corrections from people who speak them are especially welcome;
 - trying the plugin on your own system and saying what happened: every measured run so far was on Linux.

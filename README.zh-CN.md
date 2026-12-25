@@ -225,7 +225,7 @@ claude --plugin-dir /path/to/this/checkout   # 用这个目录代替已安装的
 
 ## 参与贡献
 
-欢迎提交问题报告、修复、翻译和想法。环境准备、检查方法以及拉取请求的要求见 [CONTRIBUTING.md](CONTRIBUTING.md)（英文）。报告问题请[提交 Issue](https://github.com/ggreing/claude-matryoshka/issues/new/choose)。Issue 和拉取请求请用英文或韩文书写。
+欢迎提交问题报告、修复、翻译和想法。环境准备、检查方法以及拉取请求的要求见 [CONTRIBUTING.md](CONTRIBUTING.md)（英文）。报告问题请[提交 Issue](https://github.com/ggreing/claude-matryoshka/issues/new/choose)。想找第一件可以上手的事，请看带有 [good first issue](https://github.com/ggreing/claude-matryoshka/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22) 标签的 Issue。Issue 和拉取请求请用英文或韩文书写。
 
 ## 许可证
 

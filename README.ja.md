@@ -225,7 +225,7 @@ claude --plugin-dir /path/to/this/checkout   # インストール済みプラグ
 
 ## コントリビュート
 
-バグ報告、修正、翻訳、アイデアを歓迎します。セットアップの方法、チェック、プルリクエストに必要なものは [CONTRIBUTING.md](CONTRIBUTING.md)（英語）にあります。問題を報告するには [Issue を作成](https://github.com/ggreing/claude-matryoshka/issues/new/choose)してください。Issue とプルリクエストは英語か韓国語でお願いします。
+バグ報告、修正、翻訳、アイデアを歓迎します。セットアップの方法、チェック、プルリクエストに必要なものは [CONTRIBUTING.md](CONTRIBUTING.md)（英語）にあります。問題を報告するには [Issue を作成](https://github.com/ggreing/claude-matryoshka/issues/new/choose)してください。最初に取り組みやすい作業は、[good first issue](https://github.com/ggreing/claude-matryoshka/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22) ラベルの付いた Issue にあります。Issue とプルリクエストは英語か韓国語でお願いします。
 
 ## ライセンス
 

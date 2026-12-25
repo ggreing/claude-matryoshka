@@ -225,7 +225,7 @@ Rebuild (`npm run build`) after changing anything under `server/src/`; the plugi
 
 ## Contributing
 
-Bug reports, fixes, translations and ideas are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how to set the project up, what the checks are and what a pull request needs. To report a problem, [open an issue](https://github.com/ggreing/claude-matryoshka/issues/new/choose).
+Bug reports, fixes, translations and ideas are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how to set the project up, what the checks are and what a pull request needs. To report a problem, [open an issue](https://github.com/ggreing/claude-matryoshka/issues/new/choose). For a first thing to work on, see the issues labelled [good first issue](https://github.com/ggreing/claude-matryoshka/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22).
 
 ## License
 

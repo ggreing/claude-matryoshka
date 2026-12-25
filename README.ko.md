@@ -225,7 +225,7 @@ claude --plugin-dir /path/to/this/checkout   # 설치한 플러그인 대신 이
 
 ## 기여하기
 
-버그 신고, 수정, 번역, 아이디어를 모두 환영합니다. 준비하는 방법과 검사, 풀 리퀘스트에 필요한 것은 [CONTRIBUTING.md](CONTRIBUTING.md)(영어)에 있습니다. 문제를 알리려면 [이슈를 열어 주세요](https://github.com/ggreing/claude-matryoshka/issues/new/choose). 이슈와 풀 리퀘스트는 한국어로 써도 됩니다.
+버그 신고, 수정, 번역, 아이디어를 모두 환영합니다. 준비하는 방법과 검사, 풀 리퀘스트에 필요한 것은 [CONTRIBUTING.md](CONTRIBUTING.md)(영어)에 있습니다. 문제를 알리려면 [이슈를 열어 주세요](https://github.com/ggreing/claude-matryoshka/issues/new/choose). 처음 맡아 볼 만한 일은 [good first issue](https://github.com/ggreing/claude-matryoshka/issues?q=is%3Aissue%20state%3Aopen%20label%3A%22good%20first%20issue%22) 라벨이 붙은 이슈에 있습니다. 이슈와 풀 리퀘스트는 한국어로 써도 됩니다.
 
 ## 라이선스
 
