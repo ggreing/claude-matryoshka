@@ -2,7 +2,7 @@
 
 What changed in each version published to npm.
 
-## 0.4.1 (2026-12-24)
+## 0.4.1 (2026-12-25)
 
 ### Fixed
 
