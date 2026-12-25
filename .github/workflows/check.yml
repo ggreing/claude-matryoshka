@@ -1,0 +1,77 @@
+# What CONTRIBUTING.md asks a contributor to run, on a fresh machine: on every pull request and on
+# every push to main.
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+# The jobs only read the repository.
+permissions:
+  contents: read
+
+# A new push to a pull request stops the run of the push before it.
+concurrency:
+  group: check-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The whole check, with the tests that open the workspace in a real browser.
+          - name: Node 22, with a browser
+            node: 22
+            browser: true
+          # As on a contributor's fresh clone, without a browser, on the next Node.
+          - name: Node 24
+            node: 24
+            browser: false
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            template/package-lock.json
+            template-3d/package-lock.json
+
+      - name: Install
+        run: npm install
+
+      # Before the browser is there: with one, these tests also judge thirty-five small apps,
+      # which takes a long time.
+      - name: The benchmark's own tests
+        run: npm run bench:test
+
+      # The version the checks are known to pass with.
+      - name: A browser for the tests of the workspace
+        if: matrix.browser
+        run: |
+          npm install --no-save playwright@1.63.0
+          npx playwright install --with-deps chromium
+
+      - name: Type-check, bundle, tests
+        run: npm run check
+
+      # A bundle that was not built again from its source, or a lockfile out of step with
+      # package.json, shows here as a changed file.
+      - name: Nothing is left changed
+        run: |
+          if [ -n "$(git status --porcelain)" ]; then
+            echo "::error::The check left files changed. Run 'npm install' and 'npm run check', and commit what they change."
+            git status --short
+            git diff --stat
+            exit 1
+          fi
