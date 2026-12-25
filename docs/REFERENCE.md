@@ -118,6 +118,7 @@ To see what the server is asked, set `MATRYOSHKA_TRACE=1`. It then writes one li
 | `server/test/scenario.ts` | A scripted project with stand-in agents, for the browser checks and for looking at the workspace without Claude Code |
 | `server/dist/index.mjs` | The bundled server, committed so the plugin runs without `npm install` |
 | `scripts/release-check.mjs` | What `npm publish` runs first: one version everywhere, every file the plugin reads in the package, LF line endings |
+| `.github/workflows/check.yml` | What GitHub runs on every pull request and every push to `main`: install, the benchmark's own tests, `npm run check`, and that no file is left changed |
 
 Project state lives in `.matryoshka/` inside your project folder: `state.json` (including each agent's stretches of work, which the timeline draws), `activity.jsonl` (who did what, when; the record is built from it), `decisions.jsonl` (who decided what) and, when asked for, `trace.jsonl`.
 
@@ -130,6 +131,8 @@ npm install
 npm run check   # type-check, bundle, tests
 claude --plugin-dir /path/to/this/checkout   # use the checkout in place of the installed plugin
 ```
+
+GitHub runs the same on every pull request and every push to `main` (`.github/workflows/check.yml`): on Node 22 with the tests that open the workspace in a real browser, and on Node 24 without, as on a fresh clone. The run fails as well when it leaves a file changed, so a bundle that was not built again from its source, or a lockfile out of step with `package.json`, does not go in unnoticed. The benchmark's own tests run before the browser is installed, because with one they also judge thirty-five small apps, which takes a long time.
 
 The npm package holds only what the plugin runs (`files` in `package.json`): the committed bundle, the hooks, skills and agents, the workspace, the preview runner and the three app templates. It has no dependencies.
 
