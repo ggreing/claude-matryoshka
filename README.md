@@ -223,6 +223,10 @@ claude --plugin-dir /path/to/this/checkout   # use the checkout instead of the i
 
 Rebuild (`npm run build`) after changing anything under `server/src/`; the plugin runs the committed bundle.
 
+## Contributing
+
+Bug reports, fixes, translations and ideas are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) says how to set the project up, what the checks are and what a pull request needs. To report a problem, [open an issue](https://github.com/ggreing/claude-matryoshka/issues/new/choose).
+
 ## License
 
 MIT. See [LICENSE](LICENSE).

@@ -223,6 +223,10 @@ claude --plugin-dir /path/to/this/checkout   # 用这个目录代替已安装的
 
 修改 `server/src/` 下的内容后，请运行 `npm run build` 重新打包；插件运行的是已提交的打包文件。
 
+## 参与贡献
+
+欢迎提交问题报告、修复、翻译和想法。环境准备、检查方法以及拉取请求的要求见 [CONTRIBUTING.md](CONTRIBUTING.md)（英文）。报告问题请[提交 Issue](https://github.com/ggreing/claude-matryoshka/issues/new/choose)。Issue 和拉取请求请用英文或韩文书写。
+
 ## 许可证
 
 MIT，见 [LICENSE](LICENSE)。

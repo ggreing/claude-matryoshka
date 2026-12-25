@@ -223,6 +223,10 @@ claude --plugin-dir /path/to/this/checkout   # インストール済みプラグ
 
 `server/src/` 以下を変えたら `npm run build` で再バンドルしてください。プラグインはコミット済みのバンドルを実行します。
 
+## コントリビュート
+
+バグ報告、修正、翻訳、アイデアを歓迎します。セットアップの方法、チェック、プルリクエストに必要なものは [CONTRIBUTING.md](CONTRIBUTING.md)（英語）にあります。問題を報告するには [Issue を作成](https://github.com/ggreing/claude-matryoshka/issues/new/choose)してください。Issue とプルリクエストは英語か韓国語でお願いします。
+
 ## ライセンス
 
 MIT。[LICENSE](LICENSE) を参照。

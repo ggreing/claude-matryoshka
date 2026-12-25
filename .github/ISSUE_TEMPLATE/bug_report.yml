@@ -1,0 +1,87 @@
+name: Bug report
+description: Something did not work, or not the way the README says
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for taking the time. English and Korean are both fine.
+
+        The files in `.matryoshka/` hold your request, your memos and the names of your project's files. Read what you attach, and cut what you would not make public.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you asked for, what you did and what you saw. A picture or a short recording helps when the problem is on the screen.
+      placeholder: |
+        I started with: /matryoshka:start "a reservation site for a neighborhood bakery"
+        After the plan was accepted, ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What you expected instead
+    validations:
+      required: true
+  - type: textarea
+    id: again
+    attributes:
+      label: How to make it happen again
+      description: The steps, if you know them. "It happened once" is an answer too.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where it went wrong
+      options:
+        - Installing or updating the plugin
+        - Starting (the start questions, the plan)
+        - The app in the workspace
+        - Agents and pieces
+        - Memos
+        - The API tab or the app's server
+        - A 3D page
+        - Somewhere else, or not sure
+  - type: input
+    id: plugin-version
+    attributes:
+      label: Matryoshka version
+      description: "`claude plugin list` shows it."
+      placeholder: "0.4.1"
+    validations:
+      required: true
+  - type: input
+    id: claude-version
+    attributes:
+      label: Claude Code version
+      description: "`claude --version`"
+      placeholder: "2.1.358"
+    validations:
+      required: true
+  - type: input
+    id: node-version
+    attributes:
+      label: Node.js version
+      description: "`node --version`"
+      placeholder: "v22.13.0"
+  - type: dropdown
+    id: os
+    attributes:
+      label: Operating system
+      options:
+        - Windows
+        - macOS
+        - Linux
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: browser
+    attributes:
+      label: Browser the workspace opened in
+      placeholder: "Chrome, as its own window"
+  - type: textarea
+    id: record
+    attributes:
+      label: The record of the run
+      description: From your project folder, `.matryoshka/activity.jsonl` (who did what, and when). If you can make it happen again, start Claude Code with `MATRYOSHKA_TRACE=1` set and add `.matryoshka/trace.jsonl` as well. Drag the files in here.

@@ -123,6 +123,8 @@ Project state lives in `.matryoshka/` inside your project folder: `state.json` (
 
 ## Development
 
+How to report a bug or send a change, and what a change needs, is in [CONTRIBUTING.md](../CONTRIBUTING.md).
+
 ```bash
 npm install
 npm run check   # type-check, bundle, tests
