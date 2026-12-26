@@ -986,6 +986,22 @@ describe.skipIf(!playwright)('the app in the workspace', () => {
     };
     const shed = app(page).locator('g[aria-label="헛간"]');
     const lamp = app(page).locator('g[aria-label="가로등"]');
+    /** How far along the way the cart stands from a thing of the world, in the world's own units. */
+    const cartFrom = (thing: string): Promise<number> =>
+      app(page)
+        .locator('.story-spot')
+        .evaluateAll((spots: Element[], name: string) => {
+          const read = (label: string) => {
+            const spot = spots.find((s) => s.querySelector(`g[aria-label="${label}"]`)) as SVGGElement | undefined;
+            const m = /translate\(([-\d.]+)px,\s*[-\d.]+px\)\s*scale\(([\d.]+)\)/.exec(spot?.style.transform ?? '');
+            return m ? { x: Number(m[1]), k: Number(m[2]) } : null;
+          };
+          const cart = read('수레');
+          const other = read(name);
+          return cart && other ? (cart.x - other.x) / cart.k : NaN;
+        }, thing);
+    // What travels stands where its Follow says, from the point the camera looks at: the shed's, in the first chapter.
+    await expect.poll(async () => Math.round(await cartFrom('헛간'))).toBe(-290);
 
     // Agent 1 builds the shed, which is in the picture: its pointer is on it.
     await page.waitForSelector('#ov .cur.a1.on');
@@ -1011,6 +1027,7 @@ describe.skipIf(!playwright)('the app in the workspace', () => {
     await door.locator('rect').hover();
     await page.waitForSelector('#mk .hov');
     expect(await page.textContent('#mk .hov-l')).toBe('그림 · 헛간 문');
+    expect(await page.locator('#mk .hov.all').count()).toBe(0);
     const outline = (await over('#mk .hov'))!;
     const doorBox = await inSheet(door);
     for (const k of ['x', 'y', 'w', 'h'] as const) expect(Math.abs(outline[k] - doorBox[k]), k).toBeLessThan(3);
@@ -1035,6 +1052,9 @@ describe.skipIf(!playwright)('the app in the workspace', () => {
     // The empty sky is the picture as a whole, and the picture is the kit's: a memo there is the Worker's.
     await app(page).locator('.story-sky').hover({ position: { x: 640, y: 120 } });
     await expect.poll(() => page.textContent('#mk .hov-l')).toContain('그림 · 수레가 헛간에서');
+    // Something as large as the page is outlined and named, not tinted: the tint would colour the whole picture.
+    expect(await page.locator('#mk .hov.all').count()).toBe(1);
+    expect(await page.locator('#mk .hov.all').evaluate((el: Element) => getComputedStyle(el).backgroundColor)).toBe('rgba(0, 0, 0, 0)');
     await app(page).locator('.story-sky').click({ position: { x: 640, y: 120 } });
     await page.waitForSelector('#mk .pop textarea:focus');
     await page.fill('#mk .pop textarea', '하늘을 조금 더 밝게 해 주세요');
@@ -1049,6 +1069,8 @@ describe.skipIf(!playwright)('the app in the workspace', () => {
       well.scrollTop = well.scrollHeight;
     });
     await expect.poll(async () => (await inSheet(lamp)).x, { timeout: 10_000 }).toBeLessThan(width - 40);
+    // The last view says where the cart stands in it, and there it is: nearer the lamp than its own `dx` would put it.
+    await expect.poll(async () => Math.round(await cartFrom('가로등')), { timeout: 10_000 }).toBe(-180);
     await expect
       .poll(async () => {
         const at = await over('#ov .cur.a2');
@@ -1089,6 +1111,22 @@ describe.skipIf(!playwright)('the app in the workspace', () => {
     expect(z).toBeGreaterThan(0);
     await expect.poll(() => app(page).locator('[data-mx-wait], [data-mx-in]').count()).toBe(0);
     expect(problems).toEqual([]);
+
+    // A thing that throws while it is drawn (an agent part-way through its file) is left out of the
+    // picture, and the rest stays: the page does not go blank, and the error is told with its file.
+    const mill = fs.readFileSync(abs('src/tale/Mill.tsx'), 'utf8');
+    fs.writeFileSync(abs('src/tale/Mill.tsx'), mill.replace('  return (', '  const lean = NOT_WRITTEN_YET * 2;\n  return ('));
+    await expect.poll(() => app(page).locator('g[aria-label="방앗간"]').count(), { timeout: 10_000 }).toBe(0);
+    expect(await app(page).locator('g[aria-label="가로등"]').count()).toBe(1);
+    expect(await app(page).locator('g[aria-label="헛간"]').count()).toBe(1);
+    await expect.poll(() => (sc.project.snapshot().problems ?? []).map((x) => x.file), { timeout: 10_000 }).toContain('src/tale/Mill.tsx');
+    expect(await page.locator('#broke .why').count()).toBe(0);
+    // Mended, it is drawn again where it stood.
+    fs.writeFileSync(abs('src/tale/Mill.tsx'), mill);
+    await expect.poll(() => app(page).locator('g[aria-label="방앗간"]').count(), { timeout: 10_000 }).toBe(1);
+    expect(await app(page).locator('g[aria-label="가로등"]').count()).toBe(1);
+    // Nothing else was said than that one error.
+    expect(problems.filter((said) => !said.includes('NOT_WRITTEN_YET'))).toEqual([]);
   }, 180_000);
 
   it('says so when part of the page follows the window height, and does not grow without end', async (ctx) => {

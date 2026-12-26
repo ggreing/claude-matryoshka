@@ -7,7 +7,7 @@ import { Shed } from './Shed';
 const VIEWS: View[] = [
   { chapter: 'start', x: 0, wide: 700, tall: 520, words: 'left', sky: '#f6efe1', label: '출발' },
   { chapter: 'mill', x: 1800, wide: 900, tall: 640, words: 'right', sky: '#d6ecf3', label: '방앗간' },
-  { chapter: 'lamp', x: 3600, wide: 600, tall: 520, words: 'left', sky: '#2b3158', label: '도착' },
+  { chapter: 'lamp', x: 3600, wide: 600, tall: 520, follow: -180, words: 'left', sky: '#2b3158', label: '도착' },
 ];
 
 export function Home() {
@@ -24,7 +24,7 @@ export function Home() {
         <Spot x={3600}>
           <Lamp />
         </Spot>
-        <Follow dx={-290} from={-320} to={3400} until="lamp" lag={0}>
+        <Follow dx={-290} from={-320} to={3500} until="lamp" lag={0}>
           <Cart />
         </Follow>
       </Story>

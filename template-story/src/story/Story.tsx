@@ -1,7 +1,7 @@
-import { createContext, type ReactNode, type SVGProps, useContext, useEffect, useMemo, useRef } from 'react';
+import { Component, createContext, type ReactNode, type SVGProps, useContext, useEffect, useMemo, useRef } from 'react';
 import { between, calm, chapterNames, clamp, type Place, PlaceContext, runClock, setViews, useTick, view } from './clock';
 import { ease } from './motion';
-import { drift, isUpright, place, type Placed, travel, type View } from './view';
+import { drift, glide, isUpright, keepIn, place, type Placed, travel, type View } from './view';
 import './story.css';
 
 interface Entry {
@@ -12,7 +12,7 @@ interface Entry {
   scale: number;
   reach: number;
   /** A Follow: it keeps this far from the middle of the picture, between two points of the way, until a chapter. */
-  follow: { dx: number; from: number; to: number; lag: number; until?: string } | null;
+  follow: { dx: number; from: number; to: number; lag: number; until?: string; wide: number; own: boolean } | null;
   place: Place;
   started: boolean;
 }
@@ -48,7 +48,7 @@ export interface StoryProps {
  */
 export function Story({ children, views, sky = '#f4efe4', ink = '#161615', paper = '#fbf8f1', label, ...rest }: StoryProps) {
   const spots = useMemo(() => new Set<Entry>(), []);
-  const at = useRef({ w: 0, h: 0, names: '', list: [] as string[], views: null as View[] | null, sky: '', placed: [] as Placed[], colours: [] as string[], lights: [] as number[], bg: '', dark: null as boolean | null, first: true });
+  const at = useRef({ w: 0, h: 0, names: '', list: [] as string[], views: null as View[] | null, sky: '', placed: [] as Placed[], stands: [] as (number | undefined)[], colours: [] as string[], lights: [] as number[], bg: '', dark: null as boolean | null, first: true });
 
   useEffect(() => {
     const root = document.documentElement;
@@ -80,7 +80,9 @@ export function Story({ children, views, sky = '#f4efe4', ink = '#161615', paper
       // Each chapter's view, in the order of the page. A chapter without one keeps the view before it.
       let kept: View | undefined = views[0];
       const list = names.length > 0 ? names.map((name) => (kept = views.find((v) => v.chapter === name) ?? kept)) : [kept];
-      a.placed = list.filter((v): v is View => Boolean(v)).map((v) => place(v, w, h));
+      const seen = list.filter((v): v is View => Boolean(v));
+      a.placed = seen.map((v) => place(v, w, h));
+      a.stands = seen.map((v) => v.follow);
       let colour = sky;
       a.colours = list.map((v) => (colour = v?.sky ?? colour));
       a.lights = a.colours.map(light);
@@ -104,9 +106,16 @@ export function Story({ children, views, sky = '#f4efe4', ink = '#161615', paper
       const p = s.place;
       if (s.follow) {
         // Once the page is at the chapter it goes to, it stays there, wherever the camera goes next.
-        const end = s.follow.until === undefined ? -1 : a.list.indexOf(s.follow.until);
-        const lead = end >= 0 && b.from >= end ? (a.placed[Math.min(end, last)]?.x ?? view.x) : view.x;
-        const want = Math.min(s.follow.to, Math.max(s.follow.from, lead + s.follow.dx));
+        const end = s.follow.until === undefined ? -1 : Math.min(a.list.indexOf(s.follow.until), last);
+        const stays = end >= 0 && b.from >= end;
+        const lead = (stays ? a.placed[end] : undefined) ?? now;
+        // Where it stands in the picture: its own `dx`, or what the views say, from one chapter's to the next's as the camera travels.
+        const said = (i: number) => (s.follow!.own ? undefined : a.stands[i]) ?? s.follow!.dx;
+        const d1 = said(stays ? end : Math.min(b.from, last));
+        const d2 = said(Math.min(b.to, last));
+        const dx = stays || b.count < 2 ? d1 : d1 + (d2 - d1) * glide(b.part);
+        // It never leaves the picture: a close view, or a narrow window, brings it in toward the middle.
+        const want = Math.min(s.follow.to, Math.max(s.follow.from, lead.x + keepIn(dx, lead, w, s.follow.wide * s.scale)));
         const was = p.x;
         if (!s.started || calm() || s.follow.lag <= 0) p.x = want;
         else p.x += (want - p.x) * (1 - Math.exp(-delta / s.follow.lag));
@@ -187,6 +196,25 @@ function light(colour: string): number {
   }
 }
 
+/**
+ * One thing's error stays its own. A thing that throws while it is drawn is left out, and the
+ * rest of the picture is drawn as before; the error is told where the app's errors are read.
+ * While the app is being built, the next save of that thing's file brings it back.
+ */
+class Keep extends Component<{ children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  componentDidCatch(error: unknown) {
+    if (typeof reportError === 'function') reportError(error);
+    else console.error(error);
+  }
+  render() {
+    return this.state.failed ? null : this.props.children;
+  }
+}
+
 export interface SpotProps extends Omit<SVGProps<SVGGElement>, 'x' | 'y' | 'scale' | 'ref'> {
   children: ReactNode;
   /** Where along the way it stands: the camera's `x` at which it is in the middle of the picture. */
@@ -231,14 +259,18 @@ export function Spot({ children, x, y = 0, depth = 1, scale = 1, reach = 1000, c
   return (
     <PlaceContext value={entry.place}>
       <g ref={ref} className={`story-spot${className ? ` ${className}` : ''}`} {...rest}>
-        {children}
+        <Keep>{children}</Keep>
       </g>
     </PlaceContext>
   );
 }
 
 export interface FollowProps extends Omit<SpotProps, 'x'> {
-  /** How far from the middle of the picture it keeps, along the way: negative is behind (to the left). Default 0. */
+  /**
+   * How far from the point the camera looks at it keeps, along the way: negative is behind (to
+   * the left). Default 0. A view that says `follow` puts it there instead while its chapter is
+   * read. Where it would be outside the window (a close view, a phone), it keeps just inside.
+   */
   dx?: number;
   /** It does not go before this point of the way, */
   from?: number;
@@ -248,6 +280,10 @@ export interface FollowProps extends Omit<SpotProps, 'x'> {
   until?: string;
   /** How long it takes to catch up, in seconds: it trails the camera a little, and settles. 0 keeps it exactly in place. Default 0.16. */
   lag?: number;
+  /** How wide what is inside is, in its own units: the kit keeps all of it inside the window. Default 160. */
+  wide?: number;
+  /** It keeps its own `dx` in every chapter, whatever the views say: for a second thing that goes along (a bird overhead, a cart behind). */
+  own?: boolean;
 }
 
 /**
@@ -257,12 +293,12 @@ export interface FollowProps extends Omit<SpotProps, 'x'> {
  *
  *   <Follow dx={-260} from={0} until="door"><Parcel /></Follow>
  */
-export function Follow({ children, dx = 0, from = -Infinity, to = Infinity, until, lag = 0.16, y = 0, depth = 1, scale = 1, reach = 1000, className, ...rest }: FollowProps) {
-  const { ref, entry } = useEntry({ x: 0, y, depth, scale, reach, follow: { dx, from, to, lag, until } });
+export function Follow({ children, dx = 0, from = -Infinity, to = Infinity, until, lag = 0.16, wide = 160, own = false, y = 0, depth = 1, scale = 1, reach = 1000, className, ...rest }: FollowProps) {
+  const { ref, entry } = useEntry({ x: 0, y, depth, scale, reach, follow: { dx, from, to, lag, until, wide, own } });
   return (
     <PlaceContext value={entry.place}>
       <g ref={ref} className={`story-spot${className ? ` ${className}` : ''}`} {...rest}>
-        {children}
+        <Keep>{children}</Keep>
       </g>
     </PlaceContext>
   );

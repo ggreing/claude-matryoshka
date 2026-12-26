@@ -8,13 +8,13 @@ Nothing is downloaded: no images, no drawings from a library, no animation files
 
 ## The story's direction
 
-Write it before the tokens, in six lines. It goes at the top of the design stage's shared instructions, after the direction of the design guide.
+Write it before the tokens, in six short parts. It goes at the top of the design stage's shared instructions, after the direction of the design guide.
 
 - **Way**: what travels, from where to where, and what the journey stands for. One traveller, one line. ("A parcel goes from the bench where it is packed to a door in town: how an order is handled." "A seed falls, roots and becomes a tree: how the savings plan grows.") Take it from what the product does. The reader should be able to say afterwards what happened.
 - **Chapters**: four to six, each one sentence: what the camera rests on, and the one thing that happens there as it arrives (a door opens, a line is drawn, three more come out). Something must change in every chapter; a view where nothing happens is a slide.
-- **Clock**: what the scroll stands for, told by the sky. Give each chapter a sky colour so that the whole page reads as time passing: dawn to night, spring to winter, the surface of the sea to its floor.
+- **Clock**: what the scroll stands for, told by the sky. Give each chapter a sky colour so that the whole page reads as time passing: dawn to night, spring to winter, the surface of the sea to its floor. Make the change large: the first sky and the last are as far apart as morning and night, and no two neighbours could be mistaken for each other. A dark sky is welcome at the end: lights come on against it, and the kit turns what is written on the sky to paper.
 - **Hand**: how it is drawn, in one sentence that every agent can keep. The kit's hand is the default: one dark line of one weight around every near thing, flat colour inside, one darker shape for the side away from the light, printed dots for texture, large round forms, faces of two dots and a short curve.
-- **Colour**: paper, ink, and three or four flat colours, each with a job ("orange: whatever the reader should follow; blue: glass and water; yellow: light"). The traveller's colour is used for nothing else in the picture.
+- **Colour**: paper, ink, the traveller's own colour, which is used for nothing else in the picture, and three or four flat colours, each with a job ("blue: glass and water; yellow: light; green: whatever grows").
 - **Layers**: what is far (hills, a skyline, clouds: pale, without the line), what the world stands on (the ground), and what is close to the lens (grass, a post, a lamp: it rushes past).
 
 ## How the story is split
@@ -25,13 +25,15 @@ The screen file (`src/screens/<Screen>.tsx`) is yours. It holds the story's tabl
 import { Dots, Follow, Ground, Spot, Story, type View } from '../story';
 // ...and each thing from '../world/<Thing>', each chapter and the bar from '../components/<Name>'.
 
-// One view per chapter: the point of the way the camera looks at, and how much must be seen.
-// The kit frames each for the window: beside the words on a wide one, above them on a phone.
+// One view per chapter: the middle of what must be seen, and how much of the way that is.
+// `follow` is where the traveller stands in the view, from its `x`. `words` is where the
+// chapter's words go; the picture takes the rest of the window.
 const VIEWS: View[] = [
-  { chapter: 'packed',  x: 0,    wide: 760,  tall: 600, words: 'left',  sky: '#f6efe1', label: 'Packed' },
-  { chapter: 'fields',  x: 1900, wide: 1200, tall: 640, words: 'right', sky: '#d6ecf3', label: 'Across the fields' },
-  { chapter: 'river',   x: 3600, wide: 1500, tall: 460, words: 'top',   sky: '#ffe2b8', label: 'Over the river' },
-  { chapter: 'door',    x: 5200, wide: 700,  tall: 600, words: 'right', sky: '#2b3158', label: 'At the door' },
+  { chapter: 'packed', x: 0,    wide: 700,  tall: 540, follow: -230, words: 'left',  sky: '#f6efe1', label: 'Packed' },
+  { chapter: 'fields', x: 1850, wide: 1250, tall: 420, follow: -480, words: 'top',   sky: '#bfe3f2', label: 'Across the fields' },
+  { chapter: 'bridge', x: 3640, wide: 640,  tall: 520, follow: 0,    words: 'right', sky: '#ffc98f', label: 'Over the river' },
+  { chapter: 'town',   x: 5300, wide: 1320, tall: 420, follow: -500, words: 'top',   sky: '#f08a6b', label: 'Into town' },
+  { chapter: 'door',   x: 7200, wide: 570,  tall: 540, follow: -180, words: 'left',  sky: '#2b3158', label: 'At the door' },
 ];
 
 export function Home() {
@@ -39,23 +41,27 @@ export function Home() {
     <main>
       <Story views={VIEWS} ink="#161615" paper="#fbf8f1" label="A parcel travels from a workshop, across fields and a river, to a door in town.">
         <Dots />
-        <Spot x={700} y={-470} depth={0.06}><Sun /></Spot>
+        <Spot x={1900} y={-470} depth={0.06}><Sun /></Spot>
+        <Spot x={600} y={-400} depth={0.25}><Clouds /></Spot>
+        <Spot x={3300} y={-430} depth={0.25}><Clouds seed={2} /></Spot>
         <Spot x={1400} depth={0.35} reach={1600}><Hills /></Spot>
-        <Spot x={4200} depth={0.35} reach={1600}><Hills /></Spot>
+        <Spot x={4700} depth={0.35} reach={1600}><Hills seed={2} /></Spot>
         <Ground />
-        <Spot x={0}><Workshop /></Spot>
-        <Spot x={1750}><Windmill /></Spot>
+        <Spot x={90}><Workshop /></Spot>
+        <Spot x={1700}><Windmill /></Spot>
         <Spot x={2150} scale={0.8}><Windmill seed={2} /></Spot>
-        <Spot x={3600}><Bridge /></Spot>
-        <Spot x={5300}><Door /></Spot>
-        <Follow dx={-240} from={-40} to={5060} until="door"><Parcel /></Follow>
+        <Spot x={3640}><Footbridge /></Spot>
+        <Spot x={5400}><Houses /></Spot>
+        <Spot x={7285}><Door /></Spot>
+        <Follow wide={110} from={-230} until="door"><Parcel /></Follow>
         <Spot x={900} y={36} depth={1.5}><Grass /></Spot>
         <Spot x={2900} y={36} depth={1.5}><Grass seed={2} /></Spot>
       </Story>
       <TopBar />
       <Packed />
       <Fields />
-      <River />
+      <Bridge />
+      <Town />
       <AtTheDoor />
     </main>
   );
@@ -63,14 +69,14 @@ export function Home() {
 ```
 
 - **One Story in the app**, and only drawn things inside it: `Dots`, `Ground`, `Spot` and `Follow`, in the order they are painted (the furthest first). The bar and the chapters come after it, never inside: an HTML element inside the drawing is not shown.
-- **The world is laid out on one line.** `x` runs along the way, to the right; a thing is drawn around its own zero, the point on the ground it stands on, with up as negative `y`; a `Spot` puts that zero at its `x`. One unit is about a pixel when the camera is close. A figure is 120 to 200 units tall, a house 300 to 450, and the line is 6 thick. Give each chapter a stretch of 1,400 to 1,900 units, and put small things in the stretches between (trees, posts, a fence): the camera passes them on its way, and an empty stretch reads as a gap.
-- **A view says what must be seen**, not where the camera is: `x` is the middle of the chapter's subject, `wide` its width and a fifth more, `tall` its height and a fifth more. The kit does the rest for whatever window there is, and puts the subject on the side the words are not. Alternate `words` between `'left'` and `'right'`; use `'top'` for a view that is wide and low, and `'low'` for a view that needs the whole window. On a phone the picture is in the upper half and the words are below it: `narrow` says what must still be seen there when the default (0.72 of `wide`) cuts something off.
+- **The world is laid out on one line.** `x` runs along the way, to the right; a thing is drawn around its own zero, the point on the ground it stands on, with up as negative `y`; a `Spot` puts that zero at its `x`. A thing may stand below the ground line (a positive `y`): a nearer row, a boat low in the water. A way that comes home ends at a second drawing of the place it left, further along the line, not by turning back. One unit is about a pixel when the camera is close. A figure is 120 to 200 units tall, a house 300 to 450, and the line is 6 thick. Put the chapters 1,400 to 1,900 units apart, from one view's `x` to the next, and put small things in the stretches between (trees, posts, a fence): the camera passes them on its way, and an empty stretch reads as a gap.
+- **A view says what must be seen**, not where the camera is: `x` is the middle of it, `wide` its width and a fifth more, `tall` its height and a fifth more. What must be seen is the chapter's subject and the traveller beside it, taken together, and nothing more: what stands further off may be cut by the window's edge. So `x` is the middle of that pair, and need not be where a thing stands. The kit does the rest for whatever window there is. `words` says where the chapter's words go, and the picture takes what is left. Beside them (`'left'`, `'right'`) it has a little over half of the window's width and two thirds of its height: on a laptop a view 720 wide and 580 tall shows its things at about full size, and one 1,200 wide shows them at two thirds, small under an empty sky. With the words across the top (`'top'`) it has the whole width and the lower half of the height: a view 1,300 wide and 400 tall is at full size. With the words on one line at the foot (`'low'`) it has the whole window. Beside its words a view at full size shows about 600 units of sky above the ground; under words across the top it shows about 400, and the middle of that is behind the words, so what is in that sky stands to the sides. On a phone the picture is in the upper half and the words are below it; all of the view but its margin is shown, so a wide view is drawn small there, and `narrow` names a shorter stretch around the same middle for a wide view of which only a part matters.
 - **A chapter is one and a half windows long**: that much scrolling takes the camera from its view to the next. `length` changes it: 2 for a chapter where more happens on the way, 1.2 for a short one.
-- **Change the size of the view from chapter to chapter**: a close one after a wide one, a wide one after a close one. The camera then pulls back and comes in as it travels, and the page reads as a film and not as a strip sliding by. End close, on the thing the page asks the reader to do. A last view that takes in a whole way longer than about 6,000 units makes everything too small to read.
-- **Each thing of the world is a piece**: `src/world/<Thing>.tsx`, one agent each. The traveller, the subject of each chapter, what stands between, the far layer, the sky's things, the near layer: seven to twelve world pieces is usual. A piece's placeholder is the kit's `Soon`, a dashed outline of the room the thing will take, so the picture is laid out from the first minute: `export function Workshop() { return <Soon name="Workshop" wide={520} tall={400} />; }`. A thing that stands in several places takes a `seed` and differs a little by it: write the prop into the placeholder (`export function Windmill(_: { seed?: number })`) and into the brief.
-- **What travels is in a `Follow`.** It keeps its place in the picture (`dx` from the middle; negative is behind) while the camera goes, so it moves along the way as the page scrolls, and comes to rest when the reader stops. `from` and `to` are the ends of its way; `until` names the chapter where it arrives and stays. What it does on the way (hops, rolls, walks) is its piece's work.
+- **Alternate close chapters and wide ones**, where the story gives the choice: the chapters are the story's, and none is added or dropped for the pattern. A close chapter is the traveller and one thing beside it, or the traveller alone doing something: 450 to 650 units from side to side before the margin, beside its words (alternate `'left'` and `'right'`). A wide chapter is a group or a stretch of the way, 1,000 to 1,400 units before the margin, and low, with its words across the top: it has the whole width, so its things are drawn as large as a close chapter's and no part of the window is left empty (`'low'` when it is tall as well). Do not put two wide ones or three close ones in a row. The camera then pulls back and comes in as it travels, and the page reads as a film and not as a strip sliding by. End close, on the thing the page asks the reader to do. A last view that takes in a whole way longer than about 6,000 units makes everything too small to read.
+- **Each thing of the world is a piece**: `src/world/<Thing>.tsx`, one agent each. The traveller, the subject of each chapter, what stands between, the far layer, the sky's things (a sun or a moon, and clouds, birds or stars along the whole way: an empty sky reads as unfinished), the near layer: eight to fourteen world pieces is usual. A piece's placeholder is the kit's `Soon`, a dashed outline of the room the thing will take, so the picture is laid out from the first minute: `export function Workshop() { return <Soon name="Workshop" wide={520} tall={400} />; }`. A thing that stands in several places takes a `seed` and differs a little by it: write the prop into the placeholder (`export function Windmill(_: { seed?: number })`) and into the brief.
+- **What travels is in a `Follow`.** It keeps its place in the picture while the camera goes, so it moves along the way as the page scrolls, and comes to rest when the reader stops. Say in each view where it stands: `follow: -230` puts it 230 units to the left of that view's `x` (a view that does not say puts it at the Follow's own `dx`, the middle by default). The traveller and the subject stand side by side with 40 to 80 units between them, not one on the other, unless it goes into it or over it (through a door, across a bridge). Give the `Follow` the traveller's width (`wide`): the kit keeps all of it inside the window, on a phone too. `from` and `to` are the ends of its way; `until` names the chapter where it arrives and stays. What it does on the way (hops, rolls, walks) is its piece's work. It is in every chapter's picture: what it opens, lifts or carries in one chapter it closes or puts down as the camera leaves, unless the story needs it kept. There is one traveller. What comes out of it, or goes a little way with it (three more parcels, a flock), is drawn by the traveller's piece or by the chapter's subject, and moves inside that thing's own room. A second `Follow` is for something that goes the whole way as well; it says `own` and its `dx`, and keeps that distance in every view.
 - **The sky and the ground are the kit's.** `Dots` is the sky's printed texture and goes first. `Ground` is the band the world stands on, with its line and small marks that pass as the camera travels; it takes a `color` (the paper by default) and comes after the far things and before whatever stands on it.
-- **Depth.** `depth` below 1 is far and passes slowly (0.06 for a sun, 0.2 to 0.4 for clouds and hills); above 1 is close to the lens and rushes past (1.3 to 1.6). Far things come before the `Ground`, near ones last. A sun or a moon is so far that it stays in the picture nearly the whole way: say in its brief between which chapters it is up, and its piece raises and sets it. A thing wider than about 2,000 units needs a larger `reach`, or its ends are cut as it leaves.
+- **Depth.** `depth` below 1 is far and passes slowly (0.06 for a sun, 0.2 to 0.4 for clouds and hills); above 1 is close to the lens and rushes past (1.3 to 1.6). Far things come before the `Ground`, near ones last. A far thing is in the middle of the picture when the camera is at its `x`, and it leaves slowly: at a depth of 0.06 it is still in the window when the camera is 5,000 units further on. So a sun or a moon stays in the picture nearly the whole way: give it the `x` of the chapter where it should stand in the middle of the sky, say in its brief between which chapters it is up, and its piece raises and sets it. Far things join up when they stand no further apart than their width divided by their depth: hills 1,800 wide at a depth of 0.35, every 5,000 units. A thing wider than about 2,000 units needs a larger `reach`, or its ends are cut as it leaves.
 - **The chapters are pieces as before**, in `src/components/`, each built on the kit's `Chapter` with the `id` its view names. Their placeholder is the empty chapter, which already has its length, so the page is as long as it will be and the camera travels from the first minute: `export function Fields() { return <Chapter id="fields" />; }`. The order of the chapters on the page is the order of the story. The top bar is a piece too, built on the kit's `Bar`, with the kit's `Way` in it.
 - **Links go to chapters**: `<a href="#door">`. The page then travels there, past everything on the way. Do not add `scroll-behavior` or a scroll library: the kit eases the picture itself.
 - **The page's colour is the sky.** The `Story` paints it and blends it from one chapter's `sky` to the next. Write no `background` for `html`, `body` or `#root` in `src/index.css`, and wrap nothing that covers the window around the chapters: a background over the picture hides it. Only a caption's own panel has one.
@@ -80,7 +86,7 @@ export function Home() {
 - **Say in each world piece's design brief**: what it is and what it is for in the story; the room it has (so wide, so tall, standing on its zero); its colours by name; and which of its parts will move later, so that each is drawn as a group of its own. **In its develop brief**: what moves by itself, and what it does at which chapter, by the chapter's `id` ("as the camera arrives at `fields`, the flag runs up its pole; as it leaves, the door shuts"). List every chapter `id` with its `x` in the shared instructions of both stages. The agent cannot see the other pieces.
 - `src/story/` is the kit and only you may edit it. If the direction needs a part the kit lacks, add it there before `add_pieces`, and name it in the shared instructions.
 
-Write the table yourself, and look at it: when the pieces are in, the views are the composition. Go down the page at a wide window and at a phone's width. A subject cut off by the window, a view that rests on nothing, a caption that lies over its subject, two neighbours of the same size: these are yours to correct, in the table.
+The table is the composition, and you write it without seeing the page, so check it by its numbers before the pieces go out. For each view: where does the traveller stand (`x` + `follow`), where does the subject, and is `wide` the two together and a fifth more, with `x` in the middle of them? Is a close view beside its words and a wide one under them? Do close and wide alternate, and is the last one close? Does every stretch between two chapters hold something to pass, and does the sky hold something in every view? When a memo says a subject is cut off, small, or under its caption, the correction is in the table.
 
 ## Building a piece of the story
 

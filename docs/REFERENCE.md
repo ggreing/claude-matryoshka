@@ -82,6 +82,7 @@ When the request is for a 3D page, the plan carries `scene3d`, and from the desi
 - **The scene cannot be covered.** The canvas lies behind the page, so the Stage puts the page's colour on the root and clears the background of the body and of whatever it is inside.
 - **Memos on things.** A press in the workspace casts a ray into the scene; the thing it meets is found in the source by the mark the dev server put on it, and the memo goes to the piece of that file. Things move, so a press at the place where the mouse came to rest takes the thing that was outlined there.
 - **The workspace shows it as a window**, not as a whole page: scroll, and the camera travels. At phone width it is shown with a phone's proportions.
+- Everything in the scene is written in code. No models or textures are downloaded.
 
 ### An app that is a scroll story
 
@@ -89,13 +90,14 @@ When the request is for a page whose animation follows the scroll, the plan carr
 
 - **One picture, fixed to the window, behind the page.** The `Story` draws one SVG that fills the window. The page's chapters scroll over it, and the scroll is the clock: it takes the camera along a way, from one chapter's view to the next without a cut. Scrolled back, everything runs backward.
 - **One thing of the world is one piece**, in `src/world/`, as one chapter of the page is one piece in `src/components/`. The screen file holds the table of views and the places of the things; it and the kit are the Worker's.
-- **A view says what must be seen**, not where the camera is: the point of the way it looks at, and how wide and how tall the subject is. The kit frames it for the window: beside the chapter's words on a wide one, above them on a phone. The sky's colour is blended from one chapter's to the next.
+- **A view says what must be seen**, not where the camera is: the middle of it, how wide and how tall it is, and where the traveller stands in it. The kit frames it for the window: beside the chapter's words on a wide one, above them on a phone. What travels with the reader is kept inside the window, and on a phone the size of a chapter's heading is the kit's, so the words fit their panel. The sky's colour is blended from one chapter's to the next.
 - **A placeholder has the thing's room.** Before a thing is drawn, its file holds the kit's `Soon`: a dashed outline of the room it will take, with its name. An empty `Chapter` already has its length. So the picture is laid out and the camera travels from the first minute.
 - **Everything moves from one loop.** A thing reads the story's clock in `useTick` (`arrive`, `leave` and `near` for a chapter, `time` for what moves by itself, `usePlace` for its own place and speed) and puts its parts in a pose with `move`. Nothing in the drawing is animated by CSS, so nothing runs ahead of the scroll, and a reader who asked for less motion gets a still picture that still travels.
 - **The picture is drawn in the design stage and set in motion in the develop stage.** The same files are registered for both.
 - **Memos on drawn things.** A drawing is one SVG made of several files, so a press goes to the part that was pressed: the nearest group that a piece's file drew, by the mark the dev server put on it. A press on the empty sky or the ground is a memo for the Worker.
 - **The workspace shows it as a window**, as it does a 3D page. The pointer of an agent whose thing stands further along the way waits at that edge of the page until the camera gets there, and a memo's number is hidden while its thing is out of the picture.
-- Everything in the scene is written in code. No models or textures are downloaded.
+- **One thing's error stays its own.** A thing that throws while it is drawn, as when an agent is part-way through its file, is left out of the picture until the file is saved again. The rest stays, and the error still reaches the checks.
+- Everything in the picture is drawn in code. No images, drawings or animation files are downloaded.
 
 The full design, in Korean: [docs/PLANNING.md](PLANNING.md). The look of the workspace: [docs/DESIGN.md](DESIGN.md).
 

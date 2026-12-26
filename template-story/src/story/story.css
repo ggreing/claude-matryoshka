@@ -177,6 +177,16 @@ html.story-page { background: var(--story-bg, #f4efe4); }
     border-color: var(--story-ink, #161615);
     box-shadow: 0.3rem 0.3rem 0 var(--story-ink, #161615);
   }
+  /* The panel is small here. A heading set large for a wide window would push its text out of it,
+     so on a phone the size of a chapter's heading is the kit's, whatever the app says. */
+  .story-chapter[data-words] > .story-pin > .story-words h1 {
+    font-size: clamp(1.6rem, 8vw, 2.2rem) !important;
+    line-height: 1.06 !important;
+  }
+  .story-chapter[data-words] > .story-pin > .story-words h2 {
+    font-size: clamp(1.3rem, 6.4vw, 1.75rem) !important;
+    line-height: 1.1 !important;
+  }
 }
 
 /* The bar at the top stays while the chapters pass. It is written on the sky. */

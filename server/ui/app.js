@@ -2040,6 +2040,9 @@ function drawHover() {
   }
   boxed(el, hov.box);
   el.classList.toggle('low', hov.box[1] * pv.z < 17);
+  // Something as large as the page itself (the sky of a drawn picture) is outlined, not tinted.
+  const sheet = $('page');
+  el.classList.toggle('all', hov.box[2] * pv.z >= sheet.clientWidth * 0.8 && hov.box[3] * pv.z >= Math.min(sheet.clientHeight, $('well').clientHeight) * 0.6);
   el.firstChild.textContent = hov.label;
 }
 

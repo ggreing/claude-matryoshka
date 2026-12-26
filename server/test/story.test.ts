@@ -98,7 +98,11 @@ describe('an app that is a scroll story', () => {
     }
     // What a view may say is what the kit's table takes.
     const view = fs.readFileSync(path.join(kitDir, 'view.ts'), 'utf8');
-    for (const key of ['chapter', 'x', 'wide', 'tall', 'narrow', 'words', 'length', 'sky', 'label']) expect(view, key).toMatch(new RegExp(`^  ${key}\\??: `, 'm'));
+    for (const key of ['chapter', 'x', 'wide', 'tall', 'narrow', 'follow', 'words', 'length', 'sky', 'label']) {
+      expect(view, key).toMatch(new RegExp(`^  ${key}\\??: `, 'm'));
+      // And the guide says each of them.
+      expect(guide, key).toMatch(new RegExp(`\`${key}\\b|\\b${key}: `));
+    }
     for (const side of ['left', 'right', 'top', 'low']) {
       expect(view).toContain(`'${side}'`);
       expect(guide).toContain(`\`'${side}'\``);
@@ -144,10 +148,48 @@ describe('an app that is a scroll story', () => {
     expect(rule('.story-words')).toContain('pointer-events: auto');
     // The words stay in the window by sticking, so nothing around them can carry them off.
     expect(rule('.story-pin')).toContain('position: sticky');
+    // On a phone the panel is small: the size of a chapter's heading is the kit's there, whatever the app says.
+    const phone = css.slice(css.indexOf('@media (max-aspect-ratio: 1/1), (max-width: 640px)'));
+    for (const h of ['h1', 'h2']) expect(phone).toMatch(new RegExp(`\\.story-words ${h} \\{\\s+font-size: clamp\\([^;]+\\) !important;`));
     // Out of the picture a thing is hidden, not taken away: the workspace can still ask where it is.
     const story = fs.readFileSync(path.join(kitDir, 'Story.tsx'), 'utf8');
     expect(story).toContain("el.style.visibility = on ? '' : 'hidden'");
     expect(guide).toContain('Write no `background` for `html`, `body` or `#root`');
+  });
+
+  it('keeps what travels inside the window, whatever the view and the window', async () => {
+    // The kit's own arithmetic, as the app runs it: these two files import nothing but each other.
+    const { keepIn, place } = (await import(path.join(kitDir, 'view.ts'))) as typeof import('../../template-story/src/story/view.js');
+    const px = (dx: number, at: { cx: number; k: number }) => at.cx + dx * at.k;
+    // A wide view on a laptop: it stands where it was asked to.
+    const wide = place({ chapter: 'a', x: 0, wide: 1200, tall: 600, words: 'left' }, 1440, 900);
+    expect(keepIn(-260, wide, 1440)).toBe(-260);
+    // A close view with the subject on the left: asked for, it would be out of the window. It is
+    // brought in until all of it is inside: half its own width, and a little more, from the edge.
+    const close = place({ chapter: 'b', x: 0, wide: 420, tall: 380, words: 'right' }, 1440, 900);
+    expect(px(-420, close)).toBeLessThan(0);
+    expect(px(keepIn(-420, close, 1440, 200), close)).toBeCloseTo(100 * close.k + 0.03 * 1440, 5);
+    // Ahead of the camera, the same on the other side.
+    const ahead = place({ chapter: 'c', x: 0, wide: 420, tall: 380, words: 'left' }, 1440, 900);
+    expect(px(keepIn(500, ahead, 1440, 200), ahead)).toBeCloseTo(1440 - 100 * ahead.k - 0.03 * 1440, 5);
+    // A phone held upright: a traveller 300 units wide is whole in the window.
+    const phone = place({ chapter: 'd', x: 0, wide: 700, tall: 500 }, 390, 844);
+    const there = px(keepIn(-420, phone, 390, 300), phone);
+    expect(there - 150 * phone.k).toBeGreaterThan(0);
+    expect(there).toBeLessThan(195);
+    // What a phone shows of a view, when the view does not say: all of it but its margin.
+    expect(phone.k).toBeCloseTo(Math.min(366 / (700 * 0.84), (422 - 76 - 844 * 0.02) / 500), 5);
+  });
+
+  it("leaves a thing that throws out of the picture, and tells of it", () => {
+    const story = fs.readFileSync(path.join(kitDir, 'Story.tsx'), 'utf8');
+    // Every Spot and every Follow holds what is inside it in the guard: two of them.
+    expect(story.match(/<Keep>\{children\}<\/Keep>/g)).toHaveLength(2);
+    const guard = story.slice(story.indexOf('class Keep'), story.indexOf('export interface SpotProps'));
+    expect(guard).toContain('getDerivedStateFromError');
+    // Told where the app's errors are read, so the check still reaches the agent of that file.
+    expect(guard).toContain('reportError(error)');
+    expect(guard).toContain('this.state.failed ? null : this.props.children');
   });
 });
 

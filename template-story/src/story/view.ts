@@ -13,10 +13,16 @@ export interface View {
   wide: number;
   /** How much must be seen above the ground. Default: 0.6 of `wide`. */
   tall?: number;
-  /** What must still be seen, from side to side, on a phone held upright. Default: 0.72 of `wide`, around the same middle. */
+  /** What must still be seen, from side to side, on a phone held upright. Default: 0.84 of `wide` (all of it but the margin), around the same middle. */
   narrow?: number;
   /** Lifts the camera: how many units above the ground it looks. Default 0: the ground lies low in the window. */
   lift?: number;
+  /**
+   * Where what travels with the reader (a `Follow`) stands while this chapter is read: this far
+   * from `x` along the way, negative to the left. Default: the Follow's own `dx`. Every Follow
+   * takes it but one that says `own`.
+   */
+  follow?: number;
   /**
    * Where the chapter's words sit on a wide window; the picture takes the rest.
    * 'left' and 'right': a column beside the subject. 'top': across the top, the subject below.
@@ -63,7 +69,7 @@ export function place(v: View, w: number, h: number): Placed {
   if (upright) {
     const cy = h * GROUND_UPRIGHT;
     const above = Math.max(40, cy - bar - h * 0.02);
-    const across = Math.max(1, Math.min(wide, v.narrow ?? wide * 0.72));
+    const across = Math.max(1, Math.min(wide, v.narrow ?? wide * 0.84));
     return { x: v.x, y, k: Math.min((w - 24) / across, above / tall), cx: w / 2, cy };
   }
   const cy = h * GROUND_WIDE;
@@ -78,14 +84,30 @@ export function place(v: View, w: number, h: number): Placed {
   return { x: v.x, y, k: Math.min(room / wide, above / tall), cx, cy };
 }
 
+/**
+ * How far from the view's point a thing that travels with the camera may keep, so that all of
+ * it stays in the window: `dx` as it was asked for, or as much of it as leaves the thing, `wide`
+ * units from side to side, a little inside the edge. A close view, or a phone, brings it in
+ * toward the middle.
+ */
+export function keepIn(dx: number, at: Placed, w: number, wide = 160): number {
+  const edge = Math.min(0.45 * w, (Math.max(0, wide) / 2) * at.k + 0.03 * w);
+  return Math.min((w - edge - at.cx) / at.k, Math.max((edge - at.cx) / at.k, dx));
+}
+
 /** The part of the way between two views that the camera rests at each end. */
 export const HOLD = 0.1;
 
 const smooth = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
 
+/** How far the camera has come between two views, 0 to 1, when the page is `part` of the way: it rests a little at each end. */
+export function glide(part: number): number {
+  return smooth(Math.min(1, Math.max(0, (part - HOLD) / (1 - 2 * HOLD))));
+}
+
 /** Between two views: `part` is 0 at the first and 1 at the second. It rests a little at each end and travels in between. */
 export function travel(a: Placed, b: Placed, part: number): Placed {
-  const t = smooth(Math.min(1, Math.max(0, (part - HOLD) / (1 - 2 * HOLD))));
+  const t = glide(part);
   return {
     x: a.x + (b.x - a.x) * t,
     y: a.y + (b.y - a.y) * t,
