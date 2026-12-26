@@ -72,6 +72,8 @@ describe('a release', () => {
     }
     expect(covers(pkg.files, 'server/dist/index.mjs')).toBe(true);
     expect(covers(pkg.files, 'template-3d/src/three/Stage.tsx')).toBe(true);
+    expect(covers(pkg.files, 'template-story/src/story/Story.tsx')).toBe(true);
+    expect(covers(pkg.files, 'template-story/src/story/fonts/ShantellSans.woff2')).toBe(true);
     expect(covers(pkg.files, 'templates/x')).toBe(false);
   });
 
@@ -86,6 +88,8 @@ describe('a release', () => {
     ['a folder the server copies from is left out of the package', 'package.json', swap('    "template-3d/",\n', ''), /template-3d\/package\.json is not in the "files"/],
     ['the changelog is left out of the package', 'package.json', swap('    "CHANGELOG.md",\n', ''), /CHANGELOG\.md is not in the "files"/],
     ['a guide the server reads is gone', 'skills/build/design-3d.md', () => null, /skills\/build\/design-3d\.md is missing/],
+    ['the story kit is left out of the package', 'package.json', swap('    "template-story/",\n', ''), /template-story\/src\/story\/index\.ts is not in the "files"/],
+    ['the story guide is gone', 'skills/build/design-story.md', () => null, /skills\/build\/design-story\.md is missing/],
     ['a script a hook runs is gone', 'hooks/mx-wake.mjs', () => null, /hooks\/mx-wake\.mjs is missing/],
     ['the changelog does not have this version', 'CHANGELOG.md', swap(`## ${pkg.version} (`, '## 0.0.1 ('), /CHANGELOG\.md has no "## /],
     ['a file was checked out with Windows line endings', 'hooks/mx-hook.mjs', (t) => t.replace(/\n/g, '\r\n'), /1 file has Windows line endings \(hooks\/mx-hook\.mjs\).*fresh clone/],

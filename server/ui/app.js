@@ -1250,6 +1250,9 @@ function placeWindow() {
   tellFrame({ type: 'scroll', y });
   // What is fixed to the window, and a scene whose camera follows the scroll, are somewhere else now.
   lookSoon(90);
+  // A picture that eases after the scroll (a scene's camera, a story's) comes to rest a little later.
+  clearTimeout(pv.rest);
+  pv.rest = setTimeout(lookSoon, 480);
 }
 
 function goScreen(path) {
@@ -1307,9 +1310,9 @@ function renderApp() {
   setHtml($('pstate'), live ? '' : previewState());
   if (!live) return;
 
-  // An app with a 3D scene is shown as a window unless I chose otherwise: its scene is fixed to the window.
+  // An app with a 3D scene, or one that is a scroll story, is shown as a window unless I chose otherwise: its picture is fixed to the window.
   if (!pv.tallChosen) {
-    const want = state?.plan?.scene3d ? 'window' : 'page';
+    const want = state?.plan?.scene3d || state?.plan?.story ? 'window' : 'page';
     if (want !== pv.tall) Object.assign(pv, { tall: want, height: 0, stale: true });
   }
   const screen = screenNow();
@@ -1574,13 +1577,32 @@ function frame(now) {
     if (h.phase === 'drag') prog = Math.min(1, (now - h.t0) / dragMs);
     // Where the pointer wants to be: along the lower part of the box, further right as the box is dragged open.
     // In a box as large as a whole screen it stays near the top left, where it can be seen.
-    let tx = r.x + Math.min(Math.max(r.w - 4, 4), Math.max(8, Math.min(r.w, 460) * (0.22 + 0.66 * prog)));
-    const ty = r.y + (r.h > 150 ? 30 : Math.min(Math.max(r.h - 2, 2), Math.max(r.h * 0.62, r.h - 14)));
-    // Pieces that are still empty sit on one line: pointers bound for the same spot stand side by side.
-    for (const other of hands.values()) {
-      if (other === h) break;
-      if (other.on && Math.abs(other.ty - ty) < 18 && Math.abs(other.tx - tx) < 46) tx = other.tx + 46;
+    // A thing of a scroll story may reach past the page's sides, or stand off to one side
+    // altogether (further along the story's way). What is seen of it is what is pointed at.
+    const side = sheetW > 0 && r.x >= sheetW ? 1 : sheetW > 0 && r.x + r.w <= 0 ? -1 : 0;
+    if (sheetW > 0 && !side) {
+      const right = Math.min(r.x + r.w, sheetW);
+      r.x = Math.max(r.x, 0);
+      r.w = Math.max(right - r.x, 2);
     }
+    let tx = r.x + Math.min(Math.max(r.w - 4, 4), Math.max(8, Math.min(r.w, 460) * (0.22 + 0.66 * prog)));
+    let ty = r.y + (r.h > 150 ? 30 : Math.min(Math.max(r.h - 2, 2), Math.max(r.h * 0.62, r.h - 14)));
+    // Off to one side: the pointer waits at that edge, those bound the same way one above
+    // another, until the page comes to it.
+    if (side) {
+      tx = side > 0 ? sheetW - 14 : 6;
+      for (const other of hands.values()) {
+        if (other === h) break;
+        if (other.on && other.side === side && Math.abs(other.ty - ty) < 24) ty = other.ty - 24;
+      }
+    } else {
+      // Pieces that are still empty sit on one line: pointers bound for the same spot stand side by side.
+      for (const other of hands.values()) {
+        if (other === h) break;
+        if (other.on && !other.side && Math.abs(other.ty - ty) < 18 && Math.abs(other.tx - tx) < 46) tx = other.tx + 46;
+      }
+    }
+    h.side = side;
     h.tx = tx;
     h.ty = ty;
     if (!h.placed || still) {
@@ -1605,7 +1627,7 @@ function frame(now) {
     if (drawn !== h.drawn) h.cur.style.transform = h.drawn = drawn;
     h.cur.classList.add('on');
     h.cur.classList.toggle('flip', h.x > sheetW - 70);
-    const open = h.phase === 'drag' || h.phase === 'flash';
+    const open = !side && (h.phase === 'drag' || h.phase === 'flash');
     h.sel.classList.toggle('on', open);
     h.sel.classList.toggle('fl', h.phase === 'flash');
     if (open) {
@@ -1615,11 +1637,13 @@ function frame(now) {
       s.width = `${(r.w * grow).toFixed(1)}px`;
       s.height = `${(r.h * Math.min(1, 0.35 + grow)).toFixed(1)}px`;
     }
-    h.reg.classList.toggle('on', Boolean(h.area));
-    if (h.area) {
+    h.reg.classList.toggle('on', Boolean(h.area) && !side);
+    if (h.area && !side) {
       const s = h.reg.style;
-      s.transform = `translate(${(h.area[0] * z).toFixed(1)}px,${(h.area[1] * z).toFixed(1)}px)`;
-      s.width = `${(h.area[2] * z).toFixed(1)}px`;
+      const left = sheetW > 0 ? Math.max(h.area[0] * z, 0) : h.area[0] * z;
+      const right = sheetW > 0 ? Math.min((h.area[0] + h.area[2]) * z, sheetW) : (h.area[0] + h.area[2]) * z;
+      s.transform = `translate(${left.toFixed(1)}px,${(h.area[1] * z).toFixed(1)}px)`;
+      s.width = `${Math.max(right - left, 0).toFixed(1)}px`;
       s.height = `${(h.area[3] * z).toFixed(1)}px`;
     }
   }
@@ -1723,6 +1747,8 @@ function drawMap() {
     const piece = state.pieces.findLast((p) => p.file === file);
     const busy = piece && (piece.status === 'building' || piece.status === 'polishing') ? piece.agent : (state.tasks.find((t) => t.status === 'working' && t.file === file && (t.agent ?? 0) > 0)?.agent ?? 0);
     el.className = `mp${busy ? ` on a${busy}` : piece?.status === 'done' ? ' fin' : ''}`;
+    // What stands off to one side of the page (further along a scroll story's way) is not on this map.
+    el.hidden = b[0] * z >= W || (b[0] + b[2]) * z <= 0;
     el.style.transform = `translate(${(b[0] * z * s).toFixed(1)}px,${(b[1] * z * s).toFixed(1)}px)`;
     el.style.width = `${Math.max(2, b[2] * z * s).toFixed(1)}px`;
     el.style.height = `${Math.max(2, b[3] * z * s - 1).toFixed(1)}px`;
@@ -2224,6 +2250,9 @@ function syncPins() {
     if (p.done && since < PIN_FADE_MS) again = Math.max(again, PIN_FADE_MS - since + 50);
     p.el.className = `pin${p.done ? ' done' : ''}${p.done && since >= PIN_FADE_MS ? ' faded' : ''}${ui.hotMemo === t.id ? ' show' : ''}`;
     p.el.style.transform = `translate(${p.x.toFixed(1)}px,${p.y.toFixed(1)}px)`;
+    // On a thing that stands off to one side of the page (further along a scroll story's way), there is nowhere to put it.
+    const sheetW = $('page').clientWidth;
+    p.el.hidden = sheetW > 0 && (box[0] * z >= sheetW || (box[0] + box[2]) * z <= 0);
     const face = p.done ? 'done' : String(numbers.get(t.id));
     if (p.el.dataset.face !== face) {
       p.el.dataset.face = face;

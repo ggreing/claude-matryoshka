@@ -135,7 +135,7 @@
 
 请把这个对比看作方向，而不是比例：每种条件 6 次和 9 次。在这么小的任务上，原生 Claude Code 不仅更便宜，也更快（全程 1.7 分钟对 3.1 分钟）。模拟用户看到后立刻回答，所以人查看并写下请求的时间不在这些数字里。原生 Claude Code 不会得到开始提问的回答。新的 12 次运行中有一次被判定器的错误破坏，只计入其中真实的 1 个请求（核对方法见 bench 文档）。之前的任务单独列出，是因为产品是在看到它们的结果之后修改的。那里的第一次测量结果相反（14 对 10）：开始时的三个问题虽然问了，但回答只传给了代理，没有传给决定规划和外观的会话。
 
-自动化测试：244 个（`npm run check`），包括由脚本驱动的 10 个智能体通过 MCP 操作打包后的服务器，以及在真实浏览器中打开工作台的测试。另有 50 个基准测试框架的测试单独运行。
+自动化测试：255 个（`npm run check`），包括由脚本驱动的 10 个智能体通过 MCP 操作打包后的服务器，以及在真实浏览器中打开工作台的测试。另有 50 个基准测试框架的测试单独运行。
 
 ## 快速开始
 
@@ -231,4 +231,4 @@ claude --plugin-dir /path/to/this/checkout   # 用这个目录代替已安装的
 
 MIT，见 [LICENSE](LICENSE)。
 
-智能体遵循的设计指南 [skills/build/design.md](skills/build/design.md) 改编自 Damir Sokolovsky 的 [unslop](https://github.com/heydamir/unslop)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可。应用模板附带 Pretendard、Geist、Instrument、Newsreader、Space Grotesk、Noto Sans 字体（SIL Open Font License 1.1）和 Lucide 图标（ISC）。
+智能体遵循的设计指南 [skills/build/design.md](skills/build/design.md) 改编自 Damir Sokolovsky 的 [unslop](https://github.com/heydamir/unslop)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可。应用模板附带 Pretendard、Geist、Instrument、Newsreader、Space Grotesk、Noto Sans 字体，滚动故事套件附带 Bricolage Grotesque 和 Shantell Sans 字体（均为 SIL Open Font License 1.1），以及 Lucide 图标（ISC）。

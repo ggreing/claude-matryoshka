@@ -135,7 +135,7 @@
 
 この比較は、割合ではなく方向として読んでください。条件ごとに 6 回と 9 回です。これほど小さな課題では、素の Claude Code のほうが安いだけでなく速くもあります（最後まで 1.7 分に対して 3.1 分）。シミュレーションユーザーは見た瞬間に答えるので、人が確認して依頼を書く時間はこの数字に入っていません。素の Claude Code は開始時の質問の答えを受け取りません。新しい 12 回のうち 1 回は判定器の誤りで台無しになったため、本物だった依頼 1 件だけを数えました（確認の方法は bench の文書にあります）。以前の課題を分けて載せているのは、その結果を見て製品を直したからです。そこでの最初の測定は逆の結果でした（14 対 10）。開始時の質問はしていたものの、その答えが代理人にだけ届き、企画とデザインを決めるセッションには渡っていませんでした。
 
-自動テスト：244 件（`npm run check`）。スクリプトで動く 10 人のエージェントがバンドル済みサーバーを MCP で動かし、ワークスペースを実際のブラウザで開くテストを含みます。ベンチマークハーネスのテスト 50 件は別に実行します。
+自動テスト：255 件（`npm run check`）。スクリプトで動く 10 人のエージェントがバンドル済みサーバーを MCP で動かし、ワークスペースを実際のブラウザで開くテストを含みます。ベンチマークハーネスのテスト 50 件は別に実行します。
 
 ## はじめかた
 
@@ -231,4 +231,4 @@ claude --plugin-dir /path/to/this/checkout   # インストール済みプラグ
 
 MIT。[LICENSE](LICENSE) を参照。
 
-エージェントが従うデザインガイド [skills/build/design.md](skills/build/design.md) は、Damir Sokolovsky の [unslop](https://github.com/heydamir/unslop) を改変したもので、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) に従います。アプリのテンプレートには Pretendard、Geist、Instrument、Newsreader、Space Grotesk、Noto Sans のフォント（SIL Open Font License 1.1）と Lucide アイコン（ISC）が入っています。
+エージェントが従うデザインガイド [skills/build/design.md](skills/build/design.md) は、Damir Sokolovsky の [unslop](https://github.com/heydamir/unslop) を改変したもので、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) に従います。アプリのテンプレートには Pretendard、Geist、Instrument、Newsreader、Space Grotesk、Noto Sans のフォント、スクロールストーリーのキットには Bricolage Grotesque と Shantell Sans のフォント（いずれも SIL Open Font License 1.1）、そして Lucide アイコン（ISC）が入っています。

@@ -26,6 +26,7 @@ const ALWAYS = [
   'template/package.json',
   'template-backend/backend/main.ts',
   'template-3d/package.json',
+  'template-story/src/story/index.ts',
 ];
 
 /** Whether a package's list of files takes this one in. */

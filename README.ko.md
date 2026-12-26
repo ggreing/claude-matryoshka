@@ -135,7 +135,7 @@
 
 이 비교는 비율이 아니라 방향으로 읽어 주세요. 조건마다 6판과 9판입니다. 이만큼 작은 과제에서는 그냥 Claude Code가 더 싸고 더 빠르기도 합니다(끝까지 1.7분 대 3.1분). 시뮬레이션 사용자는 보는 즉시 답하므로, 사람이 살펴보고 요청을 쓰는 시간은 이 숫자에 없습니다. 그냥 Claude Code는 시작 질문의 답을 받지 않습니다. 새로 돌린 12판 가운데 한 판은 판정기의 실수로 망가져서, 진짜였던 요청 1건만 셌습니다(확인한 방법은 bench 문서에 있습니다). 앞서 잰 과제를 따로 적은 것은 그 결과를 보고 제품을 고쳤기 때문입니다. 거기서의 첫 측정은 반대였습니다(14 대 10). 시작 질문을 묻기는 했지만, 답이 대리인에게만 가고 기획과 디자인을 정하는 세션에는 전달되지 않았습니다.
 
-자동 테스트: 244개(`npm run check`). 대본대로 움직이는 에이전트 10명이 번들된 서버를 MCP로 몰고, 작업 화면을 실제 브라우저로 띄우는 시험을 포함합니다. 벤치마크 하네스 시험 50개는 따로 돕니다.
+자동 테스트: 255개(`npm run check`). 대본대로 움직이는 에이전트 10명이 번들된 서버를 MCP로 몰고, 작업 화면을 실제 브라우저로 띄우는 시험을 포함합니다. 벤치마크 하네스 시험 50개는 따로 돕니다.
 
 ## 시작하기
 
@@ -231,4 +231,4 @@ claude --plugin-dir /path/to/this/checkout   # 설치한 플러그인 대신 이
 
 MIT. [LICENSE](LICENSE) 참고.
 
-에이전트가 따르는 디자인 가이드 [skills/build/design.md](skills/build/design.md)는 Damir Sokolovsky의 [unslop](https://github.com/heydamir/unslop)을 고쳐 쓴 것으로 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)을 따릅니다. 앱 템플릿에는 Pretendard, Geist, Instrument, Newsreader, Space Grotesk, Noto Sans 글꼴(SIL Open Font License 1.1)과 Lucide 아이콘(ISC)이 들어 있습니다.
+에이전트가 따르는 디자인 가이드 [skills/build/design.md](skills/build/design.md)는 Damir Sokolovsky의 [unslop](https://github.com/heydamir/unslop)을 고쳐 쓴 것으로 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)을 따릅니다. 앱 템플릿에는 Pretendard, Geist, Instrument, Newsreader, Space Grotesk, Noto Sans 글꼴이, 스크롤 이야기 키트에는 Bricolage Grotesque와 Shantell Sans 글꼴이 들어 있고(모두 SIL Open Font License 1.1), Lucide 아이콘(ISC)도 들어 있습니다.

@@ -42,6 +42,7 @@ const preview =
         templateDir: path.resolve(here, '../../template'),
         backendTemplateDir: path.resolve(here, '../../template-backend'),
         sceneTemplateDir: path.resolve(here, '../../template-3d'),
+        storyTemplateDir: path.resolve(here, '../../template-story'),
         runner: path.resolve(here, '../preview/runner.mjs'),
         workspace: async () => new URL((await startUi()).url).origin,
         // A file that does not build is watched; it becomes a check task if it stays that way.
@@ -79,7 +80,12 @@ registerTools(server, {
   ensureUi: async () => (await startUi()).url,
   openBrowser: (url) => openWorkspace(url),
   ...(preview
-    ? { beginPreview: (options: { backend: boolean; scene: boolean }) => preview.begin(options), addBackend: () => preview.addBackend(), addScene: () => preview.addScene() }
+    ? {
+        beginPreview: (options: { backend: boolean; scene: boolean; story: boolean }) => preview.begin(options),
+        addBackend: () => preview.addBackend(),
+        addScene: () => preview.addScene(),
+        addStory: () => preview.addStory(),
+      }
     : {}),
   ...(trace ? { trace } : {}),
   // Read when asked, from the plugin's own folder: the agents never have to open a file outside the project.
@@ -93,6 +99,13 @@ registerTools(server, {
   sceneGuide: () => {
     try {
       return fs.readFileSync(path.resolve(here, '../../skills/build/design-3d.md'), 'utf8');
+    } catch {
+      return '';
+    }
+  },
+  storyGuide: () => {
+    try {
+      return fs.readFileSync(path.resolve(here, '../../skills/build/design-story.md'), 'utf8');
     } catch {
       return '';
     }

@@ -931,6 +931,166 @@ describe.skipIf(!playwright)('the app in the workspace', () => {
     expect(problems.filter((line) => !/draft is not defined|error occurred in|error boundary|Failed to load resource|Internal Server Error|\[vite\]|Transform failed|Failed to fetch dynamically|Failed to reload/i.test(line))).toEqual([]);
   }, 180_000);
 
+  it('shows a scroll story in a window: a drawn thing is a thing to press, and the pointer of one further along waits at the edge', async (ctx) => {
+    const sc = await real(ctx, { agents: 3, until: 'plan', story: true });
+    const p = sc.project;
+    const abs = (file: string) => path.join(sc.dir, file);
+    p.setStage('design');
+    p.addPieces(
+      'design',
+      '홈',
+      [
+        { name: '헛간', file: 'src/tale/Shed.tsx', brief: 'x' },
+        { name: '가로등', file: 'src/tale/Lamp.tsx', brief: 'x' },
+        { name: '방앗간', file: 'src/tale/Mill.tsx', brief: 'x' },
+      ],
+      { shared: 'x' },
+    );
+    for (const n of [1, 2]) {
+      p.bindAgent(`id-${n}`, n);
+      p.join(n);
+      expect(p.nextTask(n)).toMatchObject({ kind: 'piece' });
+    }
+    const base = p.snapshot().tasks.length;
+    const memos = () => p.snapshot().tasks.slice(base);
+    const page = await open();
+    await page.waitForSelector('.tab.scr[data-path="/"][aria-selected="true"]', { timeout: 60_000 });
+    await expect.poll(() => app(page).locator('h1').textContent()).toBe('헛간을 나섭니다');
+
+    // The plan says the app is a story, so it is shown as a window: the picture is fixed to it.
+    await expect.poll(() => page.getAttribute('[data-tall="window"]', 'aria-pressed')).toBe('true');
+    await expect.poll(() => page.evaluate(() => document.getElementById('page')!.classList.contains('window'))).toBe(true);
+    const sheet = () =>
+      page.evaluate(() => {
+        const r = document.getElementById('page')!.getBoundingClientRect();
+        return { x: r.left, y: r.top, w: r.width, h: r.height };
+      });
+    /** Where something drawn over the app is, in the sheet's own pixels. */
+    const over = (selector: string): Promise<{ x: number; y: number; w: number; h: number } | null> =>
+      page.evaluate((sel: string) => {
+        const el = document.querySelector(sel) as HTMLElement | null;
+        if (!el || (el.matches('.cur, .sel, .reg') && !el.classList.contains('on'))) return null;
+        const s = document.getElementById('page')!.getBoundingClientRect();
+        const r = el.getBoundingClientRect();
+        return { x: r.left - s.left, y: r.top - s.top, w: r.width, h: r.height };
+      }, selector);
+    /** Where a drawn thing is in the frame, in the sheet's pixels (the frame is scaled). */
+    const inSheet = async (locator: any) => {
+      const z = (await layout(page)).z;
+      const top = await page.evaluate(() => Number(/translateY\(([\d.]+)px\)/.exec((document.querySelector('#page iframe') as HTMLElement).style.transform)?.[1] ?? 0));
+      const r = await locator.evaluate((el: Element) => {
+        const b = el.getBoundingClientRect();
+        return { x: b.left, y: b.top, w: b.width, h: b.height };
+      });
+      return { x: r.x * z, y: r.y * z + top, w: r.w * z, h: r.h * z };
+    };
+    const shed = app(page).locator('g[aria-label="헛간"]');
+    const lamp = app(page).locator('g[aria-label="가로등"]');
+
+    // Agent 1 builds the shed, which is in the picture: its pointer is on it.
+    await page.waitForSelector('#ov .cur.a1.on');
+    await page.waitForSelector('#ov .cur.a2.on');
+    const width = (await sheet()).w;
+    await expect
+      .poll(async () => {
+        const at = await over('#ov .cur.a1');
+        const box = await inSheet(shed);
+        return Boolean(at && at.x > box.x - 4 && at.x < box.x + box.w + 4 && at.y > box.y - 4 && at.y < box.y + box.h + 8);
+      })
+      .toBe(true);
+    // Agent 2 builds the lamp at the end of the way, far off to the right: its pointer waits at that edge, with no box.
+    expect((await inSheet(lamp)).x).toBeGreaterThan(width);
+    await expect.poll(async () => Math.round(width - ((await over('#ov .cur.a2'))?.x ?? 0))).toBeLessThanOrEqual(16);
+    expect(await page.locator('#ov .sel.a2.on, #ov .reg.a2.on').count()).toBe(0);
+    expect(await page.locator('#away .aw').count()).toBe(0);
+    expect(await wide(page)).toBe(false);
+    await shot(page, 'story-window');
+
+    // A drawing put together from several files is taken by its parts. The door is a group of the shed's file.
+    const door = app(page).locator('g[aria-label="헛간 문"]');
+    await door.locator('rect').hover();
+    await page.waitForSelector('#mk .hov');
+    expect(await page.textContent('#mk .hov-l')).toBe('그림 · 헛간 문');
+    const outline = (await over('#mk .hov'))!;
+    const doorBox = await inSheet(door);
+    for (const k of ['x', 'y', 'w', 'h'] as const) expect(Math.abs(outline[k] - doorBox[k]), k).toBeLessThan(3);
+    await door.locator('rect').click();
+    await page.waitForSelector('#mk .pop textarea:focus');
+    expect(await page.textContent('#mk .pop-h b')).toBe('그림 · 헛간 문');
+    await page.fill('#mk .pop textarea', '문을 초록색으로 해 주세요');
+    await page.press('#mk .pop textarea', 'Enter');
+    await expect.poll(() => memos().length).toBe(1);
+    await page.waitForSelector(`#mk .pin[data-pin="${memos()[0]!.id}"]`);
+    expect(memos()[0]!.anchor).toMatchObject({ tag: 'g', text: '헛간 문' });
+    expect(memos()[0]!.anchor!.source).toMatch(/^src\/tale\/Shed\.tsx:\d+:\d+$/);
+    // It is the shed's memo: the agent that builds the shed gets it.
+    expect(memos()[0]).toMatchObject({ file: 'src/tale/Shed.tsx', for: 'agent' });
+    // A shape that stands by itself in the thing's file is the whole thing.
+    await shed.locator('> path').hover();
+    await expect.poll(() => page.textContent('#mk .hov-l')).toBe('그림 · 헛간');
+    // What the kit draws for the screen (the ground) is the screen's, where it was put.
+    await app(page).locator('.story-ground > rect').nth(1).hover({ position: { x: 300, y: 40 } });
+    await expect.poll(() => page.textContent('#mk .hov-l')).toBe('그림');
+    await shot(page, 'story-press');
+    // The empty sky is the picture as a whole, and the picture is the kit's: a memo there is the Worker's.
+    await app(page).locator('.story-sky').hover({ position: { x: 640, y: 120 } });
+    await expect.poll(() => page.textContent('#mk .hov-l')).toContain('그림 · 수레가 헛간에서');
+    await app(page).locator('.story-sky').click({ position: { x: 640, y: 120 } });
+    await page.waitForSelector('#mk .pop textarea:focus');
+    await page.fill('#mk .pop textarea', '하늘을 조금 더 밝게 해 주세요');
+    await page.press('#mk .pop textarea', 'Enter');
+    await expect.poll(() => memos().length).toBe(2);
+    expect(memos()[1]).toMatchObject({ file: 'src/story/Story.tsx', for: 'worker' });
+    expect(memos()[1]!.anchor).toMatchObject({ tag: 'svg' });
+
+    // Down the page the camera travels: the lamp comes into the picture, and its pointer goes to it.
+    await page.evaluate(() => {
+      const well = document.getElementById('well')!;
+      well.scrollTop = well.scrollHeight;
+    });
+    await expect.poll(async () => (await inSheet(lamp)).x, { timeout: 10_000 }).toBeLessThan(width - 40);
+    await expect
+      .poll(async () => {
+        const at = await over('#ov .cur.a2');
+        const box = await inSheet(lamp);
+        return Boolean(at && at.x > box.x - 6 && at.x < box.x + box.w + 6);
+      }, { timeout: 10_000 })
+      .toBe(true);
+    // And the shed is behind now, off to the left: agent 1's pointer waits at that edge,
+    // and the number of the memo on its door is put away with it. The one on the sky stays.
+    await expect.poll(async () => Math.round((await over('#ov .cur.a1'))?.x ?? 999)).toBeLessThanOrEqual(8);
+    await expect.poll(() => page.locator(`#mk .pin[data-pin="${memos()[0]!.id}"]`).isHidden()).toBe(true);
+    expect(await page.locator(`#mk .pin[data-pin="${memos()[1]!.id}"]`).isVisible()).toBe(true);
+    await shot(page, 'story-end');
+
+    // A save is drawn in where the thing stands: what is added fades in, in its place.
+    await page.evaluate(() => {
+      (window as any).drawings = [];
+      addEventListener('message', (e) => e.data?.type === 'drawing' && (window as any).drawings.push({ ...e.data }));
+    });
+    const before = fs.readFileSync(abs('src/tale/Lamp.tsx'), 'utf8');
+    p.hookPreEdit('id-2', abs('src/tale/Lamp.tsx'));
+    fs.writeFileSync(abs('src/tale/Lamp.tsx'), before.replace('    </g>\n  );', '      <g aria-label="나방" data-new="1"><circle cx="60" cy="-360" r="8" fill="#161615" /><circle cx="78" cy="-384" r="6" fill="#161615" /></g>\n    </g>\n  );'));
+    p.hookPostEdit('id-2', abs('src/tale/Lamp.tsx'));
+    await expect.poll(() => app(page).locator('[data-new] circle').count(), { timeout: 10_000 }).toBe(2);
+    const drawings = (): Promise<{ file: string; box: number[]; done: boolean }[]> => page.evaluate(() => (window as any).drawings);
+    await expect.poll(async () => (await drawings()).at(-1)?.done ?? false, { timeout: 10_000 }).toBe(true);
+    const z = (await layout(page)).z;
+    const lampNow = await lamp.evaluate((el: Element) => {
+      const b = el.getBoundingClientRect();
+      return { x: b.left, w: b.width };
+    });
+    // Each was drawn near the lamp, not at the corner of the picture where an animated transform would have thrown it.
+    for (const d of await drawings()) {
+      expect(d.file).toBe('src/tale/Lamp.tsx');
+      expect(d.box[0]!).toBeGreaterThan(lampNow.x - 20);
+      expect(d.box[0]!).toBeLessThan(lampNow.x + lampNow.w + 120);
+    }
+    expect(z).toBeGreaterThan(0);
+    await expect.poll(() => app(page).locator('[data-mx-wait], [data-mx-in]').count()).toBe(0);
+    expect(problems).toEqual([]);
+  }, 180_000);
+
   it('says so when part of the page follows the window height, and does not grow without end', async (ctx) => {
     const sc = await real(ctx);
     const file = path.join(sc.dir, 'src/bakery/Mine.tsx');

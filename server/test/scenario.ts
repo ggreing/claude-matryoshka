@@ -28,6 +28,7 @@ export const templateDir = path.join(root, 'template');
 export const runner = path.join(root, 'server/preview/runner.mjs');
 export const backendTemplateDir = path.join(root, 'template-backend');
 export const sceneTemplateDir = path.join(root, 'template-3d');
+export const storyTemplateDir = path.join(root, 'template-story');
 
 /** The bakery's server, as the plan says it (with `backend`). */
 export const BACKEND_PLAN = {
@@ -98,6 +99,8 @@ export async function scene(
     checks?: number;
     /** With a real app: the app has a server (the plan has an API), and it is built already. */
     backend?: boolean;
+    /** With a real app: the app is a scroll story (the plan says so), a short one that is drawn already. */
+    story?: boolean;
   } = {},
 ): Promise<Scene> {
   const agents = opts.agents ?? 10;
@@ -149,6 +152,7 @@ export async function scene(
         { quote: '사장님이 품절을 표시', reflectedAs: '관리 화면: 품절 처리' },
       ],
       ...(opts.backend ? BACKEND_PLAN : {}),
+      ...(opts.story ? { story: true } : {}),
     });
     at(52);
     const memo = project.addMemo('예약 마감 시간도 보여 주세요', { label: '기획서 › 넣을 것 › 날짜와 빵을 골라 예약하기' });
@@ -269,6 +273,7 @@ export async function scene(
           },
           ...(opts.modules ? { install: linkModules(opts.modules) } : {}),
           backendTemplateDir,
+          storyTemplateDir,
           onApi: (word) => project.apiSaid(word),
         })
       : opts.app === 'fake'
@@ -276,9 +281,10 @@ export async function scene(
         : null;
   http = await startHttp(project, { uiDir: path.resolve(import.meta.dirname, '../ui'), ...(preview ? { preview } : {}) });
   if (preview instanceof Preview) {
-    preview.begin({ backend: opts.backend === true });
-    // What the Worker and the agents would have written by now: four screens of a small app.
-    fs.cpSync(path.join(import.meta.dirname, 'fixtures/bakery'), path.join(dir, 'src'), { recursive: true });
+    preview.begin({ backend: opts.backend === true, story: opts.story === true });
+    // What the Worker and the agents would have written by now: four screens of a small app,
+    // or one long page over a drawn picture.
+    fs.cpSync(path.join(import.meta.dirname, opts.story ? 'fixtures/story' : 'fixtures/bakery'), path.join(dir, 'src'), { recursive: true });
     // And its server: the shared files, two routes, and the screens that use them.
     if (opts.backend) fs.cpSync(path.join(import.meta.dirname, 'fixtures/bakery-server'), dir, { recursive: true });
   }

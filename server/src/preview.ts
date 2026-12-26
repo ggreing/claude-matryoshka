@@ -87,6 +87,8 @@ export interface PreviewOptions {
   backendTemplateDir?: string;
   /** The starting files of an app with a 3D scene, with a package.json and lockfile that add its packages to the template's. */
   sceneTemplateDir?: string;
+  /** The starting files of an app that is a scroll story: the story kit, which needs no packages of its own. */
+  storyTemplateDir?: string;
   onApi?: (word: ApiWord) => void;
 }
 
@@ -182,11 +184,12 @@ export class Preview extends EventEmitter {
    * Called when building begins. Puts the template in place at once (so the Worker can build on
    * its files right away) and starts the rest in the background. Returns the files it added.
    */
-  begin(options: { backend?: boolean; scene?: boolean } = {}): string[] {
+  begin(options: { backend?: boolean; scene?: boolean; story?: boolean } = {}): string[] {
     let copied: string[] = [];
     try {
       copied = this.copyTemplate();
       if (options.scene) copied = [...new Set([...copied, ...this.addScene()])];
+      if (options.story) copied = [...copied, ...this.addStory()];
       if (options.backend) copied = [...copied, ...this.addBackend()];
     } catch (err) {
       this.fail('start', `Could not copy the app template: ${message(err)}`);
@@ -242,6 +245,19 @@ export class Preview extends EventEmitter {
       void this.stop().then(() => this.start());
     }
     return [...changed, ...copied].sort();
+  }
+
+  /**
+   * The app is a story told by the scroll: put the story kit in place (once; files that are
+   * there already are kept). The kit is plain React and CSS with two font files, so nothing
+   * is installed and the app keeps running. Returns the files it added.
+   */
+  addStory(): string[] {
+    const { projectDir, storyTemplateDir } = this.opts;
+    if (!storyTemplateDir) return [];
+    const pkg = readJson(path.join(projectDir, 'package.json'));
+    if (!pkg || !dependsOn(pkg, 'react')) return [];
+    return copyTree(storyTemplateDir, projectDir);
   }
 
   /** Install if needed and bring the dev server up. Does nothing while that is already under way or done. */

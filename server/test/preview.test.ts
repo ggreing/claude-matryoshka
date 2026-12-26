@@ -7,7 +7,7 @@ import { startHttp } from '../src/http.js';
 import { appBrowserCandidates, findAppBrowser, openMode, tabCommand } from '../src/open.js';
 import { nodeRunsVite, Preview, type PreviewOptions, type PreviewSnapshot } from '../src/preview.js';
 import { Project } from '../src/store.js';
-import { FakePreview, sceneTemplateDir, templateDir } from './scenario.js';
+import { FakePreview, sceneTemplateDir, storyTemplateDir, templateDir } from './scenario.js';
 import { parseAst } from 'vite';
 // @ts-expect-error plain JS module without types
 import { bridgeSource, mark, prepared } from '../preview/runner.mjs';
@@ -325,6 +325,48 @@ describe('the app preview', () => {
     expect(third.preview.addScene()).toEqual([]);
     expect(JSON.parse(fs.readFileSync(path.join(own, 'package.json'), 'utf8')).dependencies.three).toBeUndefined();
     expect(fs.existsSync(path.join(own, 'src/three'))).toBe(false);
+  });
+
+  it('adds the kit of a scroll story without installing anything again, and only to a React project', async () => {
+    // The kit needs no package of its own: the story template is files only.
+    expect(fs.readdirSync(storyTemplateDir)).toEqual(['src']);
+    const kit = ['Story.tsx', 'clock.ts', 'index.ts', 'ink.tsx', 'motion.ts', 'page.tsx', 'story.css', 'view.ts'].map((f) => `src/story/${f}`);
+    const fonts = ['BricolageGrotesque-OFL.txt', 'BricolageGrotesque.woff2', 'ShantellSans-OFL.txt', 'ShantellSans.woff2'].map((f) => `src/story/fonts/${f}`);
+
+    // From the start: the files are there when begin() returns, beside the template's.
+    const dir = folder();
+    const { preview } = make(dir, { storyTemplateDir });
+    const added = preview.begin({ story: true });
+    for (const file of [...kit, ...fonts, 'package.json', 'src/main.tsx']) expect(added, file).toContain(file);
+    expect(fs.readFileSync(path.join(dir, 'src/story/fonts/ShantellSans.woff2')).equals(fs.readFileSync(path.join(storyTemplateDir, 'src/story/fonts/ShantellSans.woff2')))).toBe(true);
+    expect(fs.readFileSync(path.join(dir, 'package.json'), 'utf8')).toBe(fs.readFileSync(path.join(templateDir, 'package.json'), 'utf8'));
+    await until(preview, 'ready');
+    expect(lines(dir, 'installs.log')).toEqual(['ok']);
+    // Asking again adds nothing.
+    expect(preview.addStory()).toEqual([]);
+
+    // Later, in an app that is already up: only the files come, and the app stays up.
+    const late = folder();
+    const second = make(late, { storyTemplateDir });
+    expect(second.preview.begin().some((f) => f.startsWith('src/story/'))).toBe(false);
+    await until(second.preview, 'ready');
+    expect(second.preview.addStory()).toEqual([...kit, ...fonts].sort());
+    expect(second.preview.snapshot().status).toBe('ready');
+    expect(lines(late, 'installs.log')).toEqual(['ok']);
+    expect(second.seen.filter((status) => status === 'installing')).toHaveLength(1);
+
+    // A file of the kit that is there already (the Worker changed it) is kept.
+    fs.writeFileSync(path.join(late, 'src/story/view.ts'), '// mine\n');
+    fs.rmSync(path.join(late, 'src/story/ink.tsx'));
+    expect(second.preview.addStory()).toEqual(['src/story/ink.tsx']);
+    expect(fs.readFileSync(path.join(late, 'src/story/view.ts'), 'utf8')).toBe('// mine\n');
+
+    // A project that is not a React app is left as it is, and so is one where the kit was not given.
+    const own = folder();
+    fs.writeFileSync(path.join(own, 'package.json'), JSON.stringify({ name: 'mine', dependencies: { vite: '6.0.0', vue: '3.0.0' } }));
+    expect(make(own, { storyTemplateDir }).preview.addStory()).toEqual([]);
+    expect(fs.existsSync(path.join(own, 'src/story'))).toBe(false);
+    expect(make(folder()).preview.begin({ story: true }).some((f) => f.startsWith('src/story/'))).toBe(false);
   });
 
   it('never writes over what is already in the folder', async () => {

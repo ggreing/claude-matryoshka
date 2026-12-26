@@ -92,6 +92,8 @@ export interface Plan {
   api?: ApiRoute[];
   /** The app draws a 3D scene (three.js): its packages and the scene's starting files are put in place. */
   scene3d?: boolean;
+  /** The app is a story told by the scroll: one drawn picture behind the page, whose camera the scroll moves. The story kit is put in place. */
+  story?: boolean;
 }
 
 export interface ApiRoute {
@@ -113,6 +115,8 @@ export const WORKER_FILES = [
   'src/api/contract.ts', 'src/api/client.ts', 'src/api/http.ts', 'backend/main.ts', 'backend/db.ts', 'backend/schema.sql', 'backend/seed.ts',
   // The kit every piece of a 3D scene is built from.
   'src/three/index.ts', 'src/three/Stage.tsx', 'src/three/scroll.tsx', 'src/three/materials.tsx', 'src/three/parts.tsx', 'src/three/shapes.ts', 'src/three/motion.ts', 'src/three/where.ts', 'src/three/page.tsx', 'src/three/page.css',
+  // The kit every piece of a scroll story is built from.
+  'src/story/index.ts', 'src/story/Story.tsx', 'src/story/clock.ts', 'src/story/view.ts', 'src/story/motion.ts', 'src/story/ink.tsx', 'src/story/page.tsx', 'src/story/story.css',
 ] as const;
 
 export type PieceStatus = 'waiting' | 'building' | 'done' | 'polishing';

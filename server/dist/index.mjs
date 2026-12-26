@@ -36736,7 +36736,16 @@ var WORKER_FILES = [
   "src/three/motion.ts",
   "src/three/where.ts",
   "src/three/page.tsx",
-  "src/three/page.css"
+  "src/three/page.css",
+  // The kit every piece of a scroll story is built from.
+  "src/story/index.ts",
+  "src/story/Story.tsx",
+  "src/story/clock.ts",
+  "src/story/view.ts",
+  "src/story/motion.ts",
+  "src/story/ink.tsx",
+  "src/story/page.tsx",
+  "src/story/story.css"
 ];
 
 // server/src/record.ts
@@ -39056,6 +39065,7 @@ var Preview = class extends EventEmitter2 {
     try {
       copied = this.copyTemplate();
       if (options.scene) copied = [.../* @__PURE__ */ new Set([...copied, ...this.addScene()])];
+      if (options.story) copied = [...copied, ...this.addStory()];
       if (options.backend) copied = [...copied, ...this.addBackend()];
     } catch (err) {
       this.fail("start", `Could not copy the app template: ${message(err)}`);
@@ -39109,6 +39119,18 @@ var Preview = class extends EventEmitter2 {
       void this.stop().then(() => this.start());
     }
     return [...changed, ...copied].sort();
+  }
+  /**
+   * The app is a story told by the scroll: put the story kit in place (once; files that are
+   * there already are kept). The kit is plain React and CSS with two font files, so nothing
+   * is installed and the app keeps running. Returns the files it added.
+   */
+  addStory() {
+    const { projectDir: projectDir2, storyTemplateDir } = this.opts;
+    if (!storyTemplateDir) return [];
+    const pkg = readJson2(path5.join(projectDir2, "package.json"));
+    if (!pkg || !dependsOn(pkg, "react")) return [];
+    return copyTree(storyTemplateDir, projectDir2);
   }
   /** Install if needed and bring the dev server up. Does nothing while that is already under way or done. */
   start() {
@@ -39518,6 +39540,12 @@ function sceneBuildingPart(guide) {
   return at < 0 ? guide : guide.slice(at);
 }
 var SCENE_NOTE = "The plan has a 3D scene, so its packages (three, @react-three/fiber, @react-three/postprocessing) and a scene kit are in place: src/three/ (Stage, CameraPath and scroll helpers, materials, parts, shapes, and Chapter, Bar and Reveal for the page over the scene). Only you may edit src/three/. The scene is built from that kit: read design_guide_3d before the tokens.";
+function storyBuildingPart(guide) {
+  const at = guide.indexOf("## Building a piece of the story");
+  return at < 0 ? guide : guide.slice(at);
+}
+var STORY_NOTE = "The plan is a scroll story, so the story kit is in place: src/story/ (Story, Spot and Follow for the drawn world, the scroll clock and motion helpers, drawing parts, and Chapter, Bar, Reveal and Way for the page over the picture), with two fonts of its own. It needs no packages. Only you may edit src/story/. The story is built from that kit: read design_guide_story before the tokens.";
+var isStory = (plan) => plan?.story === true && plan.scene3d !== true;
 var agentNo = external_exports.number().int().min(1).max(MAX_AGENTS).describe("Your agent number, as given in the message that started you.");
 var timeoutSec = external_exports.number().int().min(1).optional().describe("How long this call may block. Default and maximum: 100.");
 var ANSWERS_NOTE = "user_answers is what the user chose at the start, and it is what they asked for. `mood` picks the row of the table in the design guide, and the look stays inside that row. `feature_scope` says how much to build.";
@@ -39746,7 +39774,10 @@ function registerTools(plain, ctx) {
             screens: external_exports.array(external_exports.string()).optional().describe("The screens that use it.")
           })
         ).max(40).optional().describe("Only when the app has a server: each endpoint. Leave it out for an app that keeps everything in the browser."),
-        scene3d: external_exports.boolean().optional().describe("true only when the user asked for 3D: a 3D scene, WebGL, an interactive or immersive 3D page (see the planning skill). Leave it out otherwise.")
+        scene3d: external_exports.boolean().optional().describe("true only when the user asked for 3D: a 3D scene, WebGL, an interactive or immersive 3D page (see the planning skill). Leave it out otherwise."),
+        story: external_exports.boolean().optional().describe(
+          "true only when the user asked for a page whose animation follows the scroll: a scroll-driven story, scrollytelling, a drawn or cartoon world that moves on as the page is scrolled (see the planning skill). Leave it out otherwise, and when scene3d is set."
+        )
       }
     },
     (plan) => run(() => {
@@ -39755,15 +39786,18 @@ function registerTools(plain, ctx) {
       const heard = heardFor(project2, plan.screens.length);
       if (!(stage === "design" || stage === "develop" || stage === "done")) return { ok: true, ...heard };
       const scene = plan.scene3d && ctx.addScene ? ctx.addScene() : [];
+      const story = isStory(plan) && ctx.addStory ? ctx.addStory() : [];
       const backend = plan.api?.length && ctx.addBackend ? ctx.addBackend() : [];
-      const added = [...scene, ...backend];
+      const added = [...scene, ...story, ...backend];
       if (added.length === 0) return { ok: true, ...heard };
       const guide = scene.length > 0 ? ctx.sceneGuide?.() : void 0;
+      const storyGuide = story.length > 0 ? ctx.storyGuide?.() : void 0;
       return {
         ok: true,
         ...heard,
         ...guide ? { design_guide_3d: guide } : {},
-        app: { added, note: [scene.length > 0 ? SCENE_NOTE : "", backend.length > 0 ? BACKEND_NOTE : ""].filter(Boolean).join(" ") }
+        ...storyGuide ? { design_guide_story: storyGuide } : {},
+        app: { added, note: [scene.length > 0 ? SCENE_NOTE : "", story.length > 0 ? STORY_NOTE : "", backend.length > 0 ? BACKEND_NOTE : ""].filter(Boolean).join(" ") }
       };
     })
   );
@@ -39787,12 +39821,20 @@ function registerTools(plain, ctx) {
       const guide = stage === "design" ? ctx.designGuide?.() : void 0;
       const scene = project2.snapshot().plan?.scene3d === true;
       const sceneGuide = stage === "design" && scene ? ctx.sceneGuide?.() : void 0;
+      const story = isStory(project2.snapshot().plan);
+      const storyGuide = stage === "design" && story ? ctx.storyGuide?.() : void 0;
       const heard = stage === "planning" || stage === "design" ? heardFor(project2, project2.snapshot().plan?.screens.length ?? 0) : {};
-      const withGuide = { ...heard, ...guide ? { design_guide: guide } : {}, ...sceneGuide ? { design_guide_3d: sceneGuide } : {} };
+      const withGuide = {
+        ...heard,
+        ...guide ? { design_guide: guide } : {},
+        ...sceneGuide ? { design_guide_3d: sceneGuide } : {},
+        ...storyGuide ? { design_guide_story: storyGuide } : {}
+      };
       if (stage !== "design" && stage !== "develop" || !ctx.beginPreview) return { ok: true, ...withGuide };
       const backend = (project2.snapshot().plan?.api?.length ?? 0) > 0;
-      const added = ctx.beginPreview({ backend, scene });
+      const added = ctx.beginPreview({ backend, scene, story });
       const withScene = added.some((f) => f.startsWith("src/three/"));
+      const withStory = added.some((f) => f.startsWith("src/story/"));
       const withServer = added.some((f) => f.startsWith("backend/"));
       const noServer = backend && !withServer && !fs7.existsSync(path7.join(project2.dir, "backend", "main.ts"));
       return {
@@ -39800,7 +39842,7 @@ function registerTools(plain, ctx) {
         ...withGuide,
         app: {
           added,
-          note: (added.length > 0 ? "The app template is now in the project folder (React, Vite, Tailwind). Build on these files. The server installs the packages and runs the dev server for the preview: do not run npm or a dev server, and do not add dependencies." : "Nothing was added: the project folder already has an app, which is used as it is. The server runs its dev server for the preview: do not run npm or a dev server.") + (withScene ? ` ${SCENE_NOTE}` : "") + (withServer ? ` ${BACKEND_NOTE}` : "") + (noServer ? " The plan has an API, but no server was set up (this project's packages do not include the server's, or Node is older than 22.13): build the app without one, keeping its data in the browser (localStorage), and say so in the plan." : "")
+          note: (added.length > 0 ? "The app template is now in the project folder (React, Vite, Tailwind). Build on these files. The server installs the packages and runs the dev server for the preview: do not run npm or a dev server, and do not add dependencies." : "Nothing was added: the project folder already has an app, which is used as it is. The server runs its dev server for the preview: do not run npm or a dev server.") + (withScene ? ` ${SCENE_NOTE}` : "") + (withStory ? ` ${STORY_NOTE}` : "") + (withServer ? ` ${BACKEND_NOTE}` : "") + (noServer ? " The plan has an API, but no server was set up (this project's packages do not include the server's, or Node is older than 22.13): build the app without one, keeping its data in the browser (localStorage), and say so in the plan." : "")
         }
       };
     })
@@ -39908,11 +39950,13 @@ function registerTools(plain, ctx) {
     ({ agent }) => run(() => {
       const guide = ctx.designGuide?.();
       const scene = project2.snapshot().plan?.scene3d ? ctx.sceneGuide?.() : void 0;
+      const story = isStory(project2.snapshot().plan) ? ctx.storyGuide?.() : void 0;
       return {
         ...project2.join(agent),
         ...guide ? { design_guide: buildingPart(guide) } : {},
         ...scene ? { design_guide_3d: sceneBuildingPart(scene) } : {},
-        next: guide ? `Keep design_guide${scene ? " and design_guide_3d" : ""} in mind for every piece and polish pass, then call next_task.` : "Call next_task."
+        ...story ? { design_guide_story: storyBuildingPart(story) } : {},
+        next: guide ? `Keep design_guide${scene ? " and design_guide_3d" : ""}${story ? " and design_guide_story" : ""} in mind for every piece and polish pass, then call next_task.` : "Call next_task."
       };
     })
   );
@@ -40081,6 +40125,7 @@ var preview = process.env.MATRYOSHKA_PREVIEW === "off" ? null : new Preview({
   templateDir: path8.resolve(here, "../../template"),
   backendTemplateDir: path8.resolve(here, "../../template-backend"),
   sceneTemplateDir: path8.resolve(here, "../../template-3d"),
+  storyTemplateDir: path8.resolve(here, "../../template-story"),
   runner: path8.resolve(here, "../preview/runner.mjs"),
   workspace: async () => new URL((await startUi()).url).origin,
   // A file that does not build is watched; it becomes a check task if it stays that way.
@@ -40114,7 +40159,12 @@ registerTools(server, {
   project,
   ensureUi: async () => (await startUi()).url,
   openBrowser: (url2) => openWorkspace(url2),
-  ...preview ? { beginPreview: (options) => preview.begin(options), addBackend: () => preview.addBackend(), addScene: () => preview.addScene() } : {},
+  ...preview ? {
+    beginPreview: (options) => preview.begin(options),
+    addBackend: () => preview.addBackend(),
+    addScene: () => preview.addScene(),
+    addStory: () => preview.addStory()
+  } : {},
   ...trace ? { trace } : {},
   // Read when asked, from the plugin's own folder: the agents never have to open a file outside the project.
   designGuide: () => {
@@ -40127,6 +40177,13 @@ registerTools(server, {
   sceneGuide: () => {
     try {
       return fs8.readFileSync(path8.resolve(here, "../../skills/build/design-3d.md"), "utf8");
+    } catch {
+      return "";
+    }
+  },
+  storyGuide: () => {
+    try {
+      return fs8.readFileSync(path8.resolve(here, "../../skills/build/design-story.md"), "utf8");
     } catch {
       return "";
     }

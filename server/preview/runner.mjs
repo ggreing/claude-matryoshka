@@ -257,6 +257,8 @@ if (window.parent !== window && ALLOWED.length > 0) {
   };
   const kind = (el) => {
     if (el.getAttribute('role') === 'button') return 'button';
+    // A part of a drawing.
+    if (el.ownerSVGElement) return 'image';
     if (el.localName === 'input') {
       const type = (el.getAttribute('type') || 'text').toLowerCase();
       if (type === 'button' || type === 'submit' || type === 'reset') return 'button';
@@ -264,12 +266,45 @@ if (window.parent !== window && ALLOWED.length > 0) {
     }
     return KINDS[el.localName] || 'area';
   };
-  /** The element a press or the mouse is on: the nearest one that says where it came from. A drawing counts as one thing. */
+  const fileIn = (value) => {
+    const m = /^(.*):([0-9]+):([0-9]+)$/.exec(value || '');
+    return m ? m[1] : null;
+  };
+  const folderOf = (file) => (file ? file.slice(0, file.lastIndexOf('/') + 1) : null);
+  /**
+   * A drawing counts as one thing when one file draws it. One that is put together from several
+   * (the world of a scroll story, where each thing is a file of its own) is taken by its parts:
+   * the nearest group around what the mouse is on that the same file wrote. What the drawing's
+   * own kit draws inside it (the files beside the one that holds the <svg>) is not a part by
+   * itself: it belongs to whoever used it.
+   */
+  const partOf = (el, top) => {
+    const kit = folderOf(fileIn(top.getAttribute('data-mx')));
+    if (!kit) return null;
+    let found = null;
+    for (let at = el; at && at !== top; at = at.parentElement) {
+      const used = at.getAttribute('data-mx-at');
+      const written = at.getAttribute('data-mx');
+      if (!used && (!written || folderOf(fileIn(written)) === kit)) continue;
+      const file = fileIn(used || written);
+      if (!file) continue;
+      if (!found) found = { el: at, file };
+      else if (file !== found.file) break;
+      if (at.localName === 'g') return at;
+    }
+    return found ? found.el : null;
+  };
+  /** The element a press or the mouse is on: the nearest one that says where it came from. */
   const marked = (node) => {
     let el = node instanceof Element ? node : node && node.parentElement;
     if (!el) return null;
-    while (el.ownerSVGElement) el = el.ownerSVGElement;
-    return el.closest('[data-mx], [data-mx-at]');
+    let top = el;
+    while (top.ownerSVGElement) top = top.ownerSVGElement;
+    if (top !== el) {
+      const part = partOf(el, top);
+      if (part) return part;
+    }
+    return top.closest('[data-mx], [data-mx-at]');
   };
   // Where an element came from: the place it was used (when a component passed that down to
   // it) before the place it was written. "The button on the home screen" is in the home
@@ -671,10 +706,23 @@ if (window.parent !== window && ALLOWED.length > 0) {
   // is not redrawn. Nothing of the app changes; at the end every element is as React made it.
   const calm = window.matchMedia('(prefers-reduced-motion: reduce)');
   const drawStyle = document.createElement('style');
+  // It ends as the element is, not at one fixed look: a shape drawn faint stays faint. What is
+  // put in its place by a transform (a part of a drawing, a thing a script moves) only fades in:
+  // an animated transform would take its place from it for as long as it lasts.
   drawStyle.textContent =
     '[data-mx-wait]{opacity:0 !important}' +
     '[data-mx-in]{animation:mx-in .3s ease-out both}' +
-    '@keyframes mx-in{from{opacity:0;transform:translateY(3px)}to{opacity:1;transform:none}}';
+    '[data-mx-in=fade]{animation-name:mx-fade}' +
+    '@keyframes mx-in{from{opacity:0;transform:translateY(3px)}}' +
+    '@keyframes mx-fade{from{opacity:0}}';
+  const placed = (el) => {
+    if (el.ownerSVGElement) return true;
+    try {
+      return getComputedStyle(el).transform !== 'none';
+    } catch (err) {
+      return false;
+    }
+  };
   const NO_TYPE = ['SCRIPT', 'STYLE', 'TEXTAREA', 'OPTION', 'TITLE'];
   const DRAW_MOST = 320;
   let updating = null;
@@ -824,7 +872,7 @@ if (window.parent !== window && ALLOWED.length > 0) {
     for (const el of now) {
       if (el.hasAttribute('data-mx-wait')) {
         el.removeAttribute('data-mx-wait');
-        el.setAttribute('data-mx-in', '');
+        el.setAttribute('data-mx-in', placed(el) ? 'fade' : '');
         setTimeout(() => el.removeAttribute('data-mx-in'), 400);
       }
       typeOn(el);
