@@ -83,6 +83,21 @@ Ask for a 3D page and the plan gets a scene. The app is given three.js (through 
 </tr>
 </table>
 
+### A scroll story, on desktop and phone
+
+<p align="center"><img src="docs/assets/gif/story.gif" width="100%" alt="Ten agents drawing the things of one long picture at once, then a press on the doll becoming a memo"></p>
+
+Ask for a page whose animation follows the scroll and the plan becomes a story. The app is given a small story kit (plain React and SVG, nothing to install) that holds the camera and the clock, and the agents draw the things of the picture, one file each, beside the chapters of the page. The request here was a one-page site that introduces Matryoshka itself, told as a cartoon. Ten agents drew twelve things and seven parts of the page in 52 seconds, then set them in motion in 80 more. A press on the doll became a memo ("Give this one rosy cheeks and a bigger smile"). It came between the two stages, when no agent was at work, so it waited 19 seconds for one, and that agent was done 8 seconds later. Sped up 3.5×.
+
+<table>
+<tr>
+<td width="24%" valign="top"><img src="docs/assets/gif/story-phone.gif" width="100%" alt="The same story at a phone's size, scrolled from top to bottom"></td>
+<td valign="top"><img src="docs/assets/gif/story-site.gif" width="100%" alt="The finished page on a desktop, scrolled from its first chapter to its last: the doll travels through six scenes"><br><br>
+<b>Left:</b> the same page at a phone's size. Each chapter names what must be in view, and the kit frames it for whatever window there is: on a phone the picture takes the top and the words sit under it.<br><br>
+<b>Above:</b> the finished page, opened on its own and scrolled from top to bottom. Both recordings play at 2×. The scroll is the clock, so scrolling back runs the story backwards. Everything is drawn in code: no pictures are downloaded. The run took 5 min 48 s of work, 38 pieces and 4.64 USD of usage.</td>
+</tr>
+</table>
+
 ### Rests for free, wakes on a memo · Points at a website
 
 <table>
@@ -98,7 +113,7 @@ Longer recordings, start to finish, with captions in Korean: [docs/demo/](docs/d
 
 ## Measured in live sessions
 
-Thirty-two live sessions so far, with a script playing the user: most of one small request (a two-screen bakery booking site, usually with its own server), four of a 3D page. These are what they measured. The comparison with plain Claude Code follows the table.
+Thirty-four live sessions so far, with a script playing the user: most of one small request (a two-screen bakery booking site, usually with its own server), four of a 3D page, two of a scroll story. These are what they measured. The comparison with plain Claude Code follows the table.
 
 | | Result | Session |
 |---|---|---|
@@ -113,6 +128,8 @@ Thirty-two live sessions so far, with a script playing the user: most of one sma
 | Whole run, plan to finish | **5–6 min**, 1.5–1.6 USD of usage | 15th–17th, 19th |
 | A memo on a thing in a 3D scene: done | **19 s** | 31st |
 | A 3D page with ten agents, plan to finish | **7 min 23 s** of work, 13 pieces, 3.4 USD of usage | 31st |
+| A memo on a drawn thing in a scroll story: done | **27 s**, 19 s of it waiting between two stages | 34th |
+| A scroll story with ten agents, plan to finish | **5 min 48 s** of work, 38 pieces, 4.6 USD of usage | 34th |
 
 **Against plain Claude Code: 11 change requests against 16 on two tasks it had not seen before, and 4 against 16 once the app was finished, for about four times the usage.** A simulated user with hidden preferences opens each app in a real browser and asks for a change for every item of a checklist that does not hold. The two tasks, a café menu and a calculator that splits a bill, were written after the last change to the product. Their start answers and hidden wishes were drawn by lot with a fixed seed, and the tasks and the code that judges them were committed before the first run. Each was built three times by plain Claude Code and three times by Matryoshka with ten agents (Sonnet), and every request was checked against the session's record before it was counted ([bench/](bench/README.md)).
 
@@ -200,6 +217,7 @@ Matryoshka runs inside your Claude Code session. It does not ask for, read or st
 - Checks catch what breaks, not what is wrong. An app that runs but does the wrong thing is yours to notice.
 - The app's server is for building on your computer: its login is pretend, and it is not meant to go online.
 - A 3D scene is made of shapes, materials and light written in code. It does not import models, and it was recorded on a machine without a graphics card, so the build looked slower there than it is.
+- A scroll story is a picture drawn in code as SVG. It does not import images, and it has been built live from one request only, twice.
 
 All of them, with the reasons: [docs/REFERENCE.md#known-limits](docs/REFERENCE.md#known-limits).
 

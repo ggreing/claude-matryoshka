@@ -1,6 +1,6 @@
 {
   "name": "matryoshka",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "description": "Build an app without waiting for it: several agents build at the same time, you watch a live workspace in your browser, and the memos you leave become tasks while the work goes on.",
   "license": "MIT",
   "author": {

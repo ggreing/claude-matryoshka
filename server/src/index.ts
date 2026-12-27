@@ -74,7 +74,7 @@ setInterval(() => {
   }
 }, Math.min(2000, checkAfterMs)).unref();
 
-const server = new McpServer({ name: 'matryoshka', version: '0.4.1' });
+const server = new McpServer({ name: 'matryoshka', version: '0.5.0' });
 registerTools(server, {
   project,
   ensureUi: async () => (await startUi()).url,
