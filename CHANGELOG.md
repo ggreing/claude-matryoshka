@@ -9,6 +9,10 @@ What changed in each version published to npm.
 - **Scroll stories.** A plan can say that the app is a scroll story: one drawn picture, fixed to the window, that the scroll moves through from the top of the page to the bottom. The project then gets a story kit in `src/story/`, with no package added: a stage and a camera that travels from one chapter's view to the next and frames each for a wide window and for a phone, one clock that everything moves from, drawing parts in one hand (a line, flat colour, printed dots, speech bubbles), and the page's chapters and bar. The agents draw the things of the world in SVG, one file each, in the design stage, and set them in motion in the develop stage. A thing that throws while it is drawn is left out until its file is saved again, and the rest of the picture stays. A guide for it (`skills/build/design-story.md`) goes to the main session when the design stage starts, and its part on building to each agent.
 - **Memos on drawn things.** A drawing made of several files is pressed by its parts: the press finds the group a piece's file drew, and the memo goes to that piece. The workspace shows a scroll story in a frame of a window's height, as it does a 3D page. The pointer of an agent whose thing stands further along the way waits at that edge of the page.
 
+### Fixed
+
+- **A 3D page or a scroll story no longer shakes in the workspace while it is scrolled.** The workspace shows such an app in a frame of a window's height and kept that frame in place by script, after each step of the scroll. A browser scrolls first and runs the script afterwards, so the frame was drawn out of place for a moment at every step of the wheel, and the app jumped up and down. The style sheet holds the frame now (`position: sticky`). The app opened on its own never had this.
+
 ### Changed
 
 - **The README shows a scroll story.** A fourth example under "See it work": ten agents drawing a cartoon page that introduces Matryoshka, and the finished page scrolled on a desktop and at a phone's size, with that session's times.

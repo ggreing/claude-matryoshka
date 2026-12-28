@@ -434,7 +434,8 @@ code { padding: 1px 5px 2px; background: var(--b3); color: var(--t1); font: 500 
 .sheet-cap { position: absolute; left: 0; bottom: 100%; display: flex; justify-content: space-between; gap: 12px; padding-bottom: 5px; color: var(--t3); font-size: 11px; line-height: 14px; white-space: nowrap; }
 .page { overflow: hidden; background: #fff; }
 /* As a window, only the frame is the app: the rest of the page's length is room to scroll through. */
-.page.window { background: transparent; }
+.page.window { overflow: clip; background: transparent; }
+.page.window iframe { position: sticky; }
 .page iframe { display: block; border: 0; background: #fff; transform-origin: 0 0; }
 .nv { display: flex; flex-direction: column; gap: 14px; min-height: 0; padding: 10px 12px 12px; border-left: 1px solid var(--ln); overflow: hidden; }
 .nv-g { display: grid; gap: 6px; justify-items: start; min-width: 0; }

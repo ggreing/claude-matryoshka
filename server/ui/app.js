@@ -1212,6 +1212,9 @@ function layoutFrame() {
   frame.width = `${w}px`;
   if (windowed()) frame.height = `${pv.viewH}px`;
   else if (!pv.measuring) frame.height = `${height}px`;
+  // Scaled down, the frame takes less room than its box: without this it would stop short of the page's end.
+  frame.marginBottom = windowed() ? `${-Math.round(pv.viewH * (1 - pv.z))}px` : '';
+  frame.top = windowed() ? `${$('sheet').offsetTop}px` : '';
   if (!windowed()) frame.transform = `scale(${pv.z})`;
   $('page').classList.toggle('window', windowed());
   if (pv.tallSent !== pv.tall && pv.hello) {
@@ -1237,12 +1240,16 @@ function layoutFrame() {
  * As a window, the frame stays where it is on screen while the workspace scrolls, and the page
  * inside it is scrolled by the same amount. So everything drawn over the page (pointers,
  * numbers, the map) keeps its place in the page, exactly as when the frame is the whole page.
+ *
+ * The style sheet holds the frame in place (position: sticky), not this function: a browser
+ * scrolls before it runs a script, so a frame moved back by script was drawn out of place for
+ * a moment at every step of the wheel, and the app shook up and down.
  */
 function placeWindow() {
   if (!pv.frame || !windowed()) return;
   const most = Math.max(0, (Math.max(pv.viewH, pv.height) - pv.viewH) * pv.z);
   const top = Math.min(most, Math.max(0, $('well').scrollTop));
-  pv.frame.style.transform = `translateY(${top}px) scale(${pv.z})`;
+  pv.frame.style.transform = `scale(${pv.z})`;
   const y = Math.round(top / pv.z);
   const slack = performance.now() - pv.followed < 250 ? 3 : 0;
   if (Math.abs(y - pv.scrollY) <= slack || !pv.hello) return;
