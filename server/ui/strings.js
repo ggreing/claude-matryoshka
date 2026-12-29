@@ -4,6 +4,10 @@
 // English counts: "2 pieces" but "1 piece". A row whose English puts {n} before a plural carries
 // the words for one thing as en1 (wordsFor, at the end of this file).
 export const STRINGS = {
+  "만드는 틀": { en: "Built as", ja: "作る枠組み", zh: "构建方式" },
+  "3D 장면 키트": { en: "A 3D scene, from the scene kit", ja: "3Dシーン（シーンキット）", zh: "3D 场景（场景工具包）" },
+  "스크롤 이야기 키트": { en: "A scroll story, from the story kit", ja: "スクロールで進む物語（物語キット）", zh: "滚动故事（故事工具包）" },
+  "일반 앱 (키트 없음)": { en: "An ordinary app, with no kit", ja: "通常のアプリ（キットなし）", zh: "普通应用（不用工具包）" },
   "높이": { en: "Height", ja: "高さ", zh: "高度" },
   "페이지": { en: "Page", ja: "ページ", zh: "整页" },
   "창": { en: "Window", ja: "ウィンドウ", zh: "窗口" },

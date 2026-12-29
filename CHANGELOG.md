@@ -2,6 +2,17 @@
 
 What changed in each version published to npm.
 
+## Unreleased
+
+### Added
+
+- **The Plan tab says what a plan is built as.** One line under the summary: an ordinary app with no kit, a 3D scene from the scene kit, or a scroll story from the story kit. Before, nothing in the workspace showed which had been chosen.
+
+### Changed
+
+- **All that the tools know of a kit is in one table.** The 3D scene and the scroll story each had their own copy of the same wiring in `server/src/tools.ts` (a note, a guide, where an agent's part of the guide begins, a rule for when the plan asks for it). They are two rows of one table now, and its order is the precedence: a plan that asks for both is built as a 3D scene, as before. Nothing an agent or the Worker is told has changed.
+- **The README states the scope of the kits.** There are two and no more are planned. Three live sessions outside them (a game, a dashboard, and the scroll story with its kit turned off) each came out working, built on the plain template by the design guide alone.
+
 ## 0.5.0 (2026-12-29)
 
 ### Added

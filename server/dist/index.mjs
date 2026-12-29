@@ -39535,17 +39535,33 @@ function buildingPart(guide) {
   const at = guide.indexOf("## Building a piece");
   return at < 0 ? guide : guide.slice(at);
 }
-function sceneBuildingPart(guide) {
-  const at = guide.indexOf("## Building a piece of the scene");
+var KITS = [
+  {
+    id: "scene",
+    asked: (plan) => plan.scene3d === true,
+    guideKey: "design_guide_3d",
+    building: "## Building a piece of the scene",
+    dir: "src/three/",
+    note: "The plan has a 3D scene, so its packages (three, @react-three/fiber, @react-three/postprocessing) and a scene kit are in place: src/three/ (Stage, CameraPath and scroll helpers, materials, parts, shapes, and Chapter, Bar and Reveal for the page over the scene). Only you may edit src/three/. The scene is built from that kit: read design_guide_3d before the tokens.",
+    add: (ctx) => ctx.addScene?.() ?? [],
+    guide: (ctx) => ctx.sceneGuide?.()
+  },
+  {
+    id: "story",
+    asked: (plan) => plan.story === true,
+    guideKey: "design_guide_story",
+    building: "## Building a piece of the story",
+    dir: "src/story/",
+    note: "The plan is a scroll story, so the story kit is in place: src/story/ (Story, Spot and Follow for the drawn world, the scroll clock and motion helpers, drawing parts, and Chapter, Bar, Reveal and Way for the page over the picture), with two fonts of its own. It needs no packages. Only you may edit src/story/. The story is built from that kit: read design_guide_story before the tokens.",
+    add: (ctx) => ctx.addStory?.() ?? [],
+    guide: (ctx) => ctx.storyGuide?.()
+  }
+];
+var kitOf = (plan) => plan ? KITS.find((kit) => kit.asked(plan)) : void 0;
+function kitBuildingPart(kit, guide) {
+  const at = guide.indexOf(kit.building);
   return at < 0 ? guide : guide.slice(at);
 }
-var SCENE_NOTE = "The plan has a 3D scene, so its packages (three, @react-three/fiber, @react-three/postprocessing) and a scene kit are in place: src/three/ (Stage, CameraPath and scroll helpers, materials, parts, shapes, and Chapter, Bar and Reveal for the page over the scene). Only you may edit src/three/. The scene is built from that kit: read design_guide_3d before the tokens.";
-function storyBuildingPart(guide) {
-  const at = guide.indexOf("## Building a piece of the story");
-  return at < 0 ? guide : guide.slice(at);
-}
-var STORY_NOTE = "The plan is a scroll story, so the story kit is in place: src/story/ (Story, Spot and Follow for the drawn world, the scroll clock and motion helpers, drawing parts, and Chapter, Bar, Reveal and Way for the page over the picture), with two fonts of its own. It needs no packages. Only you may edit src/story/. The story is built from that kit: read design_guide_story before the tokens.";
-var isStory = (plan) => plan?.story === true && plan.scene3d !== true;
 var agentNo = external_exports.number().int().min(1).max(MAX_AGENTS).describe("Your agent number, as given in the message that started you.");
 var timeoutSec = external_exports.number().int().min(1).optional().describe("How long this call may block. Default and maximum: 100.");
 var ANSWERS_NOTE = "user_answers is what the user chose at the start, and it is what they asked for. `mood` picks the row of the table in the design guide, and the look stays inside that row. `feature_scope` says how much to build.";
@@ -39785,19 +39801,17 @@ function registerTools(plain, ctx) {
       const stage = project2.snapshot().stage;
       const heard = heardFor(project2, plan.screens.length);
       if (!(stage === "design" || stage === "develop" || stage === "done")) return { ok: true, ...heard };
-      const scene = plan.scene3d && ctx.addScene ? ctx.addScene() : [];
-      const story = isStory(plan) && ctx.addStory ? ctx.addStory() : [];
+      const kit = kitOf(plan);
+      const kitFiles = kit ? kit.add(ctx) : [];
       const backend = plan.api?.length && ctx.addBackend ? ctx.addBackend() : [];
-      const added = [...scene, ...story, ...backend];
+      const added = [...kitFiles, ...backend];
       if (added.length === 0) return { ok: true, ...heard };
-      const guide = scene.length > 0 ? ctx.sceneGuide?.() : void 0;
-      const storyGuide = story.length > 0 ? ctx.storyGuide?.() : void 0;
+      const guide = kit && kitFiles.length > 0 ? kit.guide(ctx) : void 0;
       return {
         ok: true,
         ...heard,
-        ...guide ? { design_guide_3d: guide } : {},
-        ...storyGuide ? { design_guide_story: storyGuide } : {},
-        app: { added, note: [scene.length > 0 ? SCENE_NOTE : "", story.length > 0 ? STORY_NOTE : "", backend.length > 0 ? BACKEND_NOTE : ""].filter(Boolean).join(" ") }
+        ...kit && guide ? { [kit.guideKey]: guide } : {},
+        app: { added, note: [kit && kitFiles.length > 0 ? kit.note : "", backend.length > 0 ? BACKEND_NOTE : ""].filter(Boolean).join(" ") }
       };
     })
   );
@@ -39819,22 +39833,18 @@ function registerTools(plain, ctx) {
         };
       }
       const guide = stage === "design" ? ctx.designGuide?.() : void 0;
-      const scene = project2.snapshot().plan?.scene3d === true;
-      const sceneGuide = stage === "design" && scene ? ctx.sceneGuide?.() : void 0;
-      const story = isStory(project2.snapshot().plan);
-      const storyGuide = stage === "design" && story ? ctx.storyGuide?.() : void 0;
+      const kit = kitOf(project2.snapshot().plan);
+      const kitGuide = stage === "design" && kit ? kit.guide(ctx) : void 0;
       const heard = stage === "planning" || stage === "design" ? heardFor(project2, project2.snapshot().plan?.screens.length ?? 0) : {};
       const withGuide = {
         ...heard,
         ...guide ? { design_guide: guide } : {},
-        ...sceneGuide ? { design_guide_3d: sceneGuide } : {},
-        ...storyGuide ? { design_guide_story: storyGuide } : {}
+        ...kit && kitGuide ? { [kit.guideKey]: kitGuide } : {}
       };
       if (stage !== "design" && stage !== "develop" || !ctx.beginPreview) return { ok: true, ...withGuide };
       const backend = (project2.snapshot().plan?.api?.length ?? 0) > 0;
-      const added = ctx.beginPreview({ backend, scene, story });
-      const withScene = added.some((f) => f.startsWith("src/three/"));
-      const withStory = added.some((f) => f.startsWith("src/story/"));
+      const added = ctx.beginPreview({ backend, scene: kit?.id === "scene", story: kit?.id === "story" });
+      const withKit = kit !== void 0 && added.some((f) => f.startsWith(kit.dir));
       const withServer = added.some((f) => f.startsWith("backend/"));
       const noServer = backend && !withServer && !fs7.existsSync(path7.join(project2.dir, "backend", "main.ts"));
       return {
@@ -39842,7 +39852,7 @@ function registerTools(plain, ctx) {
         ...withGuide,
         app: {
           added,
-          note: (added.length > 0 ? "The app template is now in the project folder (React, Vite, Tailwind). Build on these files. The server installs the packages and runs the dev server for the preview: do not run npm or a dev server, and do not add dependencies." : "Nothing was added: the project folder already has an app, which is used as it is. The server runs its dev server for the preview: do not run npm or a dev server.") + (withScene ? ` ${SCENE_NOTE}` : "") + (withStory ? ` ${STORY_NOTE}` : "") + (withServer ? ` ${BACKEND_NOTE}` : "") + (noServer ? " The plan has an API, but no server was set up (this project's packages do not include the server's, or Node is older than 22.13): build the app without one, keeping its data in the browser (localStorage), and say so in the plan." : "")
+          note: (added.length > 0 ? "The app template is now in the project folder (React, Vite, Tailwind). Build on these files. The server installs the packages and runs the dev server for the preview: do not run npm or a dev server, and do not add dependencies." : "Nothing was added: the project folder already has an app, which is used as it is. The server runs its dev server for the preview: do not run npm or a dev server.") + (withKit ? ` ${kit.note}` : "") + (withServer ? ` ${BACKEND_NOTE}` : "") + (noServer ? " The plan has an API, but no server was set up (this project's packages do not include the server's, or Node is older than 22.13): build the app without one, keeping its data in the browser (localStorage), and say so in the plan." : "")
         }
       };
     })
@@ -39949,14 +39959,13 @@ function registerTools(plain, ctx) {
     },
     ({ agent }) => run(() => {
       const guide = ctx.designGuide?.();
-      const scene = project2.snapshot().plan?.scene3d ? ctx.sceneGuide?.() : void 0;
-      const story = isStory(project2.snapshot().plan) ? ctx.storyGuide?.() : void 0;
+      const kit = kitOf(project2.snapshot().plan);
+      const kitGuide = kit?.guide(ctx);
       return {
         ...project2.join(agent),
         ...guide ? { design_guide: buildingPart(guide) } : {},
-        ...scene ? { design_guide_3d: sceneBuildingPart(scene) } : {},
-        ...story ? { design_guide_story: storyBuildingPart(story) } : {},
-        next: guide ? `Keep design_guide${scene ? " and design_guide_3d" : ""}${story ? " and design_guide_story" : ""} in mind for every piece and polish pass, then call next_task.` : "Call next_task."
+        ...kit && kitGuide ? { [kit.guideKey]: kitBuildingPart(kit, kitGuide) } : {},
+        next: guide ? `Keep design_guide${kit && kitGuide ? ` and ${kit.guideKey}` : ""} in mind for every piece and polish pass, then call next_task.` : "Call next_task."
       };
     })
   );

@@ -215,4 +215,24 @@ describe('a plan that is not a scroll story', () => {
     expect(joined.design_guide_3d).toContain('## Building a piece of the scene');
     expect(joined.design_guide_story).toBeUndefined();
   });
+
+  it('takes everything it knows of a kit from one table, the 3D scene first', async () => {
+    const { KITS, kitOf, kitBuildingPart } = await import('../src/tools.js');
+    expect(KITS.map((kit) => kit.id)).toEqual(['scene', 'story']);
+    expect(kitOf(null)).toBeUndefined();
+    expect(kitOf({})).toBeUndefined();
+    expect(kitOf({ story: true })?.id).toBe('story');
+    expect(kitOf({ scene3d: true })?.id).toBe('scene');
+    // Asked for both, a plan is built as a 3D scene.
+    expect(kitOf({ scene3d: true, story: true })?.id).toBe('scene');
+    const guides = { scene: 'skills/build/design-3d.md', story: 'skills/build/design-story.md' };
+    for (const kit of KITS) {
+      // The heading an agent's part begins at is in the kit's guide, and the note names the kit's folder and guide.
+      const guide = fs.readFileSync(path.resolve(import.meta.dirname, '../..', guides[kit.id]), 'utf8');
+      expect(guide, kit.id).toContain(kit.building);
+      expect(kitBuildingPart(kit, guide).startsWith(kit.building), kit.id).toBe(true);
+      expect(kit.note, kit.id).toContain(kit.dir);
+      expect(kit.note, kit.id).toContain(kit.guideKey);
+    }
+  });
 });

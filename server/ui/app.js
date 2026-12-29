@@ -454,6 +454,7 @@ function planSheet(numbers) {
   const checks = plan.checks.map((c) => `<dt>“${esc(c.quote)}”</dt><dd>${esc(c.reflectedAs)}</dd>`).join('');
   return `<div class="doc">
     <section class="sec"><h3>${T('한 줄 정의')}</h3><div>${plan.summary ? `<p class="sum">${esc(plan.summary)}</p>` : writing}</div></section>
+    <section class="sec"><h3>${T('만드는 틀')}</h3><div><p class="kit">${plan.scene3d ? T('3D 장면 키트') : plan.story ? T('스크롤 이야기 키트') : T('일반 앱 (키트 없음)')}</p></div></section>
     ${list(T('화면'), T('화면'), plan.screens)}${list(T('넣을 것'), T('넣을 것'), must)}${list(T('이번에는 뺄 것'), T('이번에는 뺄 것'), out, ' out')}
     ${list(T('저장하는 것'), T('저장하는 것'), plan.data ?? [])}${list('API', 'API', (plan.api ?? []).map((r) => `${r.method} ${r.path} · ${r.what}`), ' api')}
     ${checks || writing ? `<section class="sec"><h3>${T('요청 대조')}<small>${T('요청의 말 → 기획')}</small></h3><div>${checks ? `<dl class="chk">${checks}</dl>` : ''}${checks ? '' : writing}</div></section>` : ''}

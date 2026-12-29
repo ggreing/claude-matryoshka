@@ -113,7 +113,7 @@ Longer recordings, start to finish, with captions in Korean: [docs/demo/](docs/d
 
 ## Measured in live sessions
 
-Thirty-four live sessions so far, with a script playing the user: most of one small request (a two-screen bakery booking site, usually with its own server), four of a 3D page, two of a scroll story. These are what they measured. The comparison with plain Claude Code follows the table.
+Thirty-seven live sessions so far, with a script playing the user: most of one small request (a two-screen bakery booking site, usually with its own server), four of a 3D page, two of a scroll story, and three of requests outside both kits (a small game, a sales dashboard, and the scroll story again with its kit turned off). These are what they measured. The comparison with plain Claude Code follows the table.
 
 | | Result | Session |
 |---|---|---|
@@ -218,6 +218,7 @@ Matryoshka runs inside your Claude Code session. It does not ask for, read or st
 - The app's server is for building on your computer: its login is pretend, and it is not meant to go online.
 - A 3D scene is made of shapes, materials and light written in code. It does not import models, and it was recorded on a machine without a graphics card, so the build looked slower there than it is.
 - A scroll story is a picture drawn in code as SVG. It does not import images, and it has been built live from one request only, twice.
+- There are two kits, for a 3D scene and for a scroll story, and no more are planned. Everything else is built on the plain app template by the design guide alone, and the Plan tab says which of the three a plan is built as. Outside the kits, one game and one dashboard have been built live, once each.
 
 All of them, with the reasons: [docs/REFERENCE.md#known-limits](docs/REFERENCE.md#known-limits).
 

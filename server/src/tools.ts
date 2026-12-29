@@ -52,30 +52,64 @@ export function buildingPart(guide: string): string {
   return at < 0 ? guide : guide.slice(at);
 }
 
-/** The same of the 3D guide: from "Building a piece of the scene" to the end. */
-export function sceneBuildingPart(guide: string): string {
-  const at = guide.indexOf('## Building a piece of the scene');
-  return at < 0 ? guide : guide.slice(at);
+/**
+ * A kit is a ready frame for one kind of app: starting files, a guide of its own, and a folder only
+ * the Worker may edit. Everything else is built on the plain template by the design guide alone.
+ * All that the tools know of a kit is in this table. Its order is its precedence: a plan that asks
+ * for both is built as the first.
+ */
+export interface Kit {
+  id: 'scene' | 'story';
+  /** Whether the plan asks for it. */
+  asked: (plan: { scene3d?: boolean; story?: boolean }) => boolean;
+  /** The key its guide is given under. */
+  guideKey: 'design_guide_3d' | 'design_guide_story';
+  /** Where an agent's part of the guide begins: from this heading to the end. */
+  building: string;
+  /** The folder whose files show the kit was put in place. */
+  dir: string;
+  /** What the Worker is told when its files are put in place. The guide says the rest. */
+  note: string;
+  /** Puts its files into an app that is already being built. Returns the files it added or changed. */
+  add: (ctx: ToolContext) => string[];
+  guide: (ctx: ToolContext) => string | undefined;
 }
 
-/** What the Worker is told when a 3D scene's files are put in place. The 3D guide says the rest. */
-const SCENE_NOTE =
-  'The plan has a 3D scene, so its packages (three, @react-three/fiber, @react-three/postprocessing) and a scene kit are in place: src/three/ (Stage, CameraPath and scroll helpers, materials, parts, shapes, and Chapter, Bar and Reveal for the page over the scene). ' +
-  'Only you may edit src/three/. The scene is built from that kit: read design_guide_3d before the tokens.';
+export const KITS: Kit[] = [
+  {
+    id: 'scene',
+    asked: (plan) => plan.scene3d === true,
+    guideKey: 'design_guide_3d',
+    building: '## Building a piece of the scene',
+    dir: 'src/three/',
+    note:
+      'The plan has a 3D scene, so its packages (three, @react-three/fiber, @react-three/postprocessing) and a scene kit are in place: src/three/ (Stage, CameraPath and scroll helpers, materials, parts, shapes, and Chapter, Bar and Reveal for the page over the scene). ' +
+      'Only you may edit src/three/. The scene is built from that kit: read design_guide_3d before the tokens.',
+    add: (ctx) => ctx.addScene?.() ?? [],
+    guide: (ctx) => ctx.sceneGuide?.(),
+  },
+  {
+    id: 'story',
+    asked: (plan) => plan.story === true,
+    guideKey: 'design_guide_story',
+    building: '## Building a piece of the story',
+    dir: 'src/story/',
+    note:
+      'The plan is a scroll story, so the story kit is in place: src/story/ (Story, Spot and Follow for the drawn world, the scroll clock and motion helpers, drawing parts, and Chapter, Bar, Reveal and Way for the page over the picture), with two fonts of its own. It needs no packages. ' +
+      'Only you may edit src/story/. The story is built from that kit: read design_guide_story before the tokens.',
+    add: (ctx) => ctx.addStory?.() ?? [],
+    guide: (ctx) => ctx.storyGuide?.(),
+  },
+];
 
-/** The same of the story guide: from "Building a piece of the story" to the end. */
-export function storyBuildingPart(guide: string): string {
-  const at = guide.indexOf('## Building a piece of the story');
+/** The kit a plan is built with: one at most. */
+export const kitOf = (plan: { scene3d?: boolean; story?: boolean } | null | undefined): Kit | undefined => (plan ? KITS.find((kit) => kit.asked(plan)) : undefined);
+
+/** The part of a kit's guide an agent builds by. */
+export function kitBuildingPart(kit: Kit, guide: string): string {
+  const at = guide.indexOf(kit.building);
   return at < 0 ? guide : guide.slice(at);
 }
-
-/** What the Worker is told when a scroll story's kit is put in place. The story guide says the rest. */
-const STORY_NOTE =
-  'The plan is a scroll story, so the story kit is in place: src/story/ (Story, Spot and Follow for the drawn world, the scroll clock and motion helpers, drawing parts, and Chapter, Bar, Reveal and Way for the page over the picture), with two fonts of its own. It needs no packages. ' +
-  'Only you may edit src/story/. The story is built from that kit: read design_guide_story before the tokens.';
-
-/** A plan is a scroll story when it says so and is not a 3D scene: with both asked for, the scene is what is built. */
-const isStory = (plan: { story?: boolean; scene3d?: boolean } | null | undefined): boolean => plan?.story === true && plan.scene3d !== true;
 
 const agentNo = z.number().int().min(1).max(MAX_AGENTS).describe('Your agent number, as given in the message that started you.');
 const timeoutSec = z.number().int().min(1).optional().describe('How long this call may block. Default and maximum: 100.');
@@ -398,19 +432,17 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
         const heard = heardFor(project, plan.screens.length);
         if (!(stage === 'design' || stage === 'develop' || stage === 'done')) return { ok: true, ...heard };
         // The API, the 3D scene or the scroll story came after building began: their files are put in place now.
-        const scene = plan.scene3d && ctx.addScene ? ctx.addScene() : [];
-        const story = isStory(plan) && ctx.addStory ? ctx.addStory() : [];
+        const kit = kitOf(plan);
+        const kitFiles = kit ? kit.add(ctx) : [];
         const backend = plan.api?.length && ctx.addBackend ? ctx.addBackend() : [];
-        const added = [...scene, ...story, ...backend];
+        const added = [...kitFiles, ...backend];
         if (added.length === 0) return { ok: true, ...heard };
-        const guide = scene.length > 0 ? ctx.sceneGuide?.() : undefined;
-        const storyGuide = story.length > 0 ? ctx.storyGuide?.() : undefined;
+        const guide = kit && kitFiles.length > 0 ? kit.guide(ctx) : undefined;
         return {
           ok: true,
           ...heard,
-          ...(guide ? { design_guide_3d: guide } : {}),
-          ...(storyGuide ? { design_guide_story: storyGuide } : {}),
-          app: { added, note: [scene.length > 0 ? SCENE_NOTE : '', story.length > 0 ? STORY_NOTE : '', backend.length > 0 ? BACKEND_NOTE : ''].filter(Boolean).join(' ') },
+          ...(kit && guide ? { [kit.guideKey]: guide } : {}),
+          app: { added, note: [kit && kitFiles.length > 0 ? kit.note : '', backend.length > 0 ? BACKEND_NOTE : ''].filter(Boolean).join(' ') },
         };
       }),
   );
@@ -435,23 +467,19 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
         }
         // The look is decided at the start of the design stage: the Worker gets the whole guide then.
         const guide = stage === 'design' ? ctx.designGuide?.() : undefined;
-        const scene = project.snapshot().plan?.scene3d === true;
-        const sceneGuide = stage === 'design' && scene ? ctx.sceneGuide?.() : undefined;
-        const story = isStory(project.snapshot().plan);
-        const storyGuide = stage === 'design' && story ? ctx.storyGuide?.() : undefined;
+        const kit = kitOf(project.snapshot().plan);
+        const kitGuide = stage === 'design' && kit ? kit.guide(ctx) : undefined;
         // The plan and the look are the user's answers put to work: the Worker is told them where it decides.
         const heard = stage === 'planning' || stage === 'design' ? heardFor(project, project.snapshot().plan?.screens.length ?? 0) : {};
         const withGuide = {
           ...heard,
           ...(guide ? { design_guide: guide } : {}),
-          ...(sceneGuide ? { design_guide_3d: sceneGuide } : {}),
-          ...(storyGuide ? { design_guide_story: storyGuide } : {}),
+          ...(kit && kitGuide ? { [kit.guideKey]: kitGuide } : {}),
         };
         if ((stage !== 'design' && stage !== 'develop') || !ctx.beginPreview) return { ok: true, ...withGuide };
         const backend = (project.snapshot().plan?.api?.length ?? 0) > 0;
-        const added = ctx.beginPreview({ backend, scene, story });
-        const withScene = added.some((f) => f.startsWith('src/three/'));
-        const withStory = added.some((f) => f.startsWith('src/story/'));
+        const added = ctx.beginPreview({ backend, scene: kit?.id === 'scene', story: kit?.id === 'story' });
+        const withKit = kit !== undefined && added.some((f) => f.startsWith(kit.dir));
         const withServer = added.some((f) => f.startsWith('backend/'));
         // Asked for, and not there: a project whose packages do not include the server's, or a Node too old for it.
         const noServer = backend && !withServer && !fs.existsSync(path.join(project.dir, 'backend', 'main.ts'));
@@ -464,8 +492,7 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
               (added.length > 0
                 ? 'The app template is now in the project folder (React, Vite, Tailwind). Build on these files. The server installs the packages and runs the dev server for the preview: do not run npm or a dev server, and do not add dependencies.'
                 : 'Nothing was added: the project folder already has an app, which is used as it is. The server runs its dev server for the preview: do not run npm or a dev server.') +
-              (withScene ? ` ${SCENE_NOTE}` : '') +
-              (withStory ? ` ${STORY_NOTE}` : '') +
+              (withKit ? ` ${kit.note}` : '') +
               (withServer ? ` ${BACKEND_NOTE}` : '') +
               (noServer
                 ? " The plan has an API, but no server was set up (this project's packages do not include the server's, or Node is older than 22.13): build the app without one, keeping its data in the browser (localStorage), and say so in the plan."
@@ -609,15 +636,14 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
     ({ agent }) =>
       run(() => {
         const guide = ctx.designGuide?.();
-        const scene = project.snapshot().plan?.scene3d ? ctx.sceneGuide?.() : undefined;
-        const story = isStory(project.snapshot().plan) ? ctx.storyGuide?.() : undefined;
+        const kit = kitOf(project.snapshot().plan);
+        const kitGuide = kit?.guide(ctx);
         return {
           ...project.join(agent),
           ...(guide ? { design_guide: buildingPart(guide) } : {}),
-          ...(scene ? { design_guide_3d: sceneBuildingPart(scene) } : {}),
-          ...(story ? { design_guide_story: storyBuildingPart(story) } : {}),
+          ...(kit && kitGuide ? { [kit.guideKey]: kitBuildingPart(kit, kitGuide) } : {}),
           next: guide
-            ? `Keep design_guide${scene ? ' and design_guide_3d' : ''}${story ? ' and design_guide_story' : ''} in mind for every piece and polish pass, then call next_task.`
+            ? `Keep design_guide${kit && kitGuide ? ` and ${kit.guideKey}` : ''} in mind for every piece and polish pass, then call next_task.`
             : 'Call next_task.',
         };
       }),
