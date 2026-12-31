@@ -116,14 +116,14 @@ export type Who = keyof typeof PEOPLE;
 /** What the face shows. It is blended into over a third of a second; the eyes blink by themselves. */
 export const MOODS = {
   calm: {},
-  afraid: { browInnerUp: 1, eyeWideLeft: 0.9, eyeWideRight: 0.9, jawOpen: 0.25, mouthStretchLeft: 0.6, mouthStretchRight: 0.6 },
-  shocked: { browInnerUp: 0.8, browOuterUpLeft: 0.8, browOuterUpRight: 0.8, eyeWideLeft: 1, eyeWideRight: 1, jawOpen: 0.6 },
+  afraid: { browInnerUp: 1, eyeWideLeft: 0, eyeWideRight: 0, jawOpen: 0.25, mouthStretchLeft: 0.6, mouthStretchRight: 0.6 },
+  shocked: { browInnerUp: 0.8, browOuterUpLeft: 0.8, browOuterUpRight: 0.8, eyeWideLeft: 0, eyeWideRight: 0, jawOpen: 0.6 },
   pain: { browDownLeft: 0.8, browDownRight: 0.8, eyeSquintLeft: 1, eyeSquintRight: 1, noseSneerLeft: 0.8, noseSneerRight: 0.8, jawOpen: 0.3, mouthStretchLeft: 0.8, mouthStretchRight: 0.8 },
   angry: { browDownLeft: 1, browDownRight: 1, eyeSquintLeft: 0.5, eyeSquintRight: 0.5, noseSneerLeft: 0.7, noseSneerRight: 0.7, mouthFrownLeft: 0.7, mouthFrownRight: 0.7 },
   grim: { browDownLeft: 0.5, browDownRight: 0.5, eyeSquintLeft: 0.3, eyeSquintRight: 0.3, mouthFrownLeft: 0.5, mouthFrownRight: 0.5 },
   relieved: { browInnerUp: 0.4, mouthSmileLeft: 0.5, mouthSmileRight: 0.5, eyeSquintLeft: 0.2, eyeSquintRight: 0.2 },
   panting: { jawOpen: 0.45, browInnerUp: 0.5, mouthStretchLeft: 0.3, mouthStretchRight: 0.3 },
-  dead: { jawOpen: 0.55, eyeWideLeft: 0.6, eyeWideRight: 0.6, mouthFrownLeft: 0.6, mouthFrownRight: 0.6, browDownLeft: 0.3, browDownRight: 0.3 },
+  dead: { jawOpen: 0.55, eyeWideLeft: 0, eyeWideRight: 0, mouthFrownLeft: 0.6, mouthFrownRight: 0.6, browDownLeft: 0.3, browDownRight: 0.3 },
 } as const;
 export type Mood = keyof typeof MOODS;
 
@@ -178,9 +178,128 @@ function finish(source: THREE.Material, kind: Kind, look: Look) {
           diffuseColor.rgb *= 1.0 - 0.3 * uWet;
         }`,
       )
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor *= mix(1.0, 0.45, uWet);');
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor *= mix(1.0, 0.45, uWet);')
+      .replace(
+        '#include <normal_fragment_maps>',
+        `#include <normal_fragment_maps>
+        ${kind === 'cloth' ? `{
+          // The creases of cloth, which the model does not carry.
+          float crease = kitNoise(vBind * vec3(38.0, 11.0, 38.0)) * 0.6 + kitNoise(vBind * vec3(13.0, 31.0, 13.0) + 4.0) * 0.4;
+          float high = (crease - 0.5) * 0.006;
+          vec3 kdx = dFdx(vViewPosition), kdy = dFdy(vViewPosition);
+          float khx = dFdx(high), khy = dFdy(high);
+          vec3 kr1 = cross(kdy, normal), kr2 = cross(normal, kdx);
+          float kdet = dot(kdx, kr1);
+          if (abs(kdet) > 1e-12) normal = normalize(abs(kdet) * normal - sign(kdet) * (khx * kr1 + khy * kr2));
+        }` : ''}`,
+      )
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        {
+          float edge = pow(1.0 - saturate(dot(normal, normalize(vViewPosition))), 3.0);
+          ${kind === 'skin' ? `
+          // Light that goes into skin and comes out red at the edges and in the half shade.
+          reflectedLight.directDiffuse *= mix(vec3(1.0), vec3(1.1, 0.95, 0.9), 1.0 - uDead);
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.9, 0.3, 0.2) * edge * 0.45 * (1.0 - uDead);` : ''}
+          ${kind === 'cloth' ? 'reflectedLight.indirectDiffuse += diffuseColor.rgb * edge * 0.3;' : ''}
+        }`,
+      );
   };
-  made.customProgramCacheKey = () => `kit-person-${kind}`;
+  made.customProgramCacheKey = () => `kit-person-4-${kind}`;
+  if (kind === 'skin') made.roughness = Math.min(made.roughness, 0.5);
+  return made;
+}
+
+// One audio context for every breath. A browser lets it sound only after the visitor did something.
+let heard: AudioContext | null = null;
+let hiss: AudioBuffer | null = null;
+function ears(): AudioContext | null {
+  if (typeof window === 'undefined' || !('AudioContext' in window)) return null;
+  if (!heard) {
+    heard = new AudioContext();
+    hiss = heard.createBuffer(1, heard.sampleRate * 2, heard.sampleRate);
+    const data = hiss.getChannelData(0);
+    for (let i = 0; i < data.length; i++) data[i] = Math.random() * 2 - 1;
+    const wake = () => void heard?.resume();
+    for (const on of ['pointerdown', 'keydown', 'wheel', 'touchstart']) window.addEventListener(on, wake, { passive: true });
+  }
+  return heard;
+}
+
+/** A breath: air through the mouth, in (higher) and out (lower), as loud as it is told. The dead rasp. */
+class Voice {
+  private gain: GainNode | null = null;
+  private filter: BiquadFilterNode | null = null;
+  private source: AudioBufferSourceNode | null = null;
+  constructor() {
+    const ctx = ears();
+    if (!ctx || !hiss) return;
+    this.source = ctx.createBufferSource();
+    this.source.buffer = hiss;
+    this.source.loop = true;
+    this.filter = ctx.createBiquadFilter();
+    this.filter.type = 'bandpass';
+    this.filter.Q.value = 1.1;
+    this.gain = ctx.createGain();
+    this.gain.gain.value = 0;
+    this.source.connect(this.filter).connect(this.gain).connect(ctx.destination);
+    this.source.start();
+  }
+  /** `wave` runs from -1 to 1 with the chest: rising is the breath in. */
+  set(loud: number, wave: number, rasp: boolean) {
+    if (!this.gain || !this.filter || !heard) return;
+    const t = heard.currentTime;
+    this.gain.gain.setTargetAtTime(loud * 0.16 * Math.pow(Math.abs(wave), 1.5), t, 0.04);
+    this.filter.frequency.setTargetAtTime(rasp ? 260 : wave > 0 ? 1500 : 800, t, 0.08);
+  }
+  stop() {
+    this.source?.stop();
+    this.gain?.disconnect();
+  }
+}
+
+// The clips were recorded on the first person's skeleton. Every person has the same bones, but each
+// body's bones rest at their own angles and lengths, so a clip played as it is folds another body's
+// neck and fingers. Each clip is fitted to a person once: every turn is kept as a turn away from
+// rest, and the hips rise and fall in proportion to how tall the person stands.
+const fits = new Map<Who, THREE.AnimationClip[]>();
+interface Loaded { scene: THREE.Object3D; animations: THREE.AnimationClip[] }
+function fitted(who: Who, motion: Loaded, model: Loaded): THREE.AnimationClip[] {
+  if (who === 'man') return motion.animations;
+  const had = fits.get(who);
+  if (had) return had;
+  const q = new THREE.Quaternion();
+  // How high the hips stand tells how big the person's steps and rises are beside the first person's.
+  const hipsFrom = motion.scene.getObjectByName('Root')?.position.y ?? 1;
+  const hipsTo = model.scene.getObjectByName('Root')?.position.y ?? hipsFrom;
+  const high = hipsFrom > 0 ? hipsTo / hipsFrom : 1;
+  const made = motion.animations.map((clip) => {
+    const tracks = clip.tracks.map((track) => {
+      const dot = track.name.lastIndexOf('.');
+      const from = motion.scene.getObjectByName(track.name.slice(0, dot));
+      const to = model.scene.getObjectByName(track.name.slice(0, dot));
+      const next = track.clone();
+      if (!from || !to) return next;
+      const values = next.values;
+      if (track.name.endsWith('.quaternion')) {
+        const turn = from.quaternion.clone().invert().multiply(to.quaternion);
+        for (let i = 0; i < values.length; i += 4) {
+          q.fromArray(values, i).multiply(turn).toArray(values, i);
+        }
+      } else if (track.name.endsWith('.position')) {
+        const tall = high;
+        for (let i = 0; i < values.length; i += 3) {
+          values[i] = to.position.x + (values[i] - from.position.x) * tall;
+          values[i + 1] = to.position.y + (values[i + 1] - from.position.y) * tall;
+          values[i + 2] = to.position.z + (values[i + 2] - from.position.z) * tall;
+        }
+      }
+      return next;
+    });
+    return new THREE.AnimationClip(clip.name, clip.duration, tracks);
+  });
+  fits.set(who, made);
   return made;
 }
 
@@ -209,6 +328,12 @@ export interface PersonProps {
   wet?: number;
   /** Wind in the clothes, 0 to 1: the cloth ripples. */
   wind?: number;
+  /** The person moves forward by its own steps, on the way it faces: the feet that stand do not slide. For someone who walks or runs across the set. */
+  walk?: boolean;
+  /** Told every frame how far the feet carried the person forward, in metres: move the person by it yourself (along a path, round a corner). */
+  stride?: (metres: number) => void;
+  /** The breath is heard, 0 to 1: a quiet sound that follows `breath`. It starts with the visitor's first click, key or scroll, as browsers require. */
+  sound?: number;
   /** A thing held in the right hand (a flashlight, a bat): it moves with the hand. */
   hand?: ReactNode;
   /** A thing worn on the head (a cap, a helmet, a headlamp). */
@@ -228,11 +353,12 @@ export interface PersonProps {
  *     mood={() => (shot.index < 2 ? 'grim' : 'afraid')}
  *     breath={() => (shot.index < 2 ? 0.3 : 0.9)} />
  */
-export function Person({ who = 'man', clip = 'Idle_Loop', mood = 'calm', speed = 1, offset = 0, fade = 0.35, breath = 0.15, tint = '#ffffff', dead = 0, dirt = 0, wet = 0, wind = 0, hand, head, name = 'Person', children, ...place }: PersonProps) {
+export function Person({ who = 'man', clip = 'Idle_Loop', mood = 'calm', speed = 1, offset = 0, fade = 0.35, breath = 0.15, tint = '#ffffff', dead = 0, dirt = 0, wet = 0, wind = 0, walk = false, stride, sound = 0, hand, head, name = 'Person', children, ...place }: PersonProps) {
   // The clips are in the first person's file and fit every person: their skeletons have the same bones.
   const motion = useLoader(GLTFLoader, file('man'));
   const model = useLoader(GLTFLoader, file(who));
   const look = useMemo<Look>(() => ({ dead: { value: 0 }, dirt: { value: 0 }, wet: { value: 0 }, wind: { value: 0 }, tint: { value: new THREE.Color('#ffffff') } }), []);
+  const clips = useMemo(() => fitted(who, motion, model), [who, motion, model]);
   const figure = useMemo(() => {
     const copy = clone(model.scene);
     const made: THREE.Material[] = [];
@@ -275,7 +401,7 @@ export function Person({ who = 'man', clip = 'Idle_Loop', mood = 'calm', speed =
     const step = Math.min(delta, 0.1);
     const want = typeof clip === 'function' ? clip() : clip;
     if (want !== playing.current?.name) {
-      const source = THREE.AnimationClip.findByName(motion.animations, want);
+      const source = THREE.AnimationClip.findByName(clips, want);
       if (source) {
         const next = mixer.clipAction(source);
         const first = playing.current === null;
@@ -289,11 +415,28 @@ export function Person({ who = 'man', clip = 'Idle_Loop', mood = 'calm', speed =
       }
     }
     mixer.update(step * speed);
+    // The standing foot does not slide: the person goes forward by as much as that foot went back.
+    if ((walk || stride) && feet.length === 2 && outer.current && /Walk|Jog|Sprint|Run|Fwd|Crawl|Chase/.test(playing.current?.name ?? '')) {
+      figure.updateWorldMatrix(true, true);
+      const at = feet.map((foot) => outer.current!.worldToLocal(foot.getWorldPosition(new THREE.Vector3())));
+      const down = at[0].y <= at[1].y ? 0 : 1;
+      const was = planted.current;
+      if (was && was.foot === down) {
+        const metres = Math.min(0.25, Math.max(0, was.z - at[down].z)) * (outer.current.scale.z || 1);
+        if (metres > 0) {
+          if (walk) outer.current.translateZ(metres);
+          stride?.(metres);
+        }
+      }
+      // After the person moved, the same foot is read again from where the body now is.
+      planted.current = { foot: down, z: at[down].z };
+    } else planted.current = null;
     const now = life.current;
     now.time += step;
     // Breath: the chest fills and empties, faster and deeper the harder the person breathes.
     const hard = Math.min(1, Math.max(0, typeof breath === 'function' ? breath() : breath));
     now.phase += step * (1.4 + hard * 7.5);
+    voice.current?.set(Math.max(0, Math.min(1, sound)) * (0.25 + hard * 0.75), Math.sin(now.phase), feelingDead.current);
     if (chest) {
       const fill = (Math.sin(now.phase) * 0.5 + 0.5) * (0.012 + hard * 0.05);
       chest.scale.set(1 + fill * 0.6, 1 + fill * 0.25, 1 + fill);
@@ -301,6 +444,7 @@ export function Person({ who = 'man', clip = 'Idle_Loop', mood = 'calm', speed =
     // The face: the mood, and a blink every few seconds (the dead do not blink).
     if (face?.morphTargetDictionary && face.morphTargetInfluences) {
       const feeling = typeof mood === 'function' ? mood() : mood;
+      feelingDead.current = feeling === 'dead';
       const shape = MOODS[feeling] as Record<string, number>;
       now.blink -= step;
       if (now.blink < -0.14) now.blink = 1.8 + rand(now.time) * 4;
@@ -318,10 +462,21 @@ export function Person({ who = 'man', clip = 'Idle_Loop', mood = 'calm', speed =
       }
     }
   });
+  const feet = useMemo(() => ['foot_l', 'foot_r'].map((n) => figure.getObjectByName(n)).filter((x): x is THREE.Object3D => Boolean(x)), [figure]);
+  const outer = useRef<THREE.Group>(null);
+  const planted = useRef<{ foot: number; z: number } | null>(null);
+  const feelingDead = useRef(false);
+  const voice = useRef<Voice | null>(null);
+  useEffect(() => {
+    if (sound <= 0) return;
+    const made = new Voice();
+    voice.current = made;
+    return () => { made.stop(); voice.current = null; };
+  }, [sound > 0]);
   const handBone = useMemo(() => figure.getObjectByName('hand_r') ?? null, [figure]);
   const headBone = useMemo(() => figure.getObjectByName('head') ?? null, [figure]);
   return (
-    <group name={name} {...place}>
+    <group ref={outer} name={name} {...place}>
       <primitive object={figure} />
       {hand && handBone ? createPortal(hand, handBone) : null}
       {head && headBone ? createPortal(head, headBone) : null}
@@ -349,7 +504,7 @@ export interface CrowdProps {
   clips?: Clip[];
   /** What their faces show, dealt in turn. */
   moods?: Mood[];
-  /** Which way they drift, and how fast, in units a second: [x, z]. One who leaves the patch comes back in at the other side. */
+  /** Which way the ones who walk go: [x, z]. Their own steps carry them, so no foot slides; how fast is the clip's and `speed`'s doing. One who leaves the patch comes back in at the other side. */
   drift?: [number, number];
   /** The dead, 0 to 1, with blood and grime, rain and wind as for a Person. */
   dead?: number;
@@ -399,11 +554,10 @@ export function Crowd({ count = 12, area = [10, 6], who = ['man', 'woman', 'suit
   const heading = Math.atan2(drift[0], drift[1]);
   useFrame((_, delta) => {
     const step = Math.min(delta, 0.1);
+    void step;
     people.forEach((p, i) => {
       const g = refs.current[i];
       if (!g || !p.moving) return;
-      g.position.x += drift[0] * p.pace * step;
-      g.position.z += drift[1] * p.pace * step;
       if (g.position.x > area[0] / 2) g.position.x -= area[0];
       if (g.position.x < -area[0] / 2) g.position.x += area[0];
       if (g.position.z > area[1] / 2) g.position.z -= area[1];
@@ -414,7 +568,8 @@ export function Crowd({ count = 12, area = [10, 6], who = ['man', 'woman', 'suit
     <group name={name} {...place}>
       {people.map((p, i) => (
         <group key={i} ref={(g) => { refs.current[i] = g; }} position={[p.x, 0, p.z]} rotation={[0, heading + p.turn, 0]}>
-          <Person name={`${name} ${i + 1}`} who={p.who} clip={p.clip} mood={p.mood} speed={p.pace} offset={p.offset} tint={p.tint} dead={dead} dirt={p.grime} wet={wet} wind={wind} breath={dead > 0.5 ? 0 : 0.2} scale={p.tall} />
+          <Person name={`${name} ${i + 1}`} who={p.who} clip={p.clip} mood={p.mood} speed={p.pace} offset={p.offset} tint={p.tint} dead={dead} dirt={p.grime} wet={wet} wind={wind} breath={dead > 0.5 ? 0 : 0.2} scale={p.tall}
+            stride={p.moving && (drift[0] !== 0 || drift[1] !== 0) ? (metres) => { const g = refs.current[i]; if (g) { g.position.x += Math.sin(heading) * metres; g.position.z += Math.cos(heading) * metres; } } : undefined} />
         </group>
       ))}
     </group>
