@@ -4,7 +4,6 @@ import { type EffectComposer as Composer, ToneMappingMode } from 'postprocessing
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { PeopleClock } from './people';
 import { scroll, stepScroll } from './scroll';
 
 export interface StageProps {
@@ -86,7 +85,6 @@ export function Stage({ children, background = '#06080c', haze = [9, 26], exposu
       <Exposure value={exposure} />
       <Pace effects={effects} />
       <Meter />
-      <PeopleClock />
       <Seen />
       <Drawn then={() => setDrawn(true)} />
     </Canvas>

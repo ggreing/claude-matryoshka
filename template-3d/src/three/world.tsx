@@ -66,7 +66,7 @@ export function Solid({ children, position, rotation, box, ball, mass = 5, kind 
 
 /**
  * Something that pushes the Solids out of its way as it moves: give it the group of a walking
- * Person, a car that drives, a door that swings. It is not pushed back.
+ * car that drives, a door that swings. It is not pushed back.
  */
 export function Shove({ follow, radius = 0.35, height = 0.9 }: { follow: RefObject<THREE.Object3D | null>; radius?: number; height?: number }) {
   const body = useRef<RapierRigidBody>(null);
@@ -214,7 +214,7 @@ const WET = {
 };
 
 /**
- * Wet ground that mirrors the scene: lamps, signs and people show in it, sharp in the puddles
+ * Wet ground that mirrors the scene: lamps and signs show in it, sharp in the puddles
  * and broken up on the asphalt between. Lay it just over the ground the scene already has; it
  * adds light and hides nothing. One per scene: the scene is drawn a second time for it.
  *

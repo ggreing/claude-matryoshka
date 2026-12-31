@@ -216,7 +216,7 @@ Matryoshka 运行在你的 Claude Code 会话之内。它不索取、不读取�
 - 指针在发生编辑时才移动；智能体在写下一处修改时，指针会停一段时间。
 - 检查能发现坏掉的东西，而不是做错的东西。能运行但行为不对的应用，需要你自己发现。
 - 应用的服务器只用于在你电脑上开发：登录是模拟的，不适合放到公网上。
-- 3D 场景由代码写出的形状、材质和光构成，人物用工具包自带的一个带动作捕捉片段的模型，其余都用代码制作。录制是在没有显卡的机器上做的，所以搭建过程看起来比实际慢。
+- 3D 场景用来展示物品或场所。它由代码写出的形状、材质和光，加上工具包自带的照片材质、扫描道具和天空构成。里面没有人物：有角色出场的影片，以及像渲染电影那样的写实效果，都不在它能做的范围内（两者都试过，结果不可用）。录制是在没有显卡的机器上做的，所以搭建过程看起来比实际慢。
 - 随滚动展开的故事页是用代码画出的 SVG 图画，不导入图片；在真实会话里只把同一个需求做过两次。
 - 工具包只有两个：3D 场景和随滚动展开的故事页，不打算再增加。其他需求都只靠设计指南，在基础应用模板上构建；规划标签页会写明一个计划用三者中的哪一种来构建。在工具包之外，一个游戏和一个仪表盘各在真实会话里做过一次。
 
@@ -250,4 +250,4 @@ claude --plugin-dir /path/to/this/checkout   # 用这个目录代替已安装的
 
 MIT，见 [LICENSE](LICENSE)。
 
-智能体遵循的设计指南 [skills/build/design.md](skills/build/design.md) 改编自 Damir Sokolovsky 的 [unslop](https://github.com/heydamir/unslop)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可。应用模板附带 Pretendard、Geist、Instrument、Newsreader、Space Grotesk、Noto Sans 字体，滚动故事套件附带 Bricolage Grotesque 和 Shantell Sans 字体（均为 SIL Open Font License 1.1），以及 Lucide 图标（ISC）。3D 工具包里的人物用 [MakeHuman](http://www.makehumancommunity.org)（CC0）制作，动作来自 [Quaternius](https://quaternius.com) 的 Universal Animation Library 1 和 2（CC0），照片材质、扫描道具和天空来自 [Poly Haven](https://polyhaven.com)（CC0）。
+智能体遵循的设计指南 [skills/build/design.md](skills/build/design.md) 改编自 Damir Sokolovsky 的 [unslop](https://github.com/heydamir/unslop)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可。应用模板附带 Pretendard、Geist、Instrument、Newsreader、Space Grotesk、Noto Sans 字体，滚动故事套件附带 Bricolage Grotesque 和 Shantell Sans 字体（均为 SIL Open Font License 1.1），以及 Lucide 图标（ISC）。3D 工具包里的照片材质、扫描道具和天空来自 [Poly Haven](https://polyhaven.com)（CC0）。

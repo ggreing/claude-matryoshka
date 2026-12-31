@@ -4,7 +4,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { Project, ProjectError, referenceView, type NextWork } from './store.js';
 import { gist, type Trace } from './trace.js';
-import { FILM_STEPS, MAX_AGENTS, type Decision, type Piece, type Task } from './types.js';
+import { MAX_AGENTS, type Decision, type Piece, type Task } from './types.js';
 
 export interface ToolContext {
   project: Project;
@@ -83,7 +83,7 @@ export const KITS: Kit[] = [
     building: '## Building a piece of the scene',
     dir: 'src/three/',
     note:
-      'The plan has a 3D scene, so its packages (three, @react-three/fiber, @react-three/postprocessing, @react-three/rapier) and a scene kit are in place: src/three/ (Stage, CameraPath and Shots, scroll helpers, materials, parts, shapes, Person and Crowd with motion-captured clips, World, Solid and Shove for physics, Wet and Lamp, Surface, Prop and Sky (photographed surfaces, scanned things and real skies), and Chapter, Bar and Reveal for the page over the scene), with their files in public/models/, public/textures/ and public/sky/. ' +
+      'The plan has a 3D scene, so its packages (three, @react-three/fiber, @react-three/postprocessing, @react-three/rapier) and a scene kit are in place: src/three/ (Stage, CameraPath and Shots, scroll helpers, materials, parts, shapes, World, Solid and Shove for physics, Wet and Lamp, Surface, Prop and Sky (photographed surfaces, scanned things and real skies), and Chapter, Bar and Reveal for the page over the scene), with their files in public/models/, public/textures/ and public/sky/. ' +
       'Only you may edit src/three/. The scene is built from that kit: read design_guide_3d before the tokens.',
     add: (ctx) => ctx.addScene?.() ?? [],
     guide: (ctx) => ctx.sceneGuide?.(),
@@ -103,13 +103,15 @@ export const KITS: Kit[] = [
 ];
 
 /** The kit a plan is built with: one at most. */
+export const kitOf = (plan: { scene3d?: boolean; story?: boolean } | null | undefined): Kit | undefined => (plan ? KITS.find((kit) => kit.asked(plan)) : undefined);
+
 /**
  * The router: which of the paths a plan is built on. It is decided once, from the plan, before
  * anything is built, and every path-specific rule asks it. A plan that asks for nothing special
  * is an ordinary app, built exactly as before any kit existed; a server is added to any path
  * when the plan has an API.
  */
-export type RouteKind = 'app' | 'scene' | 'film' | 'story';
+export type RouteKind = 'app' | 'scene' | 'story';
 export interface Route {
   kind: RouteKind;
   /** The app has a server of its own (the plan has an API). */
@@ -119,38 +121,15 @@ export interface Route {
 }
 const ROUTE_SAYS: Record<RouteKind, string> = {
   app: 'An ordinary web app or page: built from the app template with the design guide, screen by screen. No kit.',
-  scene: 'A 3D page: one long page over a 3D scene, built from the scene kit with design_guide_3d.',
-  film: "A 3D film: built from the scene kit, in a studio's order (story, storyboard, look, layout, set, people, effects, lighting, reflection, grade), which the server keeps.",
+  scene: 'A 3D page: one long page over a 3D scene that shows a thing or a place, built from the scene kit with design_guide_3d.',
   story: 'A scroll story: one drawn world the scroll moves through, built from the story kit with design_guide_story.',
 };
-export function routeOf(plan: { scene3d?: boolean; film?: boolean; story?: boolean; api?: unknown[] } | null | undefined): Route {
+export function routeOf(plan: { scene3d?: boolean; story?: boolean; api?: unknown[] } | null | undefined): Route {
   const kit = kitOf(plan);
-  const kind: RouteKind = kit?.id === 'scene' ? (plan?.film === true ? 'film' : 'scene') : kit?.id === 'story' ? 'story' : 'app';
+  const kind: RouteKind = kit?.id === 'scene' ? 'scene' : kit?.id === 'story' ? 'story' : 'app';
   const server = (plan?.api?.length ?? 0) > 0;
   return { kind, server, says: ROUTE_SAYS[kind] + (server ? ' It has a server of its own: its routes are pieces of the develop stage.' : '') };
 }
-
-/** What the Worker is told when a film's design stage starts. */
-const FILM_NOTE =
-  `This app is a film, and a film is made in a studio's order: ${FILM_STEPS.join(', ')}. ` +
-  'The guide\'s section "The order a filmed scene is made in" says what each step is. story, storyboard, look and layout are yours: do each and record it with film_step, in that order, before add_pieces (it is refused until then). ' +
-  'set and people are pieces of the design stage, effects, lighting and reflection of the develop stage: pass the step to add_pieces. Register a stage\'s steps one after the other without waiting: agents take a step\'s pieces only when the step before it is built. grade is yours, at the end.';
-
-/** What comes after each step of a film, said to the Worker when it records the one before. */
-const FILM_NEXT: Record<(typeof FILM_STEPS)[number], string> = {
-  story: 'Write the story in beats and record it with film_step "story".',
-  storyboard: 'Turn each beat into shots and record the list with film_step "storyboard".',
-  look: 'Decide the look and record it with film_step "look".',
-  layout: 'Lay the film out as a grey sketch in the screen file (Stage, Sky, ground, one Lamp, Shots, people at their marks, a grey box for every thing of the set, each in its own placeholder file), see that every shot shows what it is about, and record it with film_step "layout".',
-  set: 'Register the set with add_pieces (stage design, step set), far to near, then the people (step people) right after: they wait for the set by themselves.',
-  people: 'Register the people with add_pieces (stage design, step people): one piece for each lead, one for each crowd. Then call wait_for_work.',
-  effects: 'After set_stage develop, register the effects (step effects), then lighting (step lighting) and reflection (step reflection), one call after the other. Then call wait_for_work.',
-  lighting: 'Register the lighting with add_pieces (stage develop, step lighting).',
-  reflection: 'Register the reflection with add_pieces (stage develop, step reflection). Then call wait_for_work.',
-  grade: 'When every piece is built, do the grade and record it with film_step "grade".',
-};
-
-export const kitOf = (plan: { scene3d?: boolean; story?: boolean } | null | undefined): Kit | undefined => (plan ? KITS.find((kit) => kit.asked(plan)) : undefined);
 
 /** The part of a kit's guide an agent builds by. */
 export function kitBuildingPart(kit: Kit, guide: string): string {
@@ -464,10 +443,6 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
           .boolean()
           .optional()
           .describe('true only when the user asked for 3D: a 3D scene, WebGL, an interactive or immersive 3D page (see the planning skill). Leave it out otherwise.'),
-        film: z
-          .boolean()
-          .optional()
-          .describe('true, together with scene3d, when the 3D scene is a film: a story with people in it, shot by cameras (a short, an animation, a cinematic). It is then made in a studio\'s order: story, storyboard, look, layout, set, people, effects, lighting, reflection, grade. Leave it out for a 3D page that shows a thing or a place.'),
         story: z
           .boolean()
           .optional()
@@ -478,7 +453,6 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
     },
     (plan) =>
       run(() => {
-        if (plan.film && !plan.scene3d) throw new ProjectError('"film" goes with "scene3d": a film is a 3D scene. Set both, or leave film out.');
         project.setPlan(plan);
         const stage = project.snapshot().stage;
         const heard = { ...heardFor(project, plan.screens.length), route: routeOf(plan) };
@@ -525,7 +499,6 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
         const heard = stage === 'planning' || stage === 'design' ? heardFor(project, project.snapshot().plan?.screens.length ?? 0) : {};
         const withGuide = {
           ...heard,
-          ...(stage === 'design' && project.isFilm() ? { film: FILM_NOTE } : {}),
           ...(guide ? { design_guide: guide } : {}),
           ...(kit && kitGuide ? { [kit.guideKey]: kitGuide } : {}),
         };
@@ -562,10 +535,6 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
         'WORKER. Split one screen into pieces for the agents. One file belongs to one piece within a stage: split along component files. Create the files several pieces share (tokens, routing, the screen skeleton) yourself before calling this.',
       inputSchema: {
         stage: z.enum(['design', 'develop']),
-        step: z
-          .enum(['set', 'people', 'effects', 'lighting', 'reflection'])
-          .optional()
-          .describe('Only for a film (the plan has "film"), and then required: the step these pieces belong to. set and people are of the design stage; effects, lighting and reflection of the develop stage. Agents take a step\'s pieces only when every piece of the steps before it is built.'),
         screen: z.string().describe("The screen's name, as in the plan."),
         pieces: z
           .array(
@@ -583,9 +552,9 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
         note: z.string().max(200).optional().describe("One line for the conversation list, in the user's language."),
       },
     },
-    ({ stage, step, screen, pieces, shared_instructions, note }) =>
+    ({ stage, screen, pieces, shared_instructions, note }) =>
       run(() => {
-        const created = project.addPieces(stage, screen, pieces, { shared: shared_instructions, note, step });
+        const created = project.addPieces(stage, screen, pieces, { shared: shared_instructions, note });
         const list = created.map((p) => ({ id: p.id, name: p.name, file: p.file }));
         // The agents for this screen go now: they build it while the Worker writes the next one down.
         const spawn = project.spawnNow();
@@ -598,28 +567,6 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
             'Start these agents now, before anything else: one matryoshka:builder subagent per number, all in a single message, in the background, each with the prompt exactly "You are agent <number>." and nothing else. ' +
             'They build this screen while you go on. Then register the next screen of this stage with add_pieces, if there is one. When every screen is registered, call wait_for_work.',
         };
-      }),
-  );
-
-  server.registerTool(
-    'film_step',
-    {
-      description:
-        'WORKER, for a film only (the plan has "film"). Record a step of the film that is yours, when it is done: story, storyboard, look, layout, and at the very end grade. The steps go in order, and add_pieces is refused until the first four are recorded. What you pass is shown to the user in the plan, and the story, storyboard and look are handed to every agent with its piece.',
-      inputSchema: {
-        step: z.enum(['story', 'storyboard', 'look', 'layout', 'grade']),
-        text: z
-          .string()
-          .max(6000)
-          .describe(
-            "The step's result, in the user's language. story: the beats, numbered, one or two sentences each. storyboard: the shots, numbered, each with what is in frame, from where, the lens, the camera's move, what the lead does and what the face shows. look: time and weather, the sky, the key light, the main surfaces, the accent. layout: one or two sentences saying the film plays as a grey sketch, shot by shot. grade: what you set and what you corrected.",
-          ),
-      },
-    },
-    ({ step, text }) =>
-      run(() => {
-        const { next } = project.filmStep(step, text);
-        return { ok: true, recorded: step, next_step: next, next: next ? FILM_NEXT[next] : 'Call set_stage with "done", then keep calling wait_for_work.' };
       }),
   );
 
@@ -658,9 +605,7 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
                 status: 'stage_done',
                 stage: work.stage,
                 instructions:
-                  work.stage === 'develop' && project.isFilm()
-                    ? 'Every piece of the film is built. The grade is yours and comes last: play the film from the first shot to the last, set the Stage\'s exposure, bloom and haze, correct what each shot shows, record it with film_step "grade", and then call set_stage with "done".'
-                    : work.stage === 'design'
+                  work.stage === 'design'
                     ? 'Every design piece is built. Go on to the develop stage without asking: set_stage, then add_pieces for it.'
                     : 'Every piece is built. Call set_stage with "done", then keep calling wait_for_work: the user may still leave memos.',
               };

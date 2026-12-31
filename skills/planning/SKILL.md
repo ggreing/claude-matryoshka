@@ -21,17 +21,6 @@ Work out from the user's request:
 - for each requirement in the user's request, how the plan reflects it (`checks`),
 - only when the app needs a server (below): what it keeps (`data`) and its API (`api`).
 
-**First decide which path the request is on.** There are four, and the answer of `save_plan` names the one your plan is on (`route`). Read the request for what it asks for, not for single words, and when it is not clearly one of the last three, it is the first: nothing of the other paths touches an ordinary app.
-
-| The user wants | Path | In the plan |
-| --- | --- | --- |
-| a web page, a site, an app, a tool, a dashboard (almost every request) | ordinary app | nothing extra |
-| a 3D page that shows a thing or a place | 3D page | `scene3d` |
-| a 3D film: a story with people, shot by cameras | 3D film | `scene3d` and `film` |
-| a page whose drawn animation follows the scroll | scroll story | `story` |
-
-A server (data kept and shared: `data` and `api`) is not a path of its own: it is added to whichever path the app is on. The paragraphs below say when each applies.
-
 Call `save_plan` as soon as you have the summary and the screens, and again each time you add to it. The user watches the plan appear, so an early partial plan is better than a late complete one.
 
 The app is a React front end (Vite, Tailwind). It gets a small server of its own only when the request needs data that outlives one browser or is shared between people: bookings the owner sees, posts others read, an order list. Then add to the plan:
@@ -39,9 +28,19 @@ The app is a React front end (Vite, Tailwind). It gets a small server of its own
 - `data`: what it keeps, one line per kind of thing, in the user's words ("예약: 이름, 전화번호, 받을 날, 빵과 개수").
 - `api`: each endpoint the screens call, `{ method, path, what, screens }`. Paths start with `/api/`, and the first part after it names the group (`/api/bookings`, `/api/bookings/:id`): each group becomes one file the agents build. Keep it to what the screens need; a first version rarely needs more than eight.
 
-Set `scene3d: true` in the plan only when the user asked for 3D in so many words: a 3D scene, WebGL, three.js, an interactive or immersive 3D page, "like those award-winning 3D sites". Such an app is one long page over a 3D scene, so plan one screen with three to five chapters, and say in the summary what the scene shows. A request that only wants to look modern, polished or animated is not 3D: leave it out.
+**First decide which path the request is on.** There are three, and the answer of `save_plan` names the one your plan is on (`route`). Read the request for what it asks for, not for single words, and when it is not clearly one of the last two, it is the first: nothing of the other paths touches an ordinary app.
 
-Set `film: true` as well as `scene3d` when the 3D scene is a film: a story with people in it, shot by cameras (a 3D short, an animation, a cinematic, "like a film"). A film is made in a studio's order, step by step, and the workspace shows the steps. A 3D page that shows a product or a place is not a film.
+| The user wants | Path | In the plan |
+| --- | --- | --- |
+| a web page, a site, an app, a tool, a dashboard (almost every request) | ordinary app | nothing extra |
+| a 3D page that shows a thing or a place | 3D page | `scene3d` |
+| a page whose drawn animation follows the scroll | scroll story | `story` |
+
+A server (data kept and shared: `data` and `api`) is not a path of its own: it is added to whichever path the app is on. The paragraphs below say when each applies.
+
+The 3D page shows a thing or a place. It is not for a film with people in it: the kit has no people, and a photoreal character film is outside what this plugin makes. When the user asks for one, say so in a question before planning, and offer what the 3D page can do (the place and its things, filmed by cameras, without people) or a scroll story.
+
+Set `scene3d: true` in the plan only when the user asked for 3D in so many words: a 3D scene, WebGL, three.js, an interactive or immersive 3D page, "like those award-winning 3D sites". Such an app is one long page over a 3D scene, so plan one screen with three to five chapters, and say in the summary what the scene shows. A request that only wants to look modern, polished or animated is not 3D: leave it out.
 
 Set `story: true` in the plan only when the user asked for a page whose animation follows the scroll: a scroll-driven story, scrollytelling, "scrolling moves through time", a drawn or cartoon world that moves on as the page is scrolled, one continuous animation from the top of the page to the bottom. Such an app is one long page over one drawn picture, so plan one screen with four to six chapters, and say in the summary what travels through the picture and what each chapter shows. A request that only wants animations, a landing page or a modern look is not a story: leave it out. When the user asked for 3D as well, set `scene3d` alone.
 
