@@ -27,6 +27,11 @@ import {
   type Problem,
   type ProblemSource,
   WORKER_FILES,
+  FILM_STAGE,
+  FILM_STEPS,
+  isFilmPieceStep,
+  type FilmPieceStep,
+  type FilmStep,
 } from './types.js';
 import type { ApiWord } from './preview.js';
 import { type ActivityLine, buildRecord, type ProjectRecord } from './record.js';
@@ -492,9 +497,87 @@ export class Project extends EventEmitter {
     this.commit({ type: 'plan_saved' });
   }
 
+  /** Is this app a film, made in the order of FILM_STEPS? */
+  isFilm(): boolean {
+    const plan = this.require().plan;
+    return plan?.film === true && plan.scene3d === true;
+  }
+
+  /**
+   * The Worker finished one of the film's steps that are its own, and says what it decided.
+   * The steps go in order: none is recorded before the one in front of it.
+   */
+  filmStep(step: FilmStep, text: string): { next: FilmStep | null } {
+    const s = this.require();
+    if (!this.isFilm()) throw new ProjectError('This app is not a film: its plan has no "film". film_step is for films only.');
+    if (isFilmPieceStep(step)) throw new ProjectError(`"${step}" is built as pieces: register them with add_pieces and step "${step}".`);
+    const note = text.trim();
+    const least = step === 'layout' || step === 'grade' ? 20 : 120;
+    if (note.length < least) throw new ProjectError(`Write the ${step} out: what you pass is what the agents and the user read (at least ${least} characters).`);
+    const notes = (s.film ??= { notes: {} }).notes;
+    const before = FILM_STEPS.slice(0, FILM_STEPS.indexOf(step)).filter((x) => !isFilmPieceStep(x));
+    const missing = before.find((x) => !notes[x]);
+    if (missing) throw new ProjectError(`The ${missing} comes before the ${step}: do it and record it with film_step first.`);
+    if (step === 'layout' && s.stage !== 'design' && s.stage !== 'develop') throw new ProjectError('The layout is laid out in the app: call set_stage with "design" first.');
+    if (step === 'grade') {
+      const open = s.pieces.filter((p) => p.status === 'waiting' || p.status === 'building');
+      if (s.stage !== 'develop' || s.pieces.length === 0 || open.length > 0) throw new ProjectError('The grade is the last step: it is set when every piece of every step is built.');
+    }
+    notes[step] = note;
+    this.say('worker', 'film', { step, text: note });
+    this.commit({ type: 'film_step', step });
+    return { next: this.filmNext() };
+  }
+
+  /** The first step of the film that is not finished, or null when all are (or the app is not a film). */
+  filmNext(): FilmStep | null {
+    const s = this.require();
+    if (!this.isFilm()) return null;
+    const notes = s.film?.notes ?? {};
+    for (const step of FILM_STEPS) {
+      if (!isFilmPieceStep(step)) {
+        if (!notes[step]) return step;
+        continue;
+      }
+      const mine = s.pieces.filter((p) => p.step === step);
+      const later = s.pieces.some((p) => p.step !== undefined && FILM_STEPS.indexOf(p.step) > FILM_STEPS.indexOf(step));
+      if (mine.some((p) => p.status === 'waiting' || p.status === 'building')) return step;
+      if (mine.length === 0 && !later && !notes.grade) return step;
+    }
+    return null;
+  }
+
+  /** Which step of a film the pieces being added belong to; nothing for an app that is not a film. */
+  private filmPieceStep(stage: BuildStage, step: FilmStep | undefined): FilmPieceStep | undefined {
+    if (!this.isFilm()) return undefined;
+    const notes = this.require().film?.notes ?? {};
+    const missing = (['story', 'storyboard', 'look', 'layout'] as const).find((x) => !notes[x]);
+    if (missing) {
+      throw new ProjectError(
+        `A film is made in order: story, storyboard, look, layout, and only then its pieces. The ${missing} is not recorded yet: do it and call film_step with "${missing}".`,
+      );
+    }
+    if (!step || !isFilmPieceStep(step)) throw new ProjectError('This app is a film: say which step these pieces belong to (step: set, people, effects, lighting or reflection).');
+    if (FILM_STAGE[step] !== stage) throw new ProjectError(`The pieces of the ${step} step belong to the ${FILM_STAGE[step]} stage, not ${stage}.`);
+    return step;
+  }
+
+  /** What every agent of a film reads before its own brief: the story, the storyboard and the look. */
+  private sharedFor(stage: BuildStage): string {
+    const s = this.require();
+    const own = s.briefs[stage] ?? '';
+    const notes = s.film?.notes;
+    if (!this.isFilm() || !notes) return own;
+    const film = (['story', 'storyboard', 'look', 'layout'] as const).filter((x) => notes[x]).map((x) => `THE FILM'S ${x.toUpperCase()}\n${notes[x]}`);
+    return [...film, own].filter(Boolean).join('\n\n');
+  }
+
   setStage(stage: Stage | 'done', note?: string): void {
     const s = this.require();
     if (s.stage === stage) return;
+    if (stage === 'done' && this.isFilm() && !s.film?.notes.grade) {
+      throw new ProjectError('A film ends with its grade: play the whole film, set the exposure, bloom and haze, correct what each shot shows, and record it with film_step "grade". Then call set_stage with "done".');
+    }
     s.stage = stage;
     this.say('worker', 'stage', { stage, ...(note?.trim() ? { text: note.trim() } : {}) });
     this.commit({ type: 'stage', stage });
@@ -504,9 +587,10 @@ export class Project extends EventEmitter {
    * Register the pieces of one screen. One file belongs to one piece per stage, which is
    * what lets many agents edit at once without stepping on each other.
    */
-  addPieces(stage: BuildStage, screen: string, inputs: PieceInput[], opts: { shared?: string; note?: string } = {}): Piece[] {
+  addPieces(stage: BuildStage, screen: string, inputs: PieceInput[], opts: { shared?: string; note?: string; step?: FilmStep } = {}): Piece[] {
     const s = this.require();
     if (inputs.length === 0) throw new ProjectError('Pass at least one piece.');
+    const step = this.filmPieceStep(stage, opts.step);
     const now = this.iso();
     const seen = new Set(s.pieces.filter((p) => p.stage === stage).map((p) => p.file));
     // Check every piece before adding any, so a rejected call leaves nothing behind.
@@ -527,6 +611,7 @@ export class Project extends EventEmitter {
       const piece: Piece = {
         id: `pc_${String(s.pieces.length + 1).padStart(3, '0')}`,
         stage,
+        ...(step ? { step } : {}),
         screen: screen.trim() || '-',
         name,
         file,
@@ -682,8 +767,8 @@ export class Project extends EventEmitter {
     if (held) {
       this.commit(null);
       return held.status === 'building'
-        ? { kind: 'piece', piece: structuredClone(held), brief: s.briefs[held.stage] ?? '', again: true }
-        : { kind: 'polish', piece: structuredClone(held), brief: s.briefs[held.stage] ?? '' };
+        ? { kind: 'piece', piece: structuredClone(held), brief: this.sharedFor(held.stage), again: true }
+        : { kind: 'polish', piece: structuredClone(held), brief: this.sharedFor(held.stage) };
     }
 
     const stop = s.finished ? 'finished' : s.paused ? 'paused' : n > s.settings.agents ? 'reduced' : null;
@@ -711,7 +796,7 @@ export class Project extends EventEmitter {
         piece.agent = n;
         a.piece = piece.id;
         this.commit({ type: 'piece_taken', agent: n, id: piece.id });
-        return { kind: 'piece', piece: structuredClone(piece), brief: s.briefs[stage] ?? '', again: false };
+        return { kind: 'piece', piece: structuredClone(piece), brief: this.sharedFor(stage), again: false };
       }
       const polish = s.pieces.find((p) => this.polishable(p, stage));
       if (polish) {
@@ -719,7 +804,7 @@ export class Project extends EventEmitter {
         polish.agent = n;
         a.piece = polish.id;
         this.commit({ type: 'polish_taken', agent: n, id: polish.id });
-        return { kind: 'polish', piece: structuredClone(polish), brief: s.briefs[stage] ?? '' };
+        return { kind: 'polish', piece: structuredClone(polish), brief: this.sharedFor(stage) };
       }
     }
 
@@ -1614,6 +1699,12 @@ export class Project extends EventEmitter {
   /** A waiting piece agent `n` may take: not while another agent is fixing a task in its file. */
   private pieceTakeable(p: Piece, stage: BuildStage, n: number | null): boolean {
     if (p.stage !== stage || p.status !== 'waiting') return false;
+    // A film's steps go one after the other: a piece waits for every piece of the steps before its own.
+    if (p.step !== undefined) {
+      const at = FILM_STEPS.indexOf(p.step);
+      const s = this.require();
+      if (s.pieces.some((x) => x.step !== undefined && FILM_STEPS.indexOf(x.step) < at && (x.status === 'waiting' || x.status === 'building'))) return false;
+    }
     const owner = this.fileOwner(p.file);
     return owner === null || owner === n;
   }

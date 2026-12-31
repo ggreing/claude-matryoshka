@@ -36715,6 +36715,9 @@ import fs2 from "node:fs";
 import path2 from "node:path";
 
 // server/src/types.ts
+var FILM_STEPS = ["story", "storyboard", "look", "layout", "set", "people", "effects", "lighting", "reflection", "grade"];
+var FILM_STAGE = { set: "design", people: "design", effects: "develop", lighting: "develop", reflection: "develop" };
+var isFilmPieceStep = (step) => step in FILM_STAGE;
 var MIN_AGENTS = 1;
 var MAX_AGENTS = 20;
 var DEFAULT_AGENTS = 10;
@@ -37344,9 +37347,83 @@ var Project = class extends EventEmitter {
     this.markEdit(0);
     this.commit({ type: "plan_saved" });
   }
+  /** Is this app a film, made in the order of FILM_STEPS? */
+  isFilm() {
+    const plan = this.require().plan;
+    return plan?.film === true && plan.scene3d === true;
+  }
+  /**
+   * The Worker finished one of the film's steps that are its own, and says what it decided.
+   * The steps go in order: none is recorded before the one in front of it.
+   */
+  filmStep(step, text) {
+    const s = this.require();
+    if (!this.isFilm()) throw new ProjectError('This app is not a film: its plan has no "film". film_step is for films only.');
+    if (isFilmPieceStep(step)) throw new ProjectError(`"${step}" is built as pieces: register them with add_pieces and step "${step}".`);
+    const note = text.trim();
+    const least = step === "layout" || step === "grade" ? 20 : 120;
+    if (note.length < least) throw new ProjectError(`Write the ${step} out: what you pass is what the agents and the user read (at least ${least} characters).`);
+    const notes = (s.film ??= { notes: {} }).notes;
+    const before = FILM_STEPS.slice(0, FILM_STEPS.indexOf(step)).filter((x) => !isFilmPieceStep(x));
+    const missing = before.find((x) => !notes[x]);
+    if (missing) throw new ProjectError(`The ${missing} comes before the ${step}: do it and record it with film_step first.`);
+    if (step === "layout" && s.stage !== "design" && s.stage !== "develop") throw new ProjectError('The layout is laid out in the app: call set_stage with "design" first.');
+    if (step === "grade") {
+      const open2 = s.pieces.filter((p) => p.status === "waiting" || p.status === "building");
+      if (s.stage !== "develop" || s.pieces.length === 0 || open2.length > 0) throw new ProjectError("The grade is the last step: it is set when every piece of every step is built.");
+    }
+    notes[step] = note;
+    this.say("worker", "film", { step, text: note });
+    this.commit({ type: "film_step", step });
+    return { next: this.filmNext() };
+  }
+  /** The first step of the film that is not finished, or null when all are (or the app is not a film). */
+  filmNext() {
+    const s = this.require();
+    if (!this.isFilm()) return null;
+    const notes = s.film?.notes ?? {};
+    for (const step of FILM_STEPS) {
+      if (!isFilmPieceStep(step)) {
+        if (!notes[step]) return step;
+        continue;
+      }
+      const mine = s.pieces.filter((p) => p.step === step);
+      const later = s.pieces.some((p) => p.step !== void 0 && FILM_STEPS.indexOf(p.step) > FILM_STEPS.indexOf(step));
+      if (mine.some((p) => p.status === "waiting" || p.status === "building")) return step;
+      if (mine.length === 0 && !later && !notes.grade) return step;
+    }
+    return null;
+  }
+  /** Which step of a film the pieces being added belong to; nothing for an app that is not a film. */
+  filmPieceStep(stage, step) {
+    if (!this.isFilm()) return void 0;
+    const notes = this.require().film?.notes ?? {};
+    const missing = ["story", "storyboard", "look", "layout"].find((x) => !notes[x]);
+    if (missing) {
+      throw new ProjectError(
+        `A film is made in order: story, storyboard, look, layout, and only then its pieces. The ${missing} is not recorded yet: do it and call film_step with "${missing}".`
+      );
+    }
+    if (!step || !isFilmPieceStep(step)) throw new ProjectError("This app is a film: say which step these pieces belong to (step: set, people, effects, lighting or reflection).");
+    if (FILM_STAGE[step] !== stage) throw new ProjectError(`The pieces of the ${step} step belong to the ${FILM_STAGE[step]} stage, not ${stage}.`);
+    return step;
+  }
+  /** What every agent of a film reads before its own brief: the story, the storyboard and the look. */
+  sharedFor(stage) {
+    const s = this.require();
+    const own2 = s.briefs[stage] ?? "";
+    const notes = s.film?.notes;
+    if (!this.isFilm() || !notes) return own2;
+    const film = ["story", "storyboard", "look", "layout"].filter((x) => notes[x]).map((x) => `THE FILM'S ${x.toUpperCase()}
+${notes[x]}`);
+    return [...film, own2].filter(Boolean).join("\n\n");
+  }
   setStage(stage, note) {
     const s = this.require();
     if (s.stage === stage) return;
+    if (stage === "done" && this.isFilm() && !s.film?.notes.grade) {
+      throw new ProjectError('A film ends with its grade: play the whole film, set the exposure, bloom and haze, correct what each shot shows, and record it with film_step "grade". Then call set_stage with "done".');
+    }
     s.stage = stage;
     this.say("worker", "stage", { stage, ...note?.trim() ? { text: note.trim() } : {} });
     this.commit({ type: "stage", stage });
@@ -37358,6 +37435,7 @@ var Project = class extends EventEmitter {
   addPieces(stage, screen, inputs, opts = {}) {
     const s = this.require();
     if (inputs.length === 0) throw new ProjectError("Pass at least one piece.");
+    const step = this.filmPieceStep(stage, opts.step);
     const now = this.iso();
     const seen = new Set(s.pieces.filter((p) => p.stage === stage).map((p) => p.file));
     const checked = inputs.map((input2) => {
@@ -37377,6 +37455,7 @@ var Project = class extends EventEmitter {
       const piece = {
         id: `pc_${String(s.pieces.length + 1).padStart(3, "0")}`,
         stage,
+        ...step ? { step } : {},
         screen: screen.trim() || "-",
         name,
         file: file2,
@@ -37509,7 +37588,7 @@ var Project = class extends EventEmitter {
     const held = s.pieces.find((p) => p.agent === n && (p.status === "building" || p.status === "polishing"));
     if (held) {
       this.commit(null);
-      return held.status === "building" ? { kind: "piece", piece: structuredClone(held), brief: s.briefs[held.stage] ?? "", again: true } : { kind: "polish", piece: structuredClone(held), brief: s.briefs[held.stage] ?? "" };
+      return held.status === "building" ? { kind: "piece", piece: structuredClone(held), brief: this.sharedFor(held.stage), again: true } : { kind: "polish", piece: structuredClone(held), brief: this.sharedFor(held.stage) };
     }
     const stop = s.finished ? "finished" : s.paused ? "paused" : n > s.settings.agents ? "reduced" : null;
     if (stop) {
@@ -37533,7 +37612,7 @@ var Project = class extends EventEmitter {
         piece.agent = n;
         a.piece = piece.id;
         this.commit({ type: "piece_taken", agent: n, id: piece.id });
-        return { kind: "piece", piece: structuredClone(piece), brief: s.briefs[stage] ?? "", again: false };
+        return { kind: "piece", piece: structuredClone(piece), brief: this.sharedFor(stage), again: false };
       }
       const polish = s.pieces.find((p) => this.polishable(p, stage));
       if (polish) {
@@ -37541,7 +37620,7 @@ var Project = class extends EventEmitter {
         polish.agent = n;
         a.piece = polish.id;
         this.commit({ type: "polish_taken", agent: n, id: polish.id });
-        return { kind: "polish", piece: structuredClone(polish), brief: s.briefs[stage] ?? "" };
+        return { kind: "polish", piece: structuredClone(polish), brief: this.sharedFor(stage) };
       }
     }
     this.letGo(a);
@@ -38333,6 +38412,11 @@ ${this.memoLine(t)}`).join("")
   /** A waiting piece agent `n` may take: not while another agent is fixing a task in its file. */
   pieceTakeable(p, stage, n) {
     if (p.stage !== stage || p.status !== "waiting") return false;
+    if (p.step !== void 0) {
+      const at = FILM_STEPS.indexOf(p.step);
+      const s = this.require();
+      if (s.pieces.some((x) => x.step !== void 0 && FILM_STEPS.indexOf(x.step) < at && (x.status === "waiting" || x.status === "building"))) return false;
+    }
     const owner = this.fileOwner(p.file);
     return owner === null || owner === n;
   }
@@ -39561,6 +39645,31 @@ var KITS = [
     guide: (ctx) => ctx.storyGuide?.()
   }
 ];
+var ROUTE_SAYS = {
+  app: "An ordinary web app or page: built from the app template with the design guide, screen by screen. No kit.",
+  scene: "A 3D page: one long page over a 3D scene, built from the scene kit with design_guide_3d.",
+  film: "A 3D film: built from the scene kit, in a studio's order (story, storyboard, look, layout, set, people, effects, lighting, reflection, grade), which the server keeps.",
+  story: "A scroll story: one drawn world the scroll moves through, built from the story kit with design_guide_story."
+};
+function routeOf(plan) {
+  const kit = kitOf(plan);
+  const kind = kit?.id === "scene" ? plan?.film === true ? "film" : "scene" : kit?.id === "story" ? "story" : "app";
+  const server2 = (plan?.api?.length ?? 0) > 0;
+  return { kind, server: server2, says: ROUTE_SAYS[kind] + (server2 ? " It has a server of its own: its routes are pieces of the develop stage." : "") };
+}
+var FILM_NOTE = `This app is a film, and a film is made in a studio's order: ${FILM_STEPS.join(", ")}. The guide's section "The order a filmed scene is made in" says what each step is. story, storyboard, look and layout are yours: do each and record it with film_step, in that order, before add_pieces (it is refused until then). set and people are pieces of the design stage, effects, lighting and reflection of the develop stage: pass the step to add_pieces. Register a stage's steps one after the other without waiting: agents take a step's pieces only when the step before it is built. grade is yours, at the end.`;
+var FILM_NEXT = {
+  story: 'Write the story in beats and record it with film_step "story".',
+  storyboard: 'Turn each beat into shots and record the list with film_step "storyboard".',
+  look: 'Decide the look and record it with film_step "look".',
+  layout: 'Lay the film out as a grey sketch in the screen file (Stage, Sky, ground, one Lamp, Shots, people at their marks, a grey box for every thing of the set, each in its own placeholder file), see that every shot shows what it is about, and record it with film_step "layout".',
+  set: "Register the set with add_pieces (stage design, step set), far to near, then the people (step people) right after: they wait for the set by themselves.",
+  people: "Register the people with add_pieces (stage design, step people): one piece for each lead, one for each crowd. Then call wait_for_work.",
+  effects: "After set_stage develop, register the effects (step effects), then lighting (step lighting) and reflection (step reflection), one call after the other. Then call wait_for_work.",
+  lighting: "Register the lighting with add_pieces (stage develop, step lighting).",
+  reflection: "Register the reflection with add_pieces (stage develop, step reflection). Then call wait_for_work.",
+  grade: 'When every piece is built, do the grade and record it with film_step "grade".'
+};
 var kitOf = (plan) => plan ? KITS.find((kit) => kit.asked(plan)) : void 0;
 function kitBuildingPart(kit, guide) {
   const at = guide.indexOf(kit.building);
@@ -39795,15 +39904,17 @@ function registerTools(plain, ctx) {
           })
         ).max(40).optional().describe("Only when the app has a server: each endpoint. Leave it out for an app that keeps everything in the browser."),
         scene3d: external_exports.boolean().optional().describe("true only when the user asked for 3D: a 3D scene, WebGL, an interactive or immersive 3D page (see the planning skill). Leave it out otherwise."),
+        film: external_exports.boolean().optional().describe("true, together with scene3d, when the 3D scene is a film: a story with people in it, shot by cameras (a short, an animation, a cinematic). It is then made in a studio's order: story, storyboard, look, layout, set, people, effects, lighting, reflection, grade. Leave it out for a 3D page that shows a thing or a place."),
         story: external_exports.boolean().optional().describe(
           "true only when the user asked for a page whose animation follows the scroll: a scroll-driven story, scrollytelling, a drawn or cartoon world that moves on as the page is scrolled (see the planning skill). Leave it out otherwise, and when scene3d is set."
         )
       }
     },
     (plan) => run(() => {
+      if (plan.film && !plan.scene3d) throw new ProjectError('"film" goes with "scene3d": a film is a 3D scene. Set both, or leave film out.');
       project2.setPlan(plan);
       const stage = project2.snapshot().stage;
-      const heard = heardFor(project2, plan.screens.length);
+      const heard = { ...heardFor(project2, plan.screens.length), route: routeOf(plan) };
       if (!(stage === "design" || stage === "develop" || stage === "done")) return { ok: true, ...heard };
       const kit = kitOf(plan);
       const kitFiles = kit ? kit.add(ctx) : [];
@@ -39842,6 +39953,7 @@ function registerTools(plain, ctx) {
       const heard = stage === "planning" || stage === "design" ? heardFor(project2, project2.snapshot().plan?.screens.length ?? 0) : {};
       const withGuide = {
         ...heard,
+        ...stage === "design" && project2.isFilm() ? { film: FILM_NOTE } : {},
         ...guide ? { design_guide: guide } : {},
         ...kit && kitGuide ? { [kit.guideKey]: kitGuide } : {}
       };
@@ -39867,6 +39979,7 @@ function registerTools(plain, ctx) {
       description: "WORKER. Split one screen into pieces for the agents. One file belongs to one piece within a stage: split along component files. Create the files several pieces share (tokens, routing, the screen skeleton) yourself before calling this.",
       inputSchema: {
         stage: external_exports.enum(["design", "develop"]),
+        step: external_exports.enum(["set", "people", "effects", "lighting", "reflection"]).optional().describe(`Only for a film (the plan has "film"), and then required: the step these pieces belong to. set and people are of the design stage; effects, lighting and reflection of the develop stage. Agents take a step's pieces only when every piece of the steps before it is built.`),
         screen: external_exports.string().describe("The screen's name, as in the plan."),
         pieces: external_exports.array(
           external_exports.object({
@@ -39879,8 +39992,8 @@ function registerTools(plain, ctx) {
         note: external_exports.string().max(200).optional().describe("One line for the conversation list, in the user's language.")
       }
     },
-    ({ stage, screen, pieces, shared_instructions, note }) => run(() => {
-      const created = project2.addPieces(stage, screen, pieces, { shared: shared_instructions, note });
+    ({ stage, step, screen, pieces, shared_instructions, note }) => run(() => {
+      const created = project2.addPieces(stage, screen, pieces, { shared: shared_instructions, note, step });
       const list = created.map((p) => ({ id: p.id, name: p.name, file: p.file }));
       const spawn4 = project2.spawnNow();
       if (!spawn4) return { pieces: list, next: "Register the next screen of this stage with add_pieces, if there is one. When every screen is registered, call wait_for_work." };
@@ -39890,6 +40003,22 @@ function registerTools(plain, ctx) {
         agents: spawn4.agents,
         next: 'Start these agents now, before anything else: one matryoshka:builder subagent per number, all in a single message, in the background, each with the prompt exactly "You are agent <number>." and nothing else. They build this screen while you go on. Then register the next screen of this stage with add_pieces, if there is one. When every screen is registered, call wait_for_work.'
       };
+    })
+  );
+  server2.registerTool(
+    "film_step",
+    {
+      description: 'WORKER, for a film only (the plan has "film"). Record a step of the film that is yours, when it is done: story, storyboard, look, layout, and at the very end grade. The steps go in order, and add_pieces is refused until the first four are recorded. What you pass is shown to the user in the plan, and the story, storyboard and look are handed to every agent with its piece.',
+      inputSchema: {
+        step: external_exports.enum(["story", "storyboard", "look", "layout", "grade"]),
+        text: external_exports.string().max(6e3).describe(
+          "The step's result, in the user's language. story: the beats, numbered, one or two sentences each. storyboard: the shots, numbered, each with what is in frame, from where, the lens, the camera's move, what the lead does and what the face shows. look: time and weather, the sky, the key light, the main surfaces, the accent. layout: one or two sentences saying the film plays as a grey sketch, shot by shot. grade: what you set and what you corrected."
+        )
+      }
+    },
+    ({ step, text }) => run(() => {
+      const { next } = project2.filmStep(step, text);
+      return { ok: true, recorded: step, next_step: next, next: next ? FILM_NEXT[next] : 'Call set_stage with "done", then keep calling wait_for_work.' };
     })
   );
   server2.registerTool(
@@ -39918,7 +40047,7 @@ function registerTools(plain, ctx) {
             return {
               status: "stage_done",
               stage: work2.stage,
-              instructions: work2.stage === "design" ? "Every design piece is built. Go on to the develop stage without asking: set_stage, then add_pieces for it." : 'Every piece is built. Call set_stage with "done", then keep calling wait_for_work: the user may still leave memos.'
+              instructions: work2.stage === "develop" && project2.isFilm() ? `Every piece of the film is built. The grade is yours and comes last: play the film from the first shot to the last, set the Stage's exposure, bloom and haze, correct what each shot shows, record it with film_step "grade", and then call set_stage with "done".` : work2.stage === "design" ? "Every design piece is built. Go on to the develop stage without asking: set_stage, then add_pieces for it." : 'Every piece is built. Call set_stage with "done", then keep calling wait_for_work: the user may still leave memos.'
             };
           case "finished":
             return { status: "finished", instructions: "The user pressed finish. Tell them in two lines what was built and how to run it, then stop." };

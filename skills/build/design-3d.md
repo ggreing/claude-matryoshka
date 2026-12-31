@@ -113,6 +113,8 @@ When the request is a film, a short, a chase, a street, a crowd, anything with p
 
 ### The order a filmed scene is made in
 
+When the plan has `film`, this order is not advice: the server keeps it. You record story, storyboard, look, layout and grade with `film_step`; `add_pieces` takes the step of its pieces and is refused before the layout is recorded; agents are given a step's pieces only when the step before it is built.
+
 A studio does not build a film all at once. It goes through departments in a fixed order, each working on what the one before approved, and a scene made in that order holds together where one made all at once does not. Follow the same order. The first three steps are yours, before `add_pieces`; the rest are the order of the pieces and of the passes inside each piece.
 
 1. **Story.** Write the film in beats, one or two sentences each: what happens, who it happens to, what changes. Six to ten beats. A beat with no change in it is cut.

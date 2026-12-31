@@ -216,6 +216,20 @@ describe('a plan that is not a scroll story', () => {
     expect(joined.design_guide_story).toBeUndefined();
   });
 
+  it('routes a plan to one path, and an ordinary app to none of the special ones', async () => {
+    const { routeOf } = await import('../src/tools.js');
+    expect(routeOf(null).kind).toBe('app');
+    expect(routeOf({})).toMatchObject({ kind: 'app', server: false });
+    expect(routeOf({ api: [{}] })).toMatchObject({ kind: 'app', server: true });
+    expect(routeOf({ scene3d: true }).kind).toBe('scene');
+    expect(routeOf({ scene3d: true, film: true }).kind).toBe('film');
+    expect(routeOf({ story: true }).kind).toBe('story');
+    // A film is a 3D scene: the word alone does not move an app off the ordinary path.
+    expect(routeOf({ film: true }).kind).toBe('app');
+    expect(routeOf({ story: true, film: true }).kind).toBe('story');
+    expect(routeOf({ scene3d: true, api: [{}] }).says).toMatch(/server of its own/);
+  });
+
   it('takes everything it knows of a kit from one table, the 3D scene first', async () => {
     const { KITS, kitOf, kitBuildingPart } = await import('../src/tools.js');
     expect(KITS.map((kit) => kit.id)).toEqual(['scene', 'story']);

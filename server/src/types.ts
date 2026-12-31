@@ -5,6 +5,18 @@ export const STAGES: readonly Stage[] = ['planning', 'design', 'develop'];
 /** Stages in which agents build pieces. Planning is written by the Worker alone. */
 export type BuildStage = 'design' | 'develop';
 
+/**
+ * The order a film is made in, as a studio makes one. The Worker does the first four and the
+ * last itself and records each; the five in between are built as pieces, each step's pieces
+ * only after the step before it is finished.
+ */
+export const FILM_STEPS = ['story', 'storyboard', 'look', 'layout', 'set', 'people', 'effects', 'lighting', 'reflection', 'grade'] as const;
+export type FilmStep = (typeof FILM_STEPS)[number];
+export type FilmPieceStep = 'set' | 'people' | 'effects' | 'lighting' | 'reflection';
+/** The build stage each step's pieces belong to. */
+export const FILM_STAGE: Record<FilmPieceStep, BuildStage> = { set: 'design', people: 'design', effects: 'develop', lighting: 'develop', reflection: 'develop' };
+export const isFilmPieceStep = (step: FilmStep): step is FilmPieceStep => step in FILM_STAGE;
+
 export type Impact = 'low' | 'medium' | 'high';
 
 /** Answers to the three preference questions. Work starts before they are answered. */
@@ -92,6 +104,8 @@ export interface Plan {
   api?: ApiRoute[];
   /** The app draws a 3D scene (three.js): its packages and the scene's starting files are put in place. */
   scene3d?: boolean;
+  /** The 3D scene is a film: a story with people, shot by cameras. It is made in the order of FILM_STEPS. Only with scene3d. */
+  film?: boolean;
   /** The app is a story told by the scroll: one drawn picture behind the page, whose camera the scroll moves. The story kit is put in place. */
   story?: boolean;
 }
@@ -125,6 +139,8 @@ export type PieceStatus = 'waiting' | 'building' | 'done' | 'polishing';
 export interface Piece {
   id: string;
   stage: BuildStage;
+  /** The step of a film this piece belongs to. Absent in an app that is not a film. */
+  step?: FilmPieceStep;
   screen: string;
   name: string;
   /** Path relative to the project folder, with forward slashes. */
@@ -288,6 +304,7 @@ export type FeedKind =
   | 'request'
   | 'stage'
   | 'split'
+  | 'film'
   | 'say'
   | 'ask'
   | 'memo'
@@ -369,6 +386,8 @@ export interface ProjectState {
   spans: Span[];
   /** The build stage whose completion the Worker has already been told about. */
   stageDoneTold: BuildStage | null;
+  /** A film's steps that the Worker does itself, as it recorded them: the story, the storyboard, the look, the layout, the grade. */
+  film?: { notes: Partial<Record<FilmStep, string>> };
   /** Errors of the app being watched (M2-5). Absent in projects from before. */
   problems?: Problem[];
   /** How many check tasks each error has had: an error that keeps coming back is not handed out for ever. */

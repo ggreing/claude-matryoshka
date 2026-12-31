@@ -31,6 +31,26 @@ function focusKey(node) {
 }
 
 const STAGE_NAMES = { planning: T('기획'), design: T('디자인'), develop: T('개발') };
+// A film's steps, in the order a studio makes one. The Worker does five itself; five are built as pieces.
+const FILM_STEPS = ['story', 'storyboard', 'look', 'layout', 'set', 'people', 'effects', 'lighting', 'reflection', 'grade'];
+const FILM_NAMES = {
+  story: T('스토리'), storyboard: T('스토리보드'), look: T('룩'), layout: T('레이아웃'), set: T('세트'),
+  people: T('인물'), effects: T('이펙트'), lighting: T('조명'), reflection: T('반사'), grade: T('색 보정'),
+};
+const FILM_PIECES = ['set', 'people', 'effects', 'lighting', 'reflection'];
+/** Where each step of the film stands: done, being worked on now, or still to come. */
+function filmSteps() {
+  const notes = state.film?.notes ?? {};
+  const rows = FILM_STEPS.map((step) => {
+    if (!FILM_PIECES.includes(step)) return { step, done: Boolean(notes[step]), text: notes[step] ?? '' };
+    const mine = state.pieces.filter((p) => p.step === step);
+    const built = mine.filter((p) => p.status === 'done' || p.status === 'polishing').length;
+    const later = state.pieces.some((p) => p.step && FILM_STEPS.indexOf(p.step) > FILM_STEPS.indexOf(step));
+    return { step, done: mine.length ? built === mine.length : later || Boolean(notes.grade), count: mine.length, built };
+  });
+  const now = rows.findIndex((r) => !r.done);
+  return rows.map((r, i) => ({ ...r, state: r.done ? 'past' : i === now ? 'now' : '' }));
+}
 const PIECE_STATUS = { waiting: T('대기'), building: T('만드는 중'), polishing: T('다듬는 중'), done: T('끝') };
 const SPAN_NAMES = { plan: T('기획서'), write: T('쓰기'), polish: T('다듬기'), memo: T('내 메모'), redo: T('결정 변경'), check: T('점검 고침') };
 const QUESTIONS = [
@@ -438,6 +458,18 @@ function planMarks(label, numbers) {
     .map((t) => `<i class="no${t.status === 'done' ? ' done' : ''}" title="${T('메모 {n}', { n: numbers.get(t.id) })}">${numbers.get(t.id)}</i>${t.status === 'done' ? '' : `<span class="new">${T('메모 {n}', { n: numbers.get(t.id) })} ${t.status === 'working' ? T('반영 중') : T('기다리는 중')}</span>`}`)
     .join('');
 }
+/** The film's ten steps in the plan: which are done, which is being worked on, and what the Worker wrote for its own. */
+function filmSection() {
+  const rows = filmSteps()
+    .map((r, i) => {
+      const count = r.count === undefined ? '' : r.count ? T('조각 {built}/{n}', { built: r.built, n: r.count }) : '';
+      const text = r.text ? `<p class="fnote">${esc(r.text)}</p>` : '';
+      return `<li class="${r.state}"${r.state === 'now' ? ' aria-current="step"' : ''}><span class="ix">${i + 1}</span><span class="tx"><b>${FILM_NAMES[r.step]}</b>${count ? `<small>${count}</small>` : ''}${text}</span></li>`;
+    })
+    .join('');
+  return `<section class="sec"><h3>${T('제작 순서')}<small>${T('앞 단계가 끝나야 다음으로')}</small></h3><ol class="rows film">${rows}</ol></section>`;
+}
+
 function planSheet(numbers) {
   const plan = state.plan;
   const writing = planning() && !state.finished && !state.resting ? `<p class="writing">${T('작업자가 쓰는 중')}</p>` : '';
@@ -454,7 +486,8 @@ function planSheet(numbers) {
   const checks = plan.checks.map((c) => `<dt>“${esc(c.quote)}”</dt><dd>${esc(c.reflectedAs)}</dd>`).join('');
   return `<div class="doc">
     <section class="sec"><h3>${T('한 줄 정의')}</h3><div>${plan.summary ? `<p class="sum">${esc(plan.summary)}</p>` : writing}</div></section>
-    <section class="sec"><h3>${T('만드는 틀')}</h3><div><p class="kit">${plan.scene3d ? T('3D 장면 키트') : plan.story ? T('스크롤 이야기 키트') : T('일반 앱 (키트 없음)')}</p></div></section>
+    <section class="sec"><h3>${T('만드는 틀')}</h3><div><p class="kit">${plan.scene3d && plan.film ? T('3D 영상 (장면 키트, 제작 순서대로)') : plan.scene3d ? T('3D 장면 키트') : plan.story ? T('스크롤 이야기 키트') : T('일반 앱 (키트 없음)')}${(plan.api ?? []).length ? ` · ${T('서버 포함')}` : ''}</p></div></section>
+    ${plan.scene3d && plan.film ? filmSection() : ''}
     ${list(T('화면'), T('화면'), plan.screens)}${list(T('넣을 것'), T('넣을 것'), must)}${list(T('이번에는 뺄 것'), T('이번에는 뺄 것'), out, ' out')}
     ${list(T('저장하는 것'), T('저장하는 것'), plan.data ?? [])}${list('API', 'API', (plan.api ?? []).map((r) => `${r.method} ${r.path} · ${r.what}`), ' api')}
     ${checks || writing ? `<section class="sec"><h3>${T('요청 대조')}<small>${T('요청의 말 → 기획')}</small></h3><div>${checks ? `<dl class="chk">${checks}</dl>` : ''}${checks ? '' : writing}</div></section>` : ''}
@@ -905,6 +938,8 @@ function feedWords(item, numbers) {
       return { line: (d.stage === 'done' ? T('모든 조각을 다 만들었습니다. 메모는 계속 받습니다.') : T('{stage} 단계를 시작합니다.', { stage: STAGE_NAMES[d.stage] })) + extra };
     case 'split':
       return { line: T('‘{screen}’ 화면을 조각 {n}개로 나눴습니다.', { screen: d.screen, n: d.pieces.length }) + extra, sub: d.pieces.join(' · ') };
+    case 'film':
+      return { line: T('제작 단계 ‘{step}’을 마쳤습니다.', { step: FILM_NAMES[d.step] ?? d.step }), sub: String(d.text ?? '').slice(0, 160) };
     case 'say':
       return { line: d.text };
     case 'memo':
