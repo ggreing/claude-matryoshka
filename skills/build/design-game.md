@@ -39,6 +39,7 @@ Three more things that are always wanted:
 
 - **The camera leads.** `feel.follow(player, { ahead, facing })` puts the camera ahead of the player, in the direction faced, and eases there. A camera locked to the player's middle shows as much of where they have been as of where they are going. Set the camera's bounds to the level, and give the far background two or three layers that move slower than the ground.
 - **Movement forgives.** `Runner` already lets a jump happen a moment after leaving a ledge, remembers one pressed a moment early, and cuts a jump short when the key is let go. Do not write your own mover for a platformer, and do not remove these. Seen from above, use `Walker`.
+- **Many small blows are quiet ones.** In a game where dozens of things are struck every second (a horde, a bullet storm), a pause, a ring and a sound on every blow is noise, and the game stutters. Use `feel.hit(thing, { from, quiet: true })` there: the flash and the knockback only. Keep the pause, the shake and the loud sound for what matters: a big one falling, the player hurt, a level gained. Seen from above, `hit` throws a thing straight away from where the blow came from.
 - **A mistake costs a moment, not the run.** After being hurt the player is thrown back, cannot be hurt again for a second or so (and blinks to show it), and comes back near where they fell, not at the start.
 
 ## How the game is split

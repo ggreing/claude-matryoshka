@@ -7,7 +7,7 @@ type Seen = Phaser.GameObjects.Sprite | Phaser.GameObjects.Image;
 const DOT = 'kit-dot', ARC = 'kit-arc';
 
 export interface BurstOptions { count?: number; tint?: number; speed?: number; life?: number; size?: number; gravity?: number; angle?: [number, number] }
-export interface HitOptions { /** Where the blow came from: the thing is thrown away from it. */ from: { x: number; y?: number }; power?: number; lift?: number; /** Milliseconds the thing cannot steer. */ stun?: number }
+export interface HitOptions { /** Where the blow came from: the thing is thrown away from it. */ from: { x: number; y?: number }; power?: number; lift?: number; /** Milliseconds the thing cannot steer. */ stun?: number; /** Only the flash and the knockback: for a game where many small blows land every second, where a pause and a sound on each would be noise. */ quiet?: boolean }
 export interface SlashOptions { reach?: number; height?: number; color?: number; ms?: number }
 
 /**
@@ -117,11 +117,16 @@ export class Feel {
    * an enemy being struck alike. It does not take the life: the part that owns the thing does.
    */
   hit(thing: Sprite, o: HitOptions): void {
-    const { from, power = 260, lift = 300, stun = 220 } = o;
+    const { from, power = 260, lift = 300, stun = 220, quiet = false } = o;
     const away = thing.x >= from.x ? 1 : -1;
     thing.setTint(0xffffff).setTintMode(Phaser.TintModes.FILL); this.scene.time.delayedCall(90, () => { if (thing.active) thing.clearTint().setTintMode(Phaser.TintModes.MULTIPLY); });
-    if (thing.body && thing.body.moves !== false) thing.setVelocity(away * power, thing.body.allowGravity ? -lift : ((thing.y >= (from.y ?? thing.y) ? 1 : -1) * power) / 2);
+    if (thing.body && thing.body.moves !== false) {
+      // Where things fall, it is thrown to the side and up. Seen from above, straight away from the blow.
+      if (thing.body.allowGravity && this.scene.physics.world.gravity.y !== 0) thing.setVelocity(away * power, -lift);
+      else { const v = new Phaser.Math.Vector2(thing.x - from.x, thing.y - (from.y ?? thing.y)); if (v.lengthSq() < 1) v.set(away, 0); v.normalize().scale(power); thing.setVelocity(v.x, v.y); }
+    }
     thing.setData('stunned', this.scene.time.now + stun);
+    if (quiet) return;
     this.squash(thing, 0.8, 1.2, 180); this.stop(55); this.ring(thing.x, thing.y, 0xffffff, 34, 200); sfx.hit();
   }
   /** Can the thing steer, or is it still reeling from `hit`? */
@@ -205,7 +210,8 @@ export class Runner {
 /** A thing steered in all four directions: a top-down hero, a ship. It leans into its turns by easing. */
 export class Walker {
   facing = { x: 0, y: 1 };
-  constructor(readonly thing: Sprite, private keys: Keys, private feel: Feel, private speed = 220, private grip = 0.2) {}
+  /** `speed` may be changed while the game runs: boots, mud, a dash. */
+  constructor(readonly thing: Sprite, private keys: Keys, private feel: Feel, public speed = 220, private grip = 0.2) {}
   update(_dt: number, steer = true): void {
     if (this.feel.held) return;
     const b = this.thing.body, reeling = this.feel.reeling(this.thing);
