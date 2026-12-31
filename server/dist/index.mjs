@@ -36738,6 +36738,7 @@ var WORKER_FILES = [
   "src/three/page.tsx",
   "src/three/page.css",
   "src/three/people.tsx",
+  "src/three/assets.tsx",
   "src/three/shots.tsx",
   "src/three/world.tsx",
   // The kit every piece of a scroll story is built from.
@@ -39545,7 +39546,7 @@ var KITS = [
     guideKey: "design_guide_3d",
     building: "## Building a piece of the scene",
     dir: "src/three/",
-    note: "The plan has a 3D scene, so its packages (three, @react-three/fiber, @react-three/postprocessing, @react-three/rapier) and a scene kit are in place: src/three/ (Stage, CameraPath and Shots, scroll helpers, materials, parts, shapes, Person and Crowd with motion-captured clips, World, Solid and Shove for physics, Wet and Lamp, and Chapter, Bar and Reveal for the page over the scene), with the model of the figure in public/models/. Only you may edit src/three/. The scene is built from that kit: read design_guide_3d before the tokens.",
+    note: "The plan has a 3D scene, so its packages (three, @react-three/fiber, @react-three/postprocessing, @react-three/rapier) and a scene kit are in place: src/three/ (Stage, CameraPath and Shots, scroll helpers, materials, parts, shapes, Person and Crowd with motion-captured clips, World, Solid and Shove for physics, Wet and Lamp, Surface, Prop and Sky (photographed surfaces, scanned things and real skies), and Chapter, Bar and Reveal for the page over the scene), with their files in public/models/, public/textures/ and public/sky/. Only you may edit src/three/. The scene is built from that kit: read design_guide_3d before the tokens.",
     add: (ctx) => ctx.addScene?.() ?? [],
     guide: (ctx) => ctx.sceneGuide?.()
   },

@@ -250,4 +250,4 @@ claude --plugin-dir /path/to/this/checkout   # 用这个目录代替已安装的
 
 MIT，见 [LICENSE](LICENSE)。
 
-智能体遵循的设计指南 [skills/build/design.md](skills/build/design.md) 改编自 Damir Sokolovsky 的 [unslop](https://github.com/heydamir/unslop)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可。应用模板附带 Pretendard、Geist、Instrument、Newsreader、Space Grotesk、Noto Sans 字体，滚动故事套件附带 Bricolage Grotesque 和 Shantell Sans 字体（均为 SIL Open Font License 1.1），以及 Lucide 图标（ISC）。3D 工具包里的人物模型和动作片段来自 [Quaternius](https://quaternius.com) 的 Universal Animation Library 1 和 2（CC0）。
+智能体遵循的设计指南 [skills/build/design.md](skills/build/design.md) 改编自 Damir Sokolovsky 的 [unslop](https://github.com/heydamir/unslop)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可。应用模板附带 Pretendard、Geist、Instrument、Newsreader、Space Grotesk、Noto Sans 字体，滚动故事套件附带 Bricolage Grotesque 和 Shantell Sans 字体（均为 SIL Open Font License 1.1），以及 Lucide 图标（ISC）。3D 工具包里的人物模型和动作片段来自 [Quaternius](https://quaternius.com) 的 Universal Animation Library 1 和 2（CC0），照片材质、扫描道具和天空来自 [Poly Haven](https://polyhaven.com)（CC0）。

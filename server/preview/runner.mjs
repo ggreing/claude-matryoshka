@@ -1428,7 +1428,7 @@ export function prepared(root) {
       ? [
           'three', '@react-three/fiber', '@react-three/postprocessing', 'postprocessing', '@react-three/rapier',
           'three/examples/jsm/environments/RoomEnvironment.js', 'three/examples/jsm/geometries/RoundedBoxGeometry.js', 'three/examples/jsm/utils/BufferGeometryUtils.js',
-          'three/examples/jsm/loaders/GLTFLoader.js', 'three/examples/jsm/utils/SkeletonUtils.js', 'three/examples/jsm/objects/Reflector.js',
+          'three/examples/jsm/loaders/GLTFLoader.js', 'three/examples/jsm/loaders/HDRLoader.js', 'three/examples/jsm/utils/SkeletonUtils.js', 'three/examples/jsm/objects/Reflector.js',
         ]
       : []),
   ].filter((name) => name.includes('/examples/') || installed(name));

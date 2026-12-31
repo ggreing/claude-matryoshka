@@ -5,3 +5,5 @@
 *.png binary
 *.mp4 binary
 *.glb binary
+*.hdr binary
+*.webp binary

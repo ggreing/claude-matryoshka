@@ -97,18 +97,23 @@ When the request is a film, a short, a chase, a street, a crowd, anything with p
   - the dead: `Zombie_Walk_Fwd_Loop`, `Zombie_Idle_Loop`, `Zombie_Scratch`
 
   The whole list is `CLIPS` in `src/three/people.tsx`.
+- **Everyone is dressed.** Give each person an `outfit`: the colours of the top, trousers, shoes, skin and hair, with `dirt` and `wet`. `OUTFITS` has ready ones (`survivor`, `office`, `hoodie`, `worker`, `nurse`, and for the dead `dead`, `deadSuit`, `deadPatient`); change a colour for a lead, and deal a crowd three or more (`outfits`). Keep clothes darker than skin and never the skin's colour: a pale outfit reads as a bare body. The figure has no face: film people from behind, from the side, from far, in silhouette against a light, and keep close shots for hands and things.
 - **A lead does several things.** One clip from the first frame to the last is a statue that walks. Give the person the story's beats: `clip` takes a function, and the clip it returns is blended into. Three to six clips for a lead, chosen by the shot (`shot.index`), by how far the shot has run (`shot.t`) or by the page (`within(from, to)`).
 - **A crowd is not copies.** Give `Crowd` three or more clips, a spread of speeds and of colours; it deals them out with a different start in each clip. 30 people is the most a scene carries at 30 frames a second: one crowd of 24 and a lead, or two crowds of 12.
 - **Several cameras, cut between.** `Shots` replaces `CameraPath`: a list of shots, each held for a stretch of the page with its own place, lens and move, and cut to on a frame. Vary them as a film does: a wide establishing shot from high (lens 24 to 30), a close one at eye height on a long lens (50 to 70), a low one looking up (lens 20 to 24, a little `roll`), a hand-held one (`shake` 0.4 to 0.7) when someone runs. Never two shots in a row from the same height and distance. Give each shot one move at most (a slow push in, a crane down, a pan with the walker), and let a third of them be locked off. Six to ten shots for a page of six chapters. A phone gets the same shots through a wider lens; give a shot a `tall` view only where that loses the subject.
 - **Every shot is lit.** A night is not black: it is dark with light in it. Each shot needs its subject in a pool of light (a `Lamp` over it, a sign beside it, a torch on it) and something lit far off to give depth. The Stage checks what was really drawn: a view that comes out almost black is reported as an error with the place on the page, and an agent is sent to it. Give the opening shot the most light of all, because it is what the user watches while the scene is being built.
 - **Light that falls and is mirrored.** `Lamp` is a cone of light that falls off with distance; two of a scene's lamps may cast shadows (`shadow`), no more. `Wet` laid over the ground mirrors the scene in it, sharp in the puddles and broken on the asphalt: with it a night street has twice the light for the same lamps. One `Wet` per scene. Signs and screens are flat faces of a `meshBasicMaterial` brighter than white (`color={[3, 0.5, 0.4]}`, `toneMapped={false}`): they glow, and they show in the wet ground.
+- **Photographed surfaces, never flat colour.** Roads, pavements, walls, shutters and cloth take `Surface`: a photographed material with its relief and roughness (`asphalt`, `concrete-pavers`, `concrete-wall`, `red-brick`, `grey-plaster`, `granite-tile`, `metal-plate`, `rusty-metal`, `denim-fabric`, `cotton-jersey`, `brown-leather`). It lays itself over the mesh by where the mesh is in the world: give it `metres` (how much of the world one tile covers) and, in rain, `wet`. A large face in one flat colour (`Matt`) is what makes a scene look like an old game: keep `Matt` and `Metal` for small made things, painted or lit.
+- **Scanned things before built ones.** `Prop` puts a scanned thing on its base at its real size: `barrel`, `concrete-road-barrier`, `metal-trash-can`, `trashbag`, `cardboard-box`, `plastic-crate`, `wooden-crate`, `fire-hydrant`, `street-lamp`, `utility-box`, `hand-truck`, `modular-street-seating`, `wetfloorsign`, `covered-car`, `signal-flashlight` (for a hand). Dress a street with twenty to forty of them, turned and spread with `rand`, before building anything by hand; with `solid` (inside a `World`) one can be knocked over. What is built in code (a bus, a car, a shopfront) is modelled in more than boxes, with bevelled edges and a `Surface` on its large faces, and is kept out of close shots.
+- **A real sky lights it.** `Sky` is a photograph of a real place all around the scene: it lights every surface and is what wet and shiny things mirror. `night-city` for a night street (`light` 0.15 to 0.4: the scene's lamps do the rest), `overcast-day` for a grey day. One per scene, in the screen file.
 - **Weight.** `World` runs real physics for what is inside it: a `Floor`, `Solid` things that fall, roll and are knocked over (cones, bins, crates, a trolley, bottles), and `Shove` on whatever walks or drives through them. Use it for what the story knocks about, a dozen to forty things, not for the buildings. Each `Solid` is drawn around its own middle and given the box or ball it collides as.
 - **The budget for 30 frames a second**, on a laptop's graphics card: 30 people, 60 solids, 2 shadow lamps, 1 `Wet`, 400 draw calls, 1.5 million triangles. Repeat a thing with an `instancedMesh`, never with a hundred meshes. Windows of a tower are one instanced mesh or one face with a pattern, not a mesh each. The frame meter says what the scene costs: add `?fps` to the app's address.
 
 ```tsx
 <Stage background="#070a10" haze={[14, 70]} exposure={1.1} surround={0.25}>
-  <ambientLight intensity={0.25} color="#8fa6c8" />
+  <Sky of="night-city" light={0.25} show={0.12} />
   <Lamp position={[-4, 7, 2]} power={900} shadow />
+  <mesh rotation={[-Math.PI / 2, 0, 0]} receiveShadow><planeGeometry args={[80, 60]} /><Surface of="asphalt" metres={3} wet={0.7} /></mesh>
   <Street />
   <Wet size={[80, 60]} strength={0.8} puddles={0.5} />
   <Horde />
@@ -202,14 +207,14 @@ export function HowItIsMade() {
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import type { Group } from 'three';
-import { Person, scroll, shot } from '../three';
+import { OUTFITS, Person, scroll, shot } from '../three';
 
 export function Survivor() {
   const ref = useRef<Group>(null);
   useFrame(() => { if (ref.current) ref.current.position.z = 6 - scroll.now * 5; });
   return (
     <group ref={ref} name="Survivor" position={[2, 0, 6]} rotation={[0, Math.PI, 0]}>
-      <Person body="#3d5a80" joints="#1b2430" clip={() => (shot.index < 2 ? 'Crouch_Fwd_Loop' : shot.t < 0.5 ? 'Sprint_Loop' : 'Roll')} hand={<Torch />} />
+      <Person outfit={{ ...OUTFITS.survivor, wet: 0.5 }} clip={() => (shot.index < 2 ? 'Crouch_Fwd_Loop' : shot.t < 0.5 ? 'Sprint_Loop' : 'Roll')} hand={<Torch />} />
     </group>
   );
 }
@@ -232,7 +237,7 @@ For a chapter of the page: read it at phone width too. Is it on `Chapter`, with 
 
 ## Do not
 
-- load a model, a texture, an environment map or a font from another host, or any model but the kit's figure
+- load a model, a texture, an environment map or a font from another host, or any model, texture or sky but the kit's own (`Person`, `Prop`, `Surface`, `Sky`)
 - build a person out of primitives: people are `Person` and `Crowd`
 - leave a view of the camera almost black
 - add a second canvas, a camera, lights, shadows or post-processing in a piece

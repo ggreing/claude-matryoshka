@@ -1,0 +1,15 @@
+The files in models/props/, textures/ and sky/ are from Poly Haven, https://polyhaven.com,
+released under CC0 1.0 Universal: https://creativecommons.org/publicdomain/zero/1.0/
+
+They were made smaller for the web: the models simplified and packed with 512-pixel textures,
+the surfaces resized to 1024 pixels, the skies taken at 1k.
+
+  sky/night-city.hdr     "Hansaplatz"
+  sky/overcast-day.hdr   "Beach Parking"
+  textures/              asphalt_04, concrete_pavers, concrete_wall_008, red_brick, grey_plaster_02,
+                         granite_tile, metal_plate, rusty_metal_02, denim_fabric, cotton_jersey, brown_leather
+  models/props/          Barrel_01, WetFloorSign_01, cardboard_box_01, concrete_road_barrier, covered_car,
+                         fire_hydrant, hand_truck, metal_trash_can, modular_street_seating, plastic_crate_01,
+                         signal_flashlight, street_lamp_01, trashbag, utility_box_01, wooden_crate_02
+
+models/people.glb has its own note beside it.
