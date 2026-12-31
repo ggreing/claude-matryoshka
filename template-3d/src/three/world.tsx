@@ -83,6 +83,78 @@ export function Shove({ follow, radius = 0.35, height = 0.9 }: { follow: RefObje
   );
 }
 
+export interface CollapseProps {
+  /** When it gives way: a function read every frame (a moment of the page, a shot, something reaching it). It falls once. */
+  when: () => boolean;
+  /** The whole thing before it falls: [wide, tall, deep] in metres, standing on `position`. */
+  size?: [number, number, number];
+  /** How many blocks it breaks into along each side: [across, up, deep]. 60 blocks in all at most. */
+  blocks?: [number, number, number];
+  /** The push that brings it down, in metres a second: [x, y, z]. */
+  push?: [number, number, number];
+  /** How heavy one block is, in kilograms. */
+  mass?: number;
+  position?: [number, number, number];
+  rotation?: [number, number, number];
+  /** What a block is made of: a material, such as a Surface. */
+  children?: ReactNode;
+  name?: string;
+}
+
+/**
+ * A structure that stands until its moment and then comes down for real: a wall, a pillar, a
+ * stack of crates, a barricade, a shop front. It is built of blocks that are held still, and
+ * when `when` turns true they are let go and pushed, and fall and tumble by the physics of the
+ * World it is in.
+ *
+ *   <World><Floor />
+ *     <Collapse when={() => shot.index >= 4 && shot.t > 0.3} size={[4, 3, 0.4]} blocks={[6, 5, 1]} push={[0, 0, 3]}>
+ *       <Surface of="red-brick" metres={2} />
+ *     </Collapse>
+ *   </World>
+ */
+export function Collapse({ when, size = [3, 2.4, 0.4], blocks = [5, 4, 1], push = [0, 0, 2], mass = 12, position = [0, 0, 0], rotation, children, name = 'Collapse' }: CollapseProps) {
+  const count = [Math.max(1, Math.round(blocks[0])), Math.max(1, Math.round(blocks[1])), Math.max(1, Math.round(blocks[2]))];
+  while (count[0] * count[1] * count[2] > 60) count[count[0] >= count[1] ? 0 : 1] -= 1;
+  const each: [number, number, number] = [size[0] / count[0], size[1] / count[1], size[2] / count[2]];
+  const places = useMemo(() => {
+    const out: [number, number, number][] = [];
+    for (let y = 0; y < count[1]; y++) for (let x = 0; x < count[0]; x++) for (let z = 0; z < count[2]; z++) {
+      // Each course is shifted half a block, as bricks are laid.
+      const shift = count[0] > 1 && y % 2 === 1 ? each[0] / 2 : 0;
+      out.push([-size[0] / 2 + each[0] / 2 + x * each[0] + shift * (x === count[0] - 1 ? -1 : 1) * 0.5, each[1] / 2 + y * each[1], -size[2] / 2 + each[2] / 2 + z * each[2]]);
+    }
+    return out;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [count[0], count[1], count[2], size[0], size[1], size[2]]);
+  const bodies = useRef<(RapierRigidBody | null)[]>([]);
+  const fallen = useRef(false);
+  useFrame(() => {
+    if (fallen.current || !when()) return;
+    fallen.current = true;
+    bodies.current.forEach((body, i) => {
+      if (!body) return;
+      const high = places[i][1] / size[1];
+      body.setBodyType(0, true);
+      body.setLinvel({ x: push[0] * (0.4 + high), y: push[1], z: push[2] * (0.4 + high) }, true);
+      body.setAngvel({ x: (i % 3) - 1, y: ((i * 7) % 5) - 2, z: ((i * 3) % 4) - 1.5 }, true);
+    });
+  });
+  return (
+    <group name={name} position={position} rotation={rotation}>
+      {places.map((at, i) => (
+        <RigidBody key={i} ref={(b) => { bodies.current[i] = b; }} type="fixed" colliders={false} position={at} linearDamping={0.1} angularDamping={0.3}>
+          <CuboidCollider args={[each[0] / 2 - 0.004, each[1] / 2 - 0.004, each[2] / 2 - 0.004]} mass={mass} friction={0.9} restitution={0.05} />
+          <mesh castShadow receiveShadow>
+            <boxGeometry args={[each[0] - 0.012, each[1] - 0.012, each[2]]} />
+            {children ?? <meshStandardMaterial color="#8a8a86" roughness={0.9} />}
+          </mesh>
+        </RigidBody>
+      ))}
+    </group>
+  );
+}
+
 export interface WetProps {
   /** How far the wet ground reaches, in units, around its place. */
   size?: [number, number];

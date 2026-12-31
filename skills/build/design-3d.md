@@ -107,8 +107,35 @@ When the request is a film, a short, a chase, a street, a crowd, anything with p
 - **Photographed surfaces, never flat colour.** Roads, pavements, walls, shutters and cloth take `Surface`: a photographed material with its relief and roughness (`asphalt`, `concrete-pavers`, `concrete-wall`, `red-brick`, `grey-plaster`, `granite-tile`, `metal-plate`, `rusty-metal`, `denim-fabric`, `cotton-jersey`, `brown-leather`). It lays itself over the mesh by where the mesh is in the world: give it `metres` (how much of the world one tile covers) and, in rain, `wet`. A large face in one flat colour (`Matt`) is what makes a scene look like an old game: keep `Matt` and `Metal` for small made things, painted or lit.
 - **Scanned things before built ones.** `Prop` puts a scanned thing on its base at its real size: `barrel`, `concrete-road-barrier`, `metal-trash-can`, `trashbag`, `cardboard-box`, `plastic-crate`, `wooden-crate`, `fire-hydrant`, `street-lamp`, `utility-box`, `hand-truck`, `modular-street-seating`, `wetfloorsign`, `covered-car`, `signal-flashlight` (for a hand). Dress a street with twenty to forty of them, turned and spread with `rand`, before building anything by hand; with `solid` (inside a `World`) one can be knocked over. What is built in code (a bus, a car, a shopfront) is modelled in more than boxes, with bevelled edges and a `Surface` on its large faces, and is kept out of close shots.
 - **A real sky lights it.** `Sky` is a photograph of a real place all around the scene: it lights every surface and is what wet and shiny things mirror. `night-city` for a night street (`light` 0.15 to 0.4: the scene's lamps do the rest), `overcast-day` for a grey day. One per scene, in the screen file.
+- **Things that come down.** `Collapse` is a wall, pillar, barricade or stack that stands until its beat and then falls by real physics: it is built of blocks (60 at most) that are held still and let go when `when` turns true. Give it the `Surface` of what it is made of, and a `push` in the direction it falls. Inside a `World`.
 - **Weight.** `World` runs real physics for what is inside it: a `Floor`, `Solid` things that fall, roll and are knocked over (cones, bins, crates, a trolley, bottles), and `Shove` on whatever walks or drives through them. Use it for what the story knocks about, a dozen to forty things, not for the buildings. Each `Solid` is drawn around its own middle and given the box or ball it collides as.
 - **The budget for 30 frames a second**, on a laptop's graphics card: 16 people, 60 solids, 2 shadow lamps, 1 `Wet`, 400 draw calls, 1.5 million triangles. Repeat a thing with an `instancedMesh`, never with a hundred meshes. Windows of a tower are one instanced mesh or one face with a pattern, not a mesh each. The frame meter says what the scene costs: add `?fps` to the app's address.
+
+### The order a filmed scene is made in
+
+A studio does not build a film all at once. It goes through departments in a fixed order, each working on what the one before approved, and a scene made in that order holds together where one made all at once does not. Follow the same order. The first three steps are yours, before `add_pieces`; the rest are the order of the pieces and of the passes inside each piece.
+
+1. **Story.** Write the film in beats, one or two sentences each: what happens, who it happens to, what changes. Six to ten beats. A beat with no change in it is cut.
+2. **Storyboard.** Turn each beat into one to three shots, as a list: what is in the frame, from where, on which lens, whether the camera moves, what the lead does and what the face shows. This list becomes the `Shots` array and the leads' `clip`, `mood` and `breath` functions. It goes into the shared instructions whole: every agent reads it.
+3. **Look.** The direction's lines: the time of day and weather, the `Sky`, where the key light comes from, the two or three surfaces most of the picture is made of, the one accent colour.
+4. **Layout (the sketch of the set).** Before any piece is given out, write the screen file so that the film already plays as a sketch: the `Stage` and `Sky`, the ground with its `Surface`, one key `Lamp`, the `Shots`, the people as `Person` at their marks, and for every thing of the set a plain grey box of its size in its place (`<mesh position={...}><boxGeometry args={[w, h, d]} /><Surface of="concrete-wall" /></mesh>`, in the piece's placeholder file). Scroll through it: every shot must already show what it is about. The user watches from this moment on, so the app is never black, and the composition is settled before anyone details anything. A piece that later replaces its grey box keeps the box's place and size.
+5. **The set, far to near** (pieces of the design stage). Backdrop and skyline first, then the buildings, then the street, then what stands on it. Each piece goes through its passes in this order, and its brief names them:
+   - *modelling*: the form, with its real proportions and bevelled edges, never a bare box;
+   - *surfacing*: a `Surface` on every large face (`metres` set so that a brick is brick-sized), `Matt` or `Metal` only for small painted and made things;
+   - *detail*: what tells its story (signs, shutters, stains, a broken pane), and `Prop`s for what stands around it;
+   - *its own light*: windows, signs and lamps that belong to it.
+6. **The people** (one piece for each lead, one for each crowd), in this order:
+   - *casting*: who it is (`who`), age and role from the story, and how the night has left them (`wet`, `dirt`, `dead`, a `tint` in a crowd);
+   - *costume and props*: what is in the hand, on the head, on the back;
+   - *blocking*: where the person stands and goes in each shot (the group that carries the `Person`);
+   - *performance*: the `clip` for each beat, with blends between them, three to six for a lead;
+   - *face and breath*: the `mood` and `breath` for each beat, changing where the story turns.
+7. **Effects** (pieces of the develop stage): rain, smoke and dust; then what has weight (`World`, `Solid`, `Prop` with `solid`, `Shove` on whoever walks through); then what breaks: a `Collapse` for the wall, barricade or shop front the story brings down, let go at its beat.
+8. **Lighting** (a piece of the develop stage, after the set is surfaced): shot by shot, a pool of light on each shot's subject, a rim from behind to cut the figure out of the dark, something lit far off, at most two `Lamp`s with `shadow`.
+9. **Reflection**: one `Wet` over the ground, its `strength` and `puddles` set by looking at the shots it shows in; `wet` on the surfaces and the people the rain reaches.
+10. **Grade**: the Stage's `exposure`, `bloom` and `haze`, set last, with the whole film playing. Then scroll through every shot once more and correct what the lens shows.
+
+Later steps send work back to earlier ones (a light shows a surface that repeats; a shot shows a wall with no detail): that is the process working, not a failure. Send the piece back with a memo to its agent.
 
 ```tsx
 <Stage background="#070a10" haze={[14, 70]} exposure={1.1} surround={0.25}>

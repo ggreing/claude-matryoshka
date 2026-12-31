@@ -8,4 +8,4 @@ export { Bar, Chapter, Reveal } from './page';
 export { CLIPS, Crowd, MOODS, PEOPLE, Person, type Clip, type CrowdProps, type Mood, type PersonProps, type Who } from './people';
 export { PROPS, Prop, SKIES, SURFACES, Sky, Surface, type PropName, type PropProps, type SkyProps, type SurfaceName, type SurfaceProps } from './assets';
 export { Shots, shot, type Shot } from './shots';
-export { Floor, Lamp, Shove, Solid, Wet, World, type LampProps, type SolidProps, type WetProps } from './world';
+export { Collapse, Floor, Lamp, Shove, Solid, Wet, World, type CollapseProps, type LampProps, type SolidProps, type WetProps } from './world';
