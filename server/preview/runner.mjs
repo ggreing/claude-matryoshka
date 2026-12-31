@@ -1426,8 +1426,9 @@ export function prepared(root) {
     // The packages and the kit of a 3D scene.
     ...(installed('@react-three/fiber')
       ? [
-          'three', '@react-three/fiber', '@react-three/postprocessing', 'postprocessing',
+          'three', '@react-three/fiber', '@react-three/postprocessing', 'postprocessing', '@react-three/rapier',
           'three/examples/jsm/environments/RoomEnvironment.js', 'three/examples/jsm/geometries/RoundedBoxGeometry.js', 'three/examples/jsm/utils/BufferGeometryUtils.js',
+          'three/examples/jsm/loaders/GLTFLoader.js', 'three/examples/jsm/utils/SkeletonUtils.js', 'three/examples/jsm/objects/Reflector.js',
         ]
       : []),
   ].filter((name) => name.includes('/examples/') || installed(name));

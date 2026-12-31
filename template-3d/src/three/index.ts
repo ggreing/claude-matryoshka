@@ -5,3 +5,6 @@ export { Backdrop, Dust, Grid, Lighting, Pool, Shade } from './parts';
 export { lump, rand, scatter, shard, slab } from './shapes';
 export { calm, damp, ease, useFloat, useSpin, useTurn } from './motion';
 export { Bar, Chapter, Reveal } from './page';
+export { CLIPS, Crowd, Person, type Clip, type CrowdProps, type PersonProps } from './people';
+export { Shots, shot, type Shot } from './shots';
+export { Floor, Lamp, Shove, Solid, Wet, World, type LampProps, type SolidProps, type WetProps } from './world';

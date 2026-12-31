@@ -216,7 +216,7 @@ Matryoshka runs inside your Claude Code session. It does not ask for, read or st
 - A pointer moves when an edit happens, not in between; an agent writing its next change stands still for a while.
 - Checks catch what breaks, not what is wrong. An app that runs but does the wrong thing is yours to notice.
 - The app's server is for building on your computer: its login is pretend, and it is not meant to go online.
-- A 3D scene is made of shapes, materials and light written in code. It does not import models, and it was recorded on a machine without a graphics card, so the build looked slower there than it is.
+- A 3D scene is made of shapes, materials and light written in code. Its people are one figure with motion-captured clips that comes with the kit; everything else is made in code. It was recorded on a machine without a graphics card, so the build looked slower there than it is.
 - A scroll story is a picture drawn in code as SVG. It does not import images, and it has been built live from one request only, twice.
 - There are two kits, for a 3D scene and for a scroll story, and no more are planned. Everything else is built on the plain app template by the design guide alone, and the Plan tab says which of the three a plan is built as. Outside the kits, one game and one dashboard have been built live, once each.
 
@@ -250,4 +250,4 @@ Bug reports, fixes, translations and ideas are welcome. [CONTRIBUTING.md](CONTRI
 
 MIT. See [LICENSE](LICENSE).
 
-The design guide the agents build by, [skills/build/design.md](skills/build/design.md), is adapted from [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The app template ships the Pretendard, Geist, Instrument, Newsreader, Space Grotesk and Noto Sans fonts, and the story kit the Bricolage Grotesque and Shantell Sans fonts (all SIL Open Font License 1.1), and Lucide icons (ISC).
+The design guide the agents build by, [skills/build/design.md](skills/build/design.md), is adapted from [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The app template ships the Pretendard, Geist, Instrument, Newsreader, Space Grotesk and Noto Sans fonts, and the story kit the Bricolage Grotesque and Shantell Sans fonts (all SIL Open Font License 1.1), and Lucide icons (ISC). The 3D kit's figure and its motion clips are the Universal Animation Library 1 and 2 by [Quaternius](https://quaternius.com) (CC0).

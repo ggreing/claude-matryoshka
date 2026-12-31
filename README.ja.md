@@ -216,7 +216,7 @@ Matryoshka はあなたの Claude Code セッションの中で動きます。�
 - ポインターは編集が起きたときに動きます。エージェントが次の変更を書いている間はしばらく止まっています。
 - チェックが捕まえるのは壊れたもので、間違ったものではありません。動くけれど違う振る舞いをするアプリは、自分で気づく必要があります。
 - アプリのサーバーはあなたのコンピューターで作るためのものです。ログインは試験用で、インターネットに公開する用途ではありません。
-- 3Dシーンは、コードで書いた形、質感、光で作ります。モデルは読み込みません。録画はグラフィックカードのないマシンで行ったため、作っている様子は実際より遅く見えます。
+- 3Dシーンは、コードで書いた形、質感、光で作ります。人物はキットに入っているモーションキャプチャ付きの人物モデル 1 体を使い、それ以外はすべてコードで作ります。録画はグラフィックカードのないマシンで行ったため、作っている様子は実際より遅く見えます。
 - スクロールで進む物語は、コードで描いた SVG の絵です。画像は読み込みません。実セッションで作ったのは、1 つの依頼を 2 回だけです。
 - キットは 3D シーン用とスクロールで進む物語用の 2 つで、これ以上増やす予定はありません。それ以外の依頼はすべて、基本のアプリテンプレートの上にデザインガイドだけで作ります。3 つのうちどの枠組みで作るかは、企画タブに表示されます。キットの外では、ゲーム 1 つとダッシュボード 1 つを実セッションで 1 回ずつ作りました。
 
@@ -250,4 +250,4 @@ claude --plugin-dir /path/to/this/checkout   # インストール済みプラグ
 
 MIT。[LICENSE](LICENSE) を参照。
 
-エージェントが従うデザインガイド [skills/build/design.md](skills/build/design.md) は、Damir Sokolovsky の [unslop](https://github.com/heydamir/unslop) を改変したもので、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) に従います。アプリのテンプレートには Pretendard、Geist、Instrument、Newsreader、Space Grotesk、Noto Sans のフォント、スクロールストーリーのキットには Bricolage Grotesque と Shantell Sans のフォント（いずれも SIL Open Font License 1.1）、そして Lucide アイコン（ISC）が入っています。
+エージェントが従うデザインガイド [skills/build/design.md](skills/build/design.md) は、Damir Sokolovsky の [unslop](https://github.com/heydamir/unslop) を改変したもので、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) に従います。アプリのテンプレートには Pretendard、Geist、Instrument、Newsreader、Space Grotesk、Noto Sans のフォント、スクロールストーリーのキットには Bricolage Grotesque と Shantell Sans のフォント（いずれも SIL Open Font License 1.1）、そして Lucide アイコン（ISC）が入っています。3D キットの人物モデルとモーションクリップは、[Quaternius](https://quaternius.com) の Universal Animation Library 1 と 2（CC0）です。

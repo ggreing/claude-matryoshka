@@ -216,7 +216,7 @@ Matryoshka는 내 Claude Code 세션 안에서 돕니다. 인증 정보를 묻�
 - 포인터는 편집이 일어날 때 움직입니다. 에이전트가 다음 변경을 쓰는 동안은 한동안 멈춰 있습니다.
 - 점검은 깨진 것을 잡지, 틀린 것을 잡지 않습니다. 돌아가지만 다르게 동작하는 앱은 직접 봐야 합니다.
 - 앱의 서버는 내 컴퓨터에서 만들기 위한 것입니다. 로그인은 시험용이고, 인터넷에 올리는 용도가 아닙니다.
-- 3D 장면은 코드로 쓴 형태, 재질, 빛으로 만듭니다. 모델을 불러오지 않습니다. 녹화는 그래픽카드가 없는 기계에서 했기 때문에 만드는 모습이 실제보다 느리게 보입니다.
+- 3D 장면은 코드로 쓴 형태, 재질, 빛으로 만듭니다. 사람은 키트에 든 동작 캡처 인물 모델 하나를 쓰고, 나머지는 모두 코드로 만듭니다. 녹화는 그래픽카드가 없는 기계에서 했기 때문에 만드는 모습이 실제보다 느리게 보입니다.
 - 스크롤 이야기는 코드로 그린 SVG 그림입니다. 그림 파일을 불러오지 않으며, 실제 세션으로는 한 가지 요청을 두 번 만들어 본 것이 전부입니다.
 - 키트는 3D 장면과 스크롤 이야기, 두 개이며 더 늘릴 계획이 없습니다. 그 밖의 요청은 모두 기본 앱 템플릿 위에서 디자인 가이드만으로 만들고, 기획 탭이 셋 중 어느 틀로 만드는지 알려 줍니다. 키트 밖에서는 게임 하나와 대시보드 하나를 실제 세션으로 한 번씩 만들어 봤습니다.
 
@@ -250,4 +250,4 @@ claude --plugin-dir /path/to/this/checkout   # 설치한 플러그인 대신 이
 
 MIT. [LICENSE](LICENSE) 참고.
 
-에이전트가 따르는 디자인 가이드 [skills/build/design.md](skills/build/design.md)는 Damir Sokolovsky의 [unslop](https://github.com/heydamir/unslop)을 고쳐 쓴 것으로 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)을 따릅니다. 앱 템플릿에는 Pretendard, Geist, Instrument, Newsreader, Space Grotesk, Noto Sans 글꼴이, 스크롤 이야기 키트에는 Bricolage Grotesque와 Shantell Sans 글꼴이 들어 있고(모두 SIL Open Font License 1.1), Lucide 아이콘(ISC)도 들어 있습니다.
+에이전트가 따르는 디자인 가이드 [skills/build/design.md](skills/build/design.md)는 Damir Sokolovsky의 [unslop](https://github.com/heydamir/unslop)을 고쳐 쓴 것으로 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)을 따릅니다. 앱 템플릿에는 Pretendard, Geist, Instrument, Newsreader, Space Grotesk, Noto Sans 글꼴이, 스크롤 이야기 키트에는 Bricolage Grotesque와 Shantell Sans 글꼴이 들어 있고(모두 SIL Open Font License 1.1), Lucide 아이콘(ISC)도 들어 있습니다. 3D 키트의 인물 모델과 동작 클립은 [Quaternius](https://quaternius.com)의 Universal Animation Library 1과 2(CC0)입니다.

@@ -288,7 +288,7 @@ describe('the app preview', () => {
     // The scene template is the template with exactly these on top, pinned the same way.
     const all = { ...scene.dependencies, ...scene.devDependencies } as Record<string, string>;
     const more = Object.keys(all).filter((name) => !({ ...plain.dependencies, ...plain.devDependencies } as Record<string, string>)[name]);
-    expect(more.sort()).toEqual(['@react-three/fiber', '@react-three/postprocessing', '@types/three', 'postprocessing', 'three']);
+    expect(more.sort()).toEqual(['@react-three/fiber', '@react-three/postprocessing', '@react-three/rapier', '@types/three', 'postprocessing', 'three']);
     for (const [name, version] of Object.entries({ ...plain.dependencies, ...plain.devDependencies })) expect(all[name], name).toBe(version);
     for (const [name, version] of Object.entries(all)) {
       expect(version, name).toMatch(/^\d+\.\d+\.\d+$/);

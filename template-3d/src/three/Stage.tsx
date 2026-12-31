@@ -4,7 +4,7 @@ import { type EffectComposer as Composer, ToneMappingMode } from 'postprocessing
 import { type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { stepScroll } from './scroll';
+import { scroll, stepScroll } from './scroll';
 
 export interface StageProps {
   children: ReactNode;
@@ -64,6 +64,7 @@ export function Stage({ children, background = '#06080c', haze = [9, 26], exposu
       dpr={[1, 1.75]}
       camera={{ position: [0, 0.6, 8], fov: lens, near: 0.1, far: 120 }}
       gl={{ antialias: false, powerPreference: 'high-performance' }}
+      shadows="soft"
       // The page lies over the canvas, so presses and the mouse are listened for on the page.
       eventSource={typeof document === 'undefined' ? undefined : document.body}
       eventPrefix="client"
@@ -83,6 +84,8 @@ export function Stage({ children, background = '#06080c', haze = [9, 26], exposu
       </EffectComposer>
       <Exposure value={exposure} />
       <Pace effects={effects} />
+      <Meter />
+      <Seen />
       <Drawn then={() => setDrawn(true)} />
     </Canvas>
   );
@@ -146,6 +149,111 @@ function Pace({ effects }: { effects: RefObject<Composer | null> }) {
     setDpr(a.dpr);
     effects.current?.setSize(size.width, size.height);
   });
+  return null;
+}
+
+/** What the page has measured of itself: read it in the console as `window.__scene`. */
+const measured = { fps: 0, worst: 0, calls: 0, triangles: 0, dpr: 0 };
+
+/**
+ * A frame meter. Add `?fps` to the page's address (or press Shift+F) and it shows, top right:
+ * frames a second over the last second, the slowest frame, draw calls, triangles and the pixel
+ * ratio the Pace settled on. 30 frames a second is the floor a scene is built to keep.
+ */
+function Meter() {
+  const gl = useThree((s) => s.gl);
+  const at = useRef({ frames: 0, time: 0, worst: 0 });
+  const box = useRef<HTMLDivElement | null>(null);
+  useEffect(() => {
+    (window as unknown as { __scene?: typeof measured }).__scene = measured;
+    const el = document.createElement('div');
+    el.style.cssText = 'position:fixed;top:8px;right:8px;z-index:9999;padding:6px 9px;font:12px/1.35 ui-monospace,monospace;color:#d7ffd9;background:rgba(0,0,0,.72);border-radius:4px;white-space:pre;pointer-events:none;display:none';
+    document.body.appendChild(el);
+    box.current = el;
+    const show = () => { el.style.display = el.style.display === 'none' ? 'block' : 'none'; };
+    if (new URLSearchParams(window.location.search).has('fps')) show();
+    const key = (e: KeyboardEvent) => { if (e.shiftKey && e.code === 'KeyF') show(); };
+    window.addEventListener('keydown', key);
+    return () => { window.removeEventListener('keydown', key); el.remove(); };
+  }, []);
+  // The effects draw several passes a frame: the counts are kept for the whole frame and cleared at its start.
+  useEffect(() => {
+    gl.info.autoReset = false;
+    return () => { gl.info.autoReset = true; };
+  }, [gl]);
+  const seen = useRef({ calls: 0, triangles: 0 });
+  useFrame(() => {
+    seen.current.calls = gl.info.render.calls;
+    seen.current.triangles = gl.info.render.triangles;
+    gl.info.reset();
+  }, -200);
+  useFrame((state, delta) => {
+    const a = at.current;
+    if (delta > 1) return;
+    a.frames += 1;
+    a.time += delta;
+    a.worst = Math.max(a.worst, delta);
+    if (a.time < 1) return;
+    measured.fps = Math.round(a.frames / a.time);
+    measured.worst = Math.round(a.worst * 1000);
+    measured.calls = seen.current.calls;
+    measured.triangles = seen.current.triangles;
+    measured.dpr = state.viewport.dpr;
+    a.frames = 0;
+    a.time = 0;
+    a.worst = 0;
+    const el = box.current;
+    if (el && el.style.display !== 'none') {
+      el.style.color = measured.fps >= 30 ? '#d7ffd9' : '#ffb4a8';
+      el.textContent = `${measured.fps} fps  (slowest ${measured.worst} ms)\n${measured.calls} calls  ${Math.round(measured.triangles / 1000)}k triangles\npixel ratio ${measured.dpr.toFixed(2)}`;
+    }
+  });
+  return null;
+}
+
+/**
+ * Looks at what was really drawn. A scene that comes out almost black (a night with no light on
+ * the subject, a camera inside a wall) is an error like any other: it is thrown, so the
+ * workspace shows it and an agent is sent to it. Looked at once the opening is over, and again
+ * after each stretch of scrolling.
+ */
+function Seen() {
+  const gl = useThree((s) => s.gl);
+  const at = useRef({ wait: 3, page: -1, told: new Set<number>() });
+  useFrame((_, delta) => {
+    const a = at.current;
+    const page = Math.round(scroll.page * 20);
+    if (page !== a.page) {
+      a.page = page;
+      a.wait = 1.2;
+      return;
+    }
+    if (a.wait <= 0) return;
+    a.wait -= Math.min(delta, 0.1);
+    if (a.wait > 0 || a.told.has(page)) return;
+    const ctx = gl.getContext();
+    const w = ctx.drawingBufferWidth;
+    const h = ctx.drawingBufferHeight;
+    const px = new Uint8Array(4);
+    let sum = 0;
+    let most = 0;
+    for (let y = 1; y <= 6; y++) {
+      for (let x = 1; x <= 8; x++) {
+        ctx.readPixels(Math.floor((w * x) / 9), Math.floor((h * y) / 7), 1, 1, ctx.RGBA, ctx.UNSIGNED_BYTE, px);
+        const luma = 0.2126 * px[0] + 0.7152 * px[1] + 0.0722 * px[2];
+        sum += luma;
+        most = Math.max(most, luma);
+      }
+    }
+    if (sum / 48 < 6 && most < 28) {
+      a.told.add(page);
+      const where = Math.round(scroll.page * 100);
+      // Thrown outside the frame, so the scene goes on drawing.
+      setTimeout(() => {
+        throw new Error(`The scene is almost black at ${where}% of the page: nothing lit is in the camera's view there. Light the subject of that view, or aim the camera at it.`);
+      }, 0);
+    }
+  }, 10);
   return null;
 }
 

@@ -4,6 +4,12 @@ What changed in each version published to npm.
 
 ## Unreleased
 
+### Added
+
+- **3D scenes can be filmed, with people in them.** The scene kit gets a figure with a skeleton and 84 motion-captured clips (walking, running, crouching, rolling, being hit, falling, three for the dead), as `Person` and `Crowd`; `Shots`, several cameras that are cut between, each with its own lens, move and hand-held sway; `World`, `Solid`, `Floor` and `Shove`, real physics (Rapier) for the things a story knocks about; `Wet`, ground that mirrors the scene, sharp in its puddles; and `Lamp`, a cone of light that can cast shadows. The figure and its clips are the Universal Animation Library 1 and 2 by Quaternius, CC0.
+- **A frame meter in every 3D app.** Add `?fps` to the address, or press Shift+F: frames a second, the slowest frame, draw calls, triangles. The guide gives the budget a scene is built to for 30 frames a second.
+- **A view that comes out black is an error.** The Stage looks at what was really drawn, at the top of the page and after each stretch of scrolling. A view that is almost black is reported with its place on the page, and an agent is sent to it. Before, a night scene could open on a black picture, and the workspace showed black for the whole build.
+
 ### Fixed
 
 - **The app no longer blinks and jumps in the workspace while you are scrolled down in it during a build.** To find out whether a page got shorter, the workspace put the app's frame back to a window's height for a moment after every save of an agent. Whatever was below that height went empty for about a tenth of a second, at every save, and when a save had an error in it the page came back short and the scroll jumped to the top and stayed there. The workspace now waits with that measuring until the part it would empty is off screen. A page that grows still shows at once.

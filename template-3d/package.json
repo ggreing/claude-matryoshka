@@ -20,6 +20,7 @@
     "@hono/node-server": "2.1.13",
     "@react-three/fiber": "9.8.2",
     "@react-three/postprocessing": "3.2.2",
+    "@react-three/rapier": "2.2.0",
     "hono": "5.0.3",
     "lucide-react": "1.94.0",
     "postprocessing": "6.39.6",
