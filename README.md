@@ -218,7 +218,8 @@ Matryoshka runs inside your Claude Code session. It does not ask for, read or st
 - The app's server is for building on your computer: its login is pretend, and it is not meant to go online.
 - A 3D scene shows a thing or a place. It is made of shapes, materials and light written in code, with the photographed materials, scanned street things and skies that come with the kit. It has no people: a film with characters, and a photoreal look like a rendered film's, are outside what it makes (both were tried and did not hold up). It was recorded on a machine without a graphics card, so the build looks slower than it is.
 - A scroll story is a picture drawn in code as SVG. It does not import images, and it has been built live from one request only, twice.
-- There are two kits, for a 3D scene and for a scroll story, and no more are planned. Everything else is built on the plain app template by the design guide alone, and the Plan tab says which of the three a plan is built as. Outside the kits, one game and one dashboard have been built live, once each.
+- A game is drawn in a simple hand: pictures and sounds made in code, or files you put in the project. It is two-dimensional, and it has not been built in a live session yet: so far one platformer was made by hand on the game kit and played to its end by a script.
+- There are three kits: for a 3D scene, for a scroll story and for a game. Everything else is built on the plain app template by the design guide alone, and the Plan tab says which of the four a plan is built as. Outside the kits, one game and one dashboard have been built live, once each.
 
 All of them, with the reasons: [docs/REFERENCE.md#known-limits](docs/REFERENCE.md#known-limits).
 

@@ -32,6 +32,7 @@
     "template-backend/",
     "template-3d/",
     "template-story/",
+    "template-game/",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"

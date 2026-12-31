@@ -7,7 +7,7 @@ import { startHttp } from '../src/http.js';
 import { appBrowserCandidates, findAppBrowser, openMode, tabCommand } from '../src/open.js';
 import { nodeRunsVite, Preview, type PreviewOptions, type PreviewSnapshot } from '../src/preview.js';
 import { Project } from '../src/store.js';
-import { FakePreview, sceneTemplateDir, storyTemplateDir, templateDir } from './scenario.js';
+import { FakePreview, gameTemplateDir, sceneTemplateDir, storyTemplateDir, templateDir } from './scenario.js';
 import { parseAst } from 'vite';
 // @ts-expect-error plain JS module without types
 import { bridgeSource, mark, prepared } from '../preview/runner.mjs';
@@ -325,6 +325,50 @@ describe('the app preview', () => {
     expect(third.preview.addScene()).toEqual([]);
     expect(JSON.parse(fs.readFileSync(path.join(own, 'package.json'), 'utf8')).dependencies.three).toBeUndefined();
     expect(fs.existsSync(path.join(own, 'src/three'))).toBe(false);
+  });
+
+  it('adds the engine and the kit of a game, and only to a project that is still on the template\'s own packages', async () => {
+    const game = JSON.parse(fs.readFileSync(path.join(gameTemplateDir, 'package.json'), 'utf8'));
+    const plain = JSON.parse(fs.readFileSync(path.join(templateDir, 'package.json'), 'utf8'));
+    const lock = JSON.parse(fs.readFileSync(path.join(gameTemplateDir, 'package-lock.json'), 'utf8'));
+    // The game template is the template with the engine alone on top, pinned.
+    const all = { ...game.dependencies, ...game.devDependencies } as Record<string, string>;
+    const before = { ...plain.dependencies, ...plain.devDependencies } as Record<string, string>;
+    expect(Object.keys(all).filter((name) => !before[name])).toEqual(['phaser']);
+    for (const [name, version] of Object.entries(before)) expect(all[name], name).toBe(version);
+    expect(all.phaser).toMatch(/^\d+\.\d+\.\d+$/);
+    expect(lock.packages['node_modules/phaser'].version).toBe(all.phaser);
+    const kit = ['Game.tsx', 'art.ts', 'feel.ts', 'index.ts', 'keys.ts', 'level.ts', 'part.ts', 'sound.ts', 'world.ts'].map((f) => `src/play/${f}`);
+    expect(fs.readdirSync(path.join(gameTemplateDir, 'src/play')).sort()).toEqual(kit.map((f) => path.basename(f)));
+
+    // From the start: the files are there when begin() returns, and one install brings the engine.
+    const dir = folder();
+    const { preview } = make(dir, { gameTemplateDir });
+    const added = preview.begin({ game: true });
+    for (const file of [...kit, 'package.json', 'src/main.tsx']) expect(added, file).toContain(file);
+    const pkg = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+    expect(pkg.dependencies.phaser).toBe(game.dependencies.phaser);
+    expect(pkg.name).toBe(plain.name);
+    expect(fs.readFileSync(path.join(dir, 'package-lock.json'), 'utf8')).toBe(fs.readFileSync(path.join(gameTemplateDir, 'package-lock.json'), 'utf8'));
+    await until(preview, 'ready');
+    expect(lines(dir, 'installs.log')).toEqual(['ok']);
+    expect(preview.addGame()).toEqual([]);
+
+    // Later, in an app that is already up: the packages change, so it is installed and brought up again.
+    const late = folder();
+    const second = make(late, { gameTemplateDir });
+    expect(second.preview.begin().some((f) => f.startsWith('src/play/'))).toBe(false);
+    await until(second.preview, 'ready');
+    expect(second.preview.addGame()).toEqual(['package-lock.json', 'package.json', ...kit].sort());
+    await expect.poll(() => lines(late, 'installs.log'), { timeout: 10_000 }).toEqual(['ok', 'ok']);
+    await until(second.preview, 'ready');
+
+    // A project with packages of its own choosing is left as it is, and so is one where the kit was not given.
+    const own = folder();
+    fs.writeFileSync(path.join(own, 'package.json'), JSON.stringify({ name: 'mine', dependencies: { vite: '6.0.0', react: '18.0.0' } }));
+    expect(make(own, { gameTemplateDir }).preview.addGame()).toEqual([]);
+    expect(fs.existsSync(path.join(own, 'src/play'))).toBe(false);
+    expect(make(folder()).preview.begin({ game: true }).some((f) => f.startsWith('src/play/'))).toBe(false);
   });
 
   it('adds the kit of a scroll story without installing anything again, and only to a React project', async () => {

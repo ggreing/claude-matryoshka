@@ -223,19 +223,23 @@ describe('a plan that is not a scroll story', () => {
     expect(routeOf({ api: [{}] })).toMatchObject({ kind: 'app', server: true });
     expect(routeOf({ scene3d: true }).kind).toBe('scene');
     expect(routeOf({ story: true }).kind).toBe('story');
+    expect(routeOf({ game: true })).toMatchObject({ kind: 'game', server: false });
+    expect(routeOf({ game: true, api: [{}] }).server).toBe(true);
     expect(routeOf({ scene3d: true, api: [{}] }).says).toMatch(/server of its own/);
   });
 
   it('takes everything it knows of a kit from one table, the 3D scene first', async () => {
     const { KITS, kitOf, kitBuildingPart } = await import('../src/tools.js');
-    expect(KITS.map((kit) => kit.id)).toEqual(['scene', 'story']);
+    expect(KITS.map((kit) => kit.id)).toEqual(['scene', 'story', 'game']);
     expect(kitOf(null)).toBeUndefined();
     expect(kitOf({})).toBeUndefined();
     expect(kitOf({ story: true })?.id).toBe('story');
     expect(kitOf({ scene3d: true })?.id).toBe('scene');
     // Asked for both, a plan is built as a 3D scene.
     expect(kitOf({ scene3d: true, story: true })?.id).toBe('scene');
-    const guides = { scene: 'skills/build/design-3d.md', story: 'skills/build/design-story.md' };
+    const guides = { scene: 'skills/build/design-3d.md', story: 'skills/build/design-story.md', game: 'skills/build/design-game.md' };
+    expect(kitOf({ game: true })?.id).toBe('game');
+    expect(kitOf({ story: true, game: true })?.id).toBe('story');
     for (const kit of KITS) {
       // The heading an agent's part begins at is in the kit's guide, and the note names the kit's folder and guide.
       const guide = fs.readFileSync(path.resolve(import.meta.dirname, '../..', guides[kit.id]), 'utf8');

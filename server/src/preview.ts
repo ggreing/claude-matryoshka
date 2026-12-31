@@ -89,6 +89,8 @@ export interface PreviewOptions {
   sceneTemplateDir?: string;
   /** The starting files of an app that is a scroll story: the story kit, which needs no packages of its own. */
   storyTemplateDir?: string;
+  /** The starting files of an app that is a game: the app template's packages with the game engine added, and the game kit. */
+  gameTemplateDir?: string;
   onApi?: (word: ApiWord) => void;
 }
 
@@ -184,12 +186,13 @@ export class Preview extends EventEmitter {
    * Called when building begins. Puts the template in place at once (so the Worker can build on
    * its files right away) and starts the rest in the background. Returns the files it added.
    */
-  begin(options: { backend?: boolean; scene?: boolean; story?: boolean } = {}): string[] {
+  begin(options: { backend?: boolean; scene?: boolean; story?: boolean; game?: boolean } = {}): string[] {
     let copied: string[] = [];
     try {
       copied = this.copyTemplate();
       if (options.scene) copied = [...new Set([...copied, ...this.addScene()])];
       if (options.story) copied = [...copied, ...this.addStory()];
+      if (options.game) copied = [...new Set([...copied, ...this.addGame()])];
       if (options.backend) copied = [...copied, ...this.addBackend()];
     } catch (err) {
       this.fail('start', `Could not copy the app template: ${message(err)}`);
@@ -260,6 +263,35 @@ export class Preview extends EventEmitter {
     return copyTree(storyTemplateDir, projectDir);
   }
 
+  /**
+   * The app is a game: put the game engine's package and the game kit in place. As with a 3D
+   * scene, only in a project still on the template's own packages: its package.json and
+   * lockfile become the game template's. Returns the files added or changed. An app that is
+   * already up is brought up again, so the engine is installed.
+   */
+  addGame(): string[] {
+    const { projectDir, templateDir, gameTemplateDir } = this.opts;
+    if (!gameTemplateDir) return [];
+    const pkgFile = path.join(projectDir, 'package.json');
+    const lockFile = path.join(projectDir, 'package-lock.json');
+    const pkg = readJson(pkgFile);
+    if (!pkg) return [];
+    const changed: string[] = [];
+    if (!dependsOn(pkg, 'phaser')) {
+      const withGame = readJson(path.join(gameTemplateDir, 'package.json'));
+      const plain = hashOf(lockFile) === hashOf(path.join(templateDir, 'package-lock.json')) && sameDependencies(pkg, readJson(path.join(templateDir, 'package.json')));
+      if (!plain || !withGame) return [];
+      fs.writeFileSync(pkgFile, `${JSON.stringify({ ...pkg, dependencies: withGame.dependencies, devDependencies: withGame.devDependencies }, null, 2)}\n`);
+      fs.copyFileSync(path.join(gameTemplateDir, 'package-lock.json'), lockFile);
+      changed.push('package-lock.json', 'package.json');
+    }
+    const copied = copyTree(gameTemplateDir, projectDir);
+    if (changed.length > 0 && (this.status === 'installing' || this.status === 'starting' || this.status === 'ready')) {
+      void this.stop().then(() => this.start());
+    }
+    return [...changed, ...copied].sort();
+  }
+
   /** Install if needed and bring the dev server up. Does nothing while that is already under way or done. */
   start(): void {
     if (this.status === 'installing' || this.status === 'starting' || this.status === 'ready') return;
@@ -323,7 +355,7 @@ export class Preview extends EventEmitter {
   }
 
   private async steps(run: number): Promise<void> {
-    const { projectDir, templateDir, sceneTemplateDir } = this.opts;
+    const { projectDir, templateDir, sceneTemplateDir, gameTemplateDir } = this.opts;
     const stale = () => run !== this.run;
     this.log = [];
 
@@ -335,10 +367,10 @@ export class Preview extends EventEmitter {
     if (!dependsOn(pkg, 'vite')) return this.fail('not_vite', 'The package.json in the project folder does not use Vite.');
 
     const lock = hashOf(path.join(projectDir, 'package-lock.json'));
-    // The template's packages, or the template's with a 3D scene's.
+    // The template's packages, or the template's with a 3D scene's or a game's.
     const ours =
       lock !== null &&
-      [templateDir, ...(sceneTemplateDir ? [sceneTemplateDir] : [])].some(
+      [templateDir, ...(sceneTemplateDir ? [sceneTemplateDir] : []), ...(gameTemplateDir ? [gameTemplateDir] : [])].some(
         (dir) => lock === hashOf(path.join(dir, 'package-lock.json')) && sameDependencies(pkg, readJson(path.join(dir, 'package.json'))),
       );
     const marker = path.join(projectDir, META, 'preview.json');

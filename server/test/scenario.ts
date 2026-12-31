@@ -29,6 +29,7 @@ export const runner = path.join(root, 'server/preview/runner.mjs');
 export const backendTemplateDir = path.join(root, 'template-backend');
 export const sceneTemplateDir = path.join(root, 'template-3d');
 export const storyTemplateDir = path.join(root, 'template-story');
+export const gameTemplateDir = path.join(root, 'template-game');
 
 /** The bakery's server, as the plan says it (with `backend`). */
 export const BACKEND_PLAN = {
@@ -274,6 +275,7 @@ export async function scene(
           ...(opts.modules ? { install: linkModules(opts.modules) } : {}),
           backendTemplateDir,
           storyTemplateDir,
+          gameTemplateDir,
           onApi: (word) => project.apiSaid(word),
         })
       : opts.app === 'fake'

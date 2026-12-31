@@ -80,7 +80,7 @@ MX_SHOTS=shots npx vitest run server/test/ui.test.ts server/test/preview-ui.test
 | The app shown in the workspace | `server/src/preview.ts`, `server/preview/runner.mjs` |
 | What the Worker and the agents are told | `skills/`, `agents/` |
 | What Claude Code reports to the server, and what it is refused | `hooks/` |
-| The app every project starts from | `template/`, `template-backend/`, `template-3d/`, `template-story/` |
+| The app every project starts from | `template/`, `template-backend/`, `template-3d/`, `template-story/`, `template-game/` |
 | The words on the screen | `server/ui/strings.js`, `server/ui/said.js` |
 | The benchmark | `bench/` (its own tests: `npm run bench:test`) |
 
