@@ -1169,6 +1169,16 @@ addEventListener('message', (event) => {
 });
 
 /**
+ * Whether someone scrolled down is looking at the part of the page that measuring empties (below
+ * a window's height). At the top it is measured as before: a first measuring cannot wait.
+ */
+function measureShows() {
+  const well = $('well');
+  const base = WIDTHS[pv.width].h;
+  return well.scrollTop > 1 && pv.height > base && well.scrollTop + well.clientHeight > $('sheet').offsetTop + base * pv.z + 1;
+}
+
+/**
  * Ask the page how tall it is at a normal window height. The frame is as tall as the page, so
  * the page cannot say by itself that it got shorter: the frame is put back first, then asked.
  */
@@ -1184,6 +1194,14 @@ function measure() {
     layoutFrame();
     return;
   }
+  // Putting the frame back empties everything below a window's height for a moment. Someone looking
+  // at that part would see it blink at every save of an agent, and jump up when the page came back
+  // shorter: it waits until they are back near the top.
+  if (measureShows()) {
+    pv.measureLater = true;
+    return;
+  }
+  pv.measureLater = false;
   const id = ++pv.measureId;
   pv.measuring = id;
   pv.frame.style.height = `${WIDTHS[pv.width].h}px`;
@@ -1804,6 +1822,7 @@ $('well').addEventListener(
     placeWindow();
     drawView();
     drawEdges();
+    if (pv.measureLater && !windowed() && !measureShows()) measure();
   },
   { passive: true },
 );

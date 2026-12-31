@@ -4,6 +4,10 @@ What changed in each version published to npm.
 
 ## Unreleased
 
+### Fixed
+
+- **The app no longer blinks and jumps in the workspace while you are scrolled down in it during a build.** To find out whether a page got shorter, the workspace put the app's frame back to a window's height for a moment after every save of an agent. Whatever was below that height went empty for about a tenth of a second, at every save, and when a save had an error in it the page came back short and the scroll jumped to the top and stayed there. The workspace now waits with that measuring until the part it would empty is off screen. A page that grows still shows at once.
+
 ### Added
 
 - **The Plan tab says what a plan is built as.** One line under the summary: an ordinary app with no kit, a 3D scene from the scene kit, or a scroll story from the story kit. Before, nothing in the workspace showed which had been chosen.
