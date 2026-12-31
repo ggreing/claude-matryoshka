@@ -1,15 +1,17 @@
 import { createPortal, useFrame, useLoader } from '@react-three/fiber';
-import { type ReactNode, useMemo, useRef } from 'react';
+import { type ReactNode, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { rand } from './shapes';
 
 /**
- * People. One figure with a skeleton of 65 bones and motion-captured clips comes with the kit
- * (public/models/people.glb: the Universal Animation Library 1 and 2 by Quaternius, CC0). It is
- * 1.83 units tall, stands on y = 0 and faces +z. Every clip plays in place: moving a person
- * across the ground is done by moving the group it is in.
+ * People. Six people come with the kit (public/models/people/): each has a face, photographed
+ * skin, hair, clothes with their own cloth textures and shoes, a skeleton, and a face that can
+ * change expression. They were made with MakeHuman (CC0) and play the motion-captured clips of
+ * the Universal Animation Library by Quaternius (CC0). A person is about 1.7 units tall, stands
+ * on y = 0 and faces +z. Every clip plays in place: moving a person across the ground is done
+ * by moving the group it is in.
  */
 export const CLIPS = {
   Chest_Open: { loop: false, length: 1.37 },
@@ -100,144 +102,114 @@ export const CLIPS = {
 
 export type Clip = keyof typeof CLIPS;
 
-const FILE = '/models/people.glb';
+/** The people of the kit. */
+export const PEOPLE = {
+  man: 'a young man in a blue sweatshirt and jeans',
+  woman: 'a young woman in casual clothes, hair to the chin',
+  suit: 'a middle-aged man in a dark suit',
+  worker: 'a heavy-set man in work overalls and boots',
+  office: 'a middle-aged woman in a trouser suit, hair tied back',
+  elder: 'an old man in a casual jacket',
+} as const;
+export type Who = keyof typeof PEOPLE;
 
-export interface Outfit {
-  top?: string;
-  bottom?: string;
-  shoes?: string;
-  skin?: string;
-  hair?: string;
-  /** Sleeves to the wrist, or to the elbow. */
-  sleeves?: 'long' | 'short';
-  /** Stains and wear on the clothes and the skin, 0 to 1: 0 clean, 0.4 a hard night, 0.9 the dead. */
-  dirt?: number;
-  /** Rain on the person, 0 to 1: darker and shinier. */
-  wet?: number;
-}
+/** What the face shows. It is blended into over a third of a second; the eyes blink by themselves. */
+export const MOODS = {
+  calm: {},
+  afraid: { browInnerUp: 1, eyeWideLeft: 0.9, eyeWideRight: 0.9, jawOpen: 0.25, mouthStretchLeft: 0.6, mouthStretchRight: 0.6 },
+  shocked: { browInnerUp: 0.8, browOuterUpLeft: 0.8, browOuterUpRight: 0.8, eyeWideLeft: 1, eyeWideRight: 1, jawOpen: 0.6 },
+  pain: { browDownLeft: 0.8, browDownRight: 0.8, eyeSquintLeft: 1, eyeSquintRight: 1, noseSneerLeft: 0.8, noseSneerRight: 0.8, jawOpen: 0.3, mouthStretchLeft: 0.8, mouthStretchRight: 0.8 },
+  angry: { browDownLeft: 1, browDownRight: 1, eyeSquintLeft: 0.5, eyeSquintRight: 0.5, noseSneerLeft: 0.7, noseSneerRight: 0.7, mouthFrownLeft: 0.7, mouthFrownRight: 0.7 },
+  grim: { browDownLeft: 0.5, browDownRight: 0.5, eyeSquintLeft: 0.3, eyeSquintRight: 0.3, mouthFrownLeft: 0.5, mouthFrownRight: 0.5 },
+  relieved: { browInnerUp: 0.4, mouthSmileLeft: 0.5, mouthSmileRight: 0.5, eyeSquintLeft: 0.2, eyeSquintRight: 0.2 },
+  panting: { jawOpen: 0.45, browInnerUp: 0.5, mouthStretchLeft: 0.3, mouthStretchRight: 0.3 },
+  dead: { jawOpen: 0.55, eyeWideLeft: 0.6, eyeWideRight: 0.6, mouthFrownLeft: 0.6, mouthFrownRight: 0.6, browDownLeft: 0.3, browDownRight: 0.3 },
+} as const;
+export type Mood = keyof typeof MOODS;
 
-/** Ready outfits to start from: spread them over a crowd, change a colour for a lead. */
-export const OUTFITS = {
-  survivor: { top: '#39424e', bottom: '#2a3140', shoes: '#1a1a1c', skin: '#c89f84', hair: '#1c1714', dirt: 0.3 },
-  office: { top: '#d9dde2', bottom: '#23272e', shoes: '#141416', skin: '#d2a98c', hair: '#15110f', dirt: 0 },
-  hoodie: { top: '#6b2f2a', bottom: '#3b4a63', shoes: '#e6e6e6', skin: '#b98a6c', hair: '#2a1d14', dirt: 0.1 },
-  worker: { top: '#c9872b', bottom: '#3c3a36', shoes: '#3a2a1c', skin: '#a9795c', hair: '#0f0d0c', dirt: 0.4 },
-  nurse: { top: '#3f7f86', bottom: '#2f5f66', shoes: '#e8e8e8', skin: '#d9b299', hair: '#3a2416', sleeves: 'short', dirt: 0.05 },
-  dead: { top: '#5d6157', bottom: '#3d3f3a', shoes: '#26221e', skin: '#8f9a86', hair: '#23211c', dirt: 0.9 },
-  deadSuit: { top: '#4a4d55', bottom: '#2c2e33', shoes: '#18181a', skin: '#9aa391', hair: '#3b3a36', dirt: 0.8 },
-  deadPatient: { top: '#4f6f6c', bottom: '#3a5552', shoes: '#2b2622', skin: '#8f977f', hair: '#57504a', sleeves: 'short', dirt: 0.85 },
-} satisfies Record<string, Outfit>;
+const file = (who: Who) => `/models/people/${who}.glb`;
+// One clock for every person's cloth.
+const clock = { value: 0 };
 
-/** Which part of the outfit each vertex of the figure belongs to, worked out once from the bones that move it. */
-function dress(mesh: THREE.SkinnedMesh) {
-  const g = mesh.geometry;
-  if (g.getAttribute('cloth')) return;
-  const index = g.getAttribute('skinIndex');
-  const weight = g.getAttribute('skinWeight');
-  const position = g.getAttribute('position');
-  const bones = mesh.skeleton.bones;
-  const head = bones.find((b) => b.name === 'Head');
-  const headAt = new THREE.Vector3();
-  head?.getWorldPosition(headAt);
-  const at = new THREE.Vector3();
-  const cloth = new Float32Array(position.count * 4);
-  const arm = new Float32Array(position.count);
-  for (let i = 0; i < position.count; i++) {
-    let best = 0;
-    for (let k = 1; k < 4; k++) if (weight.getComponent(i, k) > weight.getComponent(i, best)) best = k;
-    const bone = bones[index.getComponent(i, best)]?.name ?? '';
-    at.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld);
-    let part = -1;
-    if (/^(spine|clavicle|upperarm)/.test(bone)) part = 0;
-    else if (/^lowerarm/.test(bone)) { part = 0; arm[i] = 1; }
-    else if (/^(pelvis|thigh|calf)/.test(bone)) part = 1;
-    else if (/^(foot|ball)/.test(bone)) part = 2;
-    else if (bone === 'Head' && (at.y > headAt.y + 0.115 || (at.z < headAt.z - 0.035 && at.y > headAt.y + 0.03))) part = 3;
-    if (part >= 0) cloth[i * 4 + part] = 1;
-  }
-  g.setAttribute('cloth', new THREE.BufferAttribute(cloth, 4));
-  g.setAttribute('forearm', new THREE.BufferAttribute(arm, 1));
-}
+type Kind = 'skin' | 'cloth' | 'other';
+interface Look { dead: { value: number }; dirt: { value: number }; wet: { value: number }; wind: { value: number }; tint: { value: THREE.Color } }
 
-function clothes(outfit: Outfit) {
-  const u = {
-    uTop: { value: new THREE.Color(outfit.top ?? '#39424e') },
-    uBottom: { value: new THREE.Color(outfit.bottom ?? '#2a3140') },
-    uShoes: { value: new THREE.Color(outfit.shoes ?? '#1a1a1c') },
-    uSkin: { value: new THREE.Color(outfit.skin ?? '#c89f84') },
-    uHair: { value: new THREE.Color(outfit.hair ?? '#1c1714') },
-    uShort: { value: outfit.sleeves === 'short' ? 1 : 0 },
-    uDirt: { value: outfit.dirt ?? 0 },
-    uWet: { value: outfit.wet ?? 0 },
-  };
-  const made = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
+function finish(source: THREE.Material, kind: Kind, look: Look) {
+  const made = source.clone() as THREE.MeshStandardMaterial;
   made.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, u);
+    Object.assign(shader.uniforms, { uDead: look.dead, uDirt: look.dirt, uWet: look.wet, uWind: look.wind, uTint: look.tint, uTime: clock });
     shader.vertexShader = shader.vertexShader
-      .replace('#include <common>', '#include <common>\nattribute vec4 cloth;\nattribute float forearm;\nvarying vec4 vCloth;\nvarying float vForearm;\nvarying vec3 vBind;')
-      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvCloth = cloth; vForearm = forearm; vBind = position;');
+      .replace('#include <common>', '#include <common>\nuniform float uWind;\nuniform float uTime;\nvarying vec3 vBind;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        vBind = position;
+        ${kind === 'cloth' ? 'transformed += normal * (sin(uTime * 6.0 + position.y * 18.0 + position.x * 9.0) * 0.5 + sin(uTime * 9.7 + position.z * 23.0) * 0.5) * 0.007 * uWind;' : ''}`,
+      );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
         `#include <common>
-        uniform vec3 uTop; uniform vec3 uBottom; uniform vec3 uShoes; uniform vec3 uSkin; uniform vec3 uHair;
-        uniform float uShort; uniform float uDirt; uniform float uWet;
-        varying vec4 vCloth; varying float vForearm; varying vec3 vBind;
+        uniform float uDead; uniform float uDirt; uniform float uWet; uniform vec3 uTint;
+        varying vec3 vBind;
         float kitHash(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
         float kitNoise(vec3 p) {
           vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
           return mix(mix(mix(kitHash(i), kitHash(i + vec3(1,0,0)), f.x), mix(kitHash(i + vec3(0,1,0)), kitHash(i + vec3(1,1,0)), f.x), f.y),
                      mix(mix(kitHash(i + vec3(0,0,1)), kitHash(i + vec3(1,0,1)), f.x), mix(kitHash(i + vec3(0,1,1)), kitHash(i + vec3(1,1,1)), f.x), f.y), f.z);
-        }
-        float kitRough = 1.0;`,
-      )
-      .replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
-        {
-          vec4 c = vCloth;
-          float sleeve = step(0.5, vForearm) * uShort;
-          c.x *= 1.0 - sleeve;
-          float bare = clamp(1.0 - c.x - c.y - c.z - c.w, 0.0, 1.0);
-          vec3 base = uTop * c.x + uBottom * c.y + uShoes * c.z + uHair * c.w + uSkin * bare;
-          float weave = kitNoise(vBind * 900.0) * 0.5 + kitNoise(vBind * 260.0) * 0.5;
-          float worn = kitNoise(vBind * 9.0) * 0.6 + kitNoise(vBind * 31.0) * 0.4;
-          float stain = smoothstep(1.0 - uDirt * 0.75, 1.05 - uDirt * 0.35, worn + (1.0 - vBind.z * 0.0) * 0.0);
-          float clothed = c.x + c.y;
-          base *= mix(1.0, 0.7 + 0.45 * weave, clothed);
-          base = mix(base, base * vec3(0.32, 0.25, 0.2), stain * (0.55 + 0.35 * clothed));
-          base *= 1.0 - 0.35 * uWet;
-          diffuseColor.rgb = base;
-          kitRough = mix(0.5, 0.92, clothed) * (1.0 - 0.3 * c.z) * mix(1.0, 0.85, c.w);
-          kitRough = mix(kitRough, kitRough * 0.45, uWet);
         }`,
       )
-      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = kitRough;');
+      .replace(
+        '#include <map_fragment>',
+        `#include <map_fragment>
+        {
+          float worn = kitNoise(vBind * 11.0) * 0.6 + kitNoise(vBind * 37.0) * 0.4;
+          float stain = smoothstep(1.0 - uDirt * 0.7, 1.08 - uDirt * 0.4, worn);
+          ${kind === 'skin' ? `
+          float grey = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(grey) * vec3(0.66, 0.74, 0.62), uDead * 0.85);
+          float veins = smoothstep(0.52, 0.5, abs(kitNoise(vBind * 26.0) - 0.5) * 2.0 + 0.42) * uDead;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.12, 0.2), veins * 0.5);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.2, 0.05, 0.04), stain * 0.7);` : ''}
+          ${kind === 'cloth' ? `
+          diffuseColor.rgb *= uTint;
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.3, 0.22, 0.18), stain * 0.85);
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(dot(diffuseColor.rgb, vec3(0.33))) * 0.8, uDead * 0.35);` : ''}
+          diffuseColor.rgb *= 1.0 - 0.3 * uWet;
+        }`,
+      )
+      .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor *= mix(1.0, 0.45, uWet);');
   };
-  made.customProgramCacheKey = () => 'kit-clothes';
+  made.customProgramCacheKey = () => `kit-person-${kind}`;
   return made;
 }
 
 export interface PersonProps {
+  /** Which of the kit's people. */
+  who?: Who;
   /** The clip to play, or a function that says which one now (read `scroll`, `shot` or the time in it). A change is blended. */
   clip?: Clip | (() => Clip);
-  /** How fast the clip runs. 1 is as recorded; a zombie drags at 0.6 to 0.8. */
+  /** What the face shows, or a function that says it now: the face follows what happens to the person. */
+  mood?: Mood | (() => Mood);
+  /** How fast the clip runs. 1 is as recorded; the dead drag at 0.6 to 0.8. */
   speed?: number;
   /** Where in the clip it starts, in seconds: give each person of a group another, or they move as one. */
   offset?: number;
   /** How long one clip blends into the next, in seconds. */
   fade?: number;
-  /**
-   * What the person wears: the colours of the top, the trousers, the shoes, the skin and the hair.
-   * Without it the figure is a bare mannequin in `body` and `joints`: give every person of a story an outfit.
-   */
-  outfit?: Outfit;
-  /** The colour of the bare mannequin's body, and of its joints and seams (when there is no outfit). */
-  body?: string;
-  joints?: string;
-  /** How rough the surface is: 0.35 wet skin or leather, 0.8 cloth. */
-  rough?: number;
-  /** A thing held in the right hand (a flashlight, a bat): it moves with the hand. Its +y points along the fingers. */
+  /** How hard the person breathes, 0 to 1, or a function: 0.15 at rest, 0.5 after a run, 1 in terror. The chest and shoulders move with it. */
+  breath?: number | (() => number);
+  /** A colour laid over the clothes: '#ffffff' leaves them as they are; a crowd of the same person is told apart by it. */
+  tint?: string;
+  /** One of the dead, 0 to 1: grey skin with dark veins, drained clothes. */
+  dead?: number;
+  /** Blood and grime on skin and clothes, 0 to 1. */
+  dirt?: number;
+  /** Rain on the person, 0 to 1: darker and shinier. */
+  wet?: number;
+  /** Wind in the clothes, 0 to 1: the cloth ripples. */
+  wind?: number;
+  /** A thing held in the right hand (a flashlight, a bat): it moves with the hand. */
   hand?: ReactNode;
   /** A thing worn on the head (a cap, a helmet, a headlamp). */
   head?: ReactNode;
@@ -249,37 +221,61 @@ export interface PersonProps {
 }
 
 /**
- * One person, playing a clip.
+ * One person: who it is, what it does, what its face shows.
  *
- *   <Person clip={() => (within(0.4, 0.5) > 0.5 ? 'Sprint_Loop' : 'Crouch_Fwd_Loop')} hand={<Torch />} body="#5a6068" />
+ *   <Person who="man" wet={0.6}
+ *     clip={() => (shot.index < 2 ? 'Crouch_Fwd_Loop' : 'Sprint_Loop')}
+ *     mood={() => (shot.index < 2 ? 'grim' : 'afraid')}
+ *     breath={() => (shot.index < 2 ? 0.3 : 0.9)} />
  */
-export function Person({ clip = 'Idle_Loop', speed = 1, offset = 0, fade = 0.35, outfit, body = '#8b8f97', joints = '#2b2e34', rough = 0.6, hand, head, name = 'Person', children, ...place }: PersonProps) {
-  const file = useLoader(GLTFLoader, FILE);
+export function Person({ who = 'man', clip = 'Idle_Loop', mood = 'calm', speed = 1, offset = 0, fade = 0.35, breath = 0.15, tint = '#ffffff', dead = 0, dirt = 0, wet = 0, wind = 0, hand, head, name = 'Person', children, ...place }: PersonProps) {
+  // The clips are in the first person's file and fit every person: their skeletons have the same bones.
+  const motion = useLoader(GLTFLoader, file('man'));
+  const model = useLoader(GLTFLoader, file(who));
+  const look = useMemo<Look>(() => ({ dead: { value: 0 }, dirt: { value: 0 }, wet: { value: 0 }, wind: { value: 0 }, tint: { value: new THREE.Color('#ffffff') } }), []);
   const figure = useMemo(() => {
-    const copy = clone(file.scene);
-    copy.updateMatrixWorld(true);
-    const worn = outfit ? clothes(outfit) : null;
-    const skin = new THREE.MeshStandardMaterial({ color: body, roughness: rough, metalness: 0.05 });
-    const seams = new THREE.MeshStandardMaterial({ color: joints, roughness: Math.min(1, rough + 0.2), metalness: 0.1 });
+    const copy = clone(model.scene);
+    const made: THREE.Material[] = [];
     copy.traverse((part) => {
       const mesh = part as THREE.SkinnedMesh;
       if (!mesh.isSkinnedMesh) return;
-      if (worn) dress(mesh);
-      mesh.material = worn ?? ((mesh.material as THREE.Material).name === 'M_Joints' ? seams : skin);
-      mesh.castShadow = true;
+      const source = mesh.material as THREE.Material;
+      const kind: Kind = /body/i.test(source.name) ? 'skin' : /eye|brow|lash|teeth|tongue|hair|short|long|bob|afro|braid|ponytail/i.test(source.name) ? 'other' : 'cloth';
+      mesh.material = finish(source, kind, look);
+      made.push(mesh.material as THREE.Material);
+      mesh.castShadow = !/brow|lash/i.test(source.name);
       mesh.receiveShadow = true;
       // A skinned mesh is culled by where it stood in its first pose: it would vanish when it walks away.
       mesh.frustumCulled = false;
     });
+    copy.userData.made = made;
     return copy;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [file, body, joints, rough, JSON.stringify(outfit ?? null)]);
+  }, [model, look]);
+  useEffect(() => () => (figure.userData.made as THREE.Material[]).forEach((m) => m.dispose()), [figure]);
+  useEffect(() => {
+    look.dead.value = dead;
+    look.dirt.value = dirt;
+    look.wet.value = wet;
+    look.wind.value = wind;
+    look.tint.value.set(tint);
+  }, [look, dead, dirt, wet, wind, tint]);
   const mixer = useMemo(() => new THREE.AnimationMixer(figure), [figure]);
+  const face = useMemo(() => {
+    let found: THREE.SkinnedMesh | null = null;
+    figure.traverse((part) => {
+      const mesh = part as THREE.SkinnedMesh;
+      if (mesh.isSkinnedMesh && mesh.morphTargetDictionary && mesh.morphTargetInfluences) found = mesh;
+    });
+    return found as THREE.SkinnedMesh | null;
+  }, [figure]);
+  const chest = useMemo(() => figure.getObjectByName('spine_03') ?? null, [figure]);
   const playing = useRef<{ name: Clip; action: THREE.AnimationAction } | null>(null);
+  const life = useRef({ time: offset * 7.3, blink: 2 + rand(offset * 31.7 + 1) * 3, phase: 0 });
   useFrame((_, delta) => {
+    const step = Math.min(delta, 0.1);
     const want = typeof clip === 'function' ? clip() : clip;
     if (want !== playing.current?.name) {
-      const source = THREE.AnimationClip.findByName(file.animations, want);
+      const source = THREE.AnimationClip.findByName(motion.animations, want);
       if (source) {
         const next = mixer.clipAction(source);
         const first = playing.current === null;
@@ -292,10 +288,38 @@ export function Person({ clip = 'Idle_Loop', speed = 1, offset = 0, fade = 0.35,
         playing.current = { name: want, action: next };
       }
     }
-    mixer.update(Math.min(delta, 0.1) * speed);
+    mixer.update(step * speed);
+    const now = life.current;
+    now.time += step;
+    // Breath: the chest fills and empties, faster and deeper the harder the person breathes.
+    const hard = Math.min(1, Math.max(0, typeof breath === 'function' ? breath() : breath));
+    now.phase += step * (1.4 + hard * 7.5);
+    if (chest) {
+      const fill = (Math.sin(now.phase) * 0.5 + 0.5) * (0.012 + hard * 0.05);
+      chest.scale.set(1 + fill * 0.6, 1 + fill * 0.25, 1 + fill);
+    }
+    // The face: the mood, and a blink every few seconds (the dead do not blink).
+    if (face?.morphTargetDictionary && face.morphTargetInfluences) {
+      const feeling = typeof mood === 'function' ? mood() : mood;
+      const shape = MOODS[feeling] as Record<string, number>;
+      now.blink -= step;
+      if (now.blink < -0.14) now.blink = 1.8 + rand(now.time) * 4;
+      const shut = feeling === 'dead' || now.blink > 0 ? 0 : 1;
+      const ease = 1 - Math.exp(-step * 9);
+      for (const key in face.morphTargetDictionary) {
+        const i = face.morphTargetDictionary[key];
+        let to = shape[key] ?? 0;
+        if (key === 'jawOpen') to += (Math.sin(now.phase) * 0.5 + 0.5) * hard * 0.25;
+        if (key === 'eyeBlinkLeft' || key === 'eyeBlinkRight') {
+          face.morphTargetInfluences[i] = shut;
+          continue;
+        }
+        face.morphTargetInfluences[i] += (Math.min(1, to) - face.morphTargetInfluences[i]) * ease;
+      }
+    }
   });
   const handBone = useMemo(() => figure.getObjectByName('hand_r') ?? null, [figure]);
-  const headBone = useMemo(() => figure.getObjectByName('Head') ?? null, [figure]);
+  const headBone = useMemo(() => figure.getObjectByName('head') ?? null, [figure]);
   return (
     <group name={name} {...place}>
       <primitive object={figure} />
@@ -306,19 +330,34 @@ export function Person({ clip = 'Idle_Loop', speed = 1, offset = 0, fade = 0.35,
   );
 }
 
+/** Keeps the cloth of every person moving: the Stage holds one. */
+export function PeopleClock() {
+  useFrame((_, delta) => {
+    clock.value += Math.min(delta, 0.1);
+  });
+  return null;
+}
+
 export interface CrowdProps {
-  /** How many people. Each is a whole skinned figure: keep a crowd to 30 or fewer, or the page falls under 30 frames a second. */
+  /** How many people. Each is a whole person of eight meshes: keep a scene to 20 or fewer, or the page falls under 30 frames a second. */
   count?: number;
   /** The patch of ground they are spread over: its width (x) and depth (z), around the group's place. */
   area?: [number, number];
+  /** Who they are, dealt in turn: all six unless told. */
+  who?: Who[];
   /** The clips they are dealt, in turn. A crowd of one clip reads as copies: give three or more. */
   clips?: Clip[];
+  /** What their faces show, dealt in turn. */
+  moods?: Mood[];
   /** Which way they drift, and how fast, in units a second: [x, z]. One who leaves the patch comes back in at the other side. */
   drift?: [number, number];
-  /** The outfits they are dealt, in turn: give three or more. Without them they are bare mannequins in `bodies`. */
-  outfits?: Outfit[];
-  bodies?: string[];
-  joints?: string;
+  /** The dead, 0 to 1, with blood and grime, rain and wind as for a Person. */
+  dead?: number;
+  dirt?: number;
+  wet?: number;
+  wind?: number;
+  /** Colours laid over their clothes, dealt in turn, so that two of the same person differ. */
+  tints?: string[];
   /** Slowest and fastest clip speed. */
   speed?: [number, number];
   seed?: number;
@@ -328,31 +367,33 @@ export interface CrowdProps {
 }
 
 /**
- * Many people over a patch of ground, each with its own clip, pace, colour and place in its clip.
+ * Many people over a patch of ground, each its own person, clip, pace, face and place in its clip.
  *
- *   <Crowd count={24} area={[14, 8]} clips={['Zombie_Walk_Fwd_Loop', 'Zombie_Idle_Loop', 'Zombie_Scratch']} drift={[0, 0.45]} />
+ *   <Crowd count={16} area={[14, 8]} dead={0.9} dirt={0.6} clips={['Zombie_Walk_Fwd_Loop', 'Zombie_Idle_Loop', 'Zombie_Scratch']} moods={['dead', 'angry']} drift={[0, 0.45]} />
  */
-export function Crowd({ count = 18, area = [10, 6], clips = ['Zombie_Walk_Fwd_Loop', 'Zombie_Idle_Loop', 'Zombie_Scratch'], drift = [0, 0], outfits, bodies = ['#6f7a72', '#7d7468', '#5f6670', '#8a8377'], joints = '#22252a', speed = [0.6, 1], seed = 1, name = 'Crowd', ...place }: CrowdProps) {
-  const many = Math.min(40, Math.max(1, Math.round(count)));
+export function Crowd({ count = 12, area = [10, 6], who = ['man', 'woman', 'suit', 'worker', 'office', 'elder'], clips = ['Walk_Loop', 'Idle_Loop', 'Idle_Talking_Loop'], moods = ['calm'], drift = [0, 0], dead = 0, dirt = 0, wet = 0, wind = 0, tints = ['#ffffff', '#c9b8a8', '#a8b4c4', '#d4c4b0', '#b4a4a4'], speed = [0.7, 1], seed = 1, name = 'Crowd', ...place }: CrowdProps) {
+  const many = Math.min(24, Math.max(1, Math.round(count)));
   const people = useMemo(
     () =>
       Array.from({ length: many }, (_, i) => {
         const clip = clips[Math.floor(rand(seed + i * 7.1) * clips.length) % clips.length];
-        const moving = /Walk|Jog|Sprint|Crouch_Fwd/.test(clip);
         return {
           clip,
+          who: who[i % who.length],
+          mood: moods[i % moods.length],
+          tint: tints[Math.floor(rand(seed + i * 2.9) * tints.length) % tints.length],
           x: (rand(seed + i * 3.3) - 0.5) * area[0],
           z: (rand(seed + i * 5.7) - 0.5) * area[1],
           pace: speed[0] + rand(seed + i * 9.9) * (speed[1] - speed[0]),
           offset: rand(seed + i * 1.3) * 3,
-          body: bodies[i % bodies.length],
-          outfit: outfits && outfits.length ? outfits[i % outfits.length] : undefined,
           turn: (rand(seed + i * 4.1) - 0.5) * 0.5,
-          tall: 0.94 + rand(seed + i * 8.3) * 0.12,
-          moving,
+          tall: 0.96 + rand(seed + i * 8.3) * 0.08,
+          grime: dirt * (0.6 + rand(seed + i * 6.1) * 0.4),
+          moving: /Walk|Jog|Sprint|Crouch_Fwd/.test(clip),
         };
       }),
-    [many, area, clips, speed, bodies, outfits, seed],
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [many, area[0], area[1], clips.join(), who.join(), moods.join(), tints.join(), speed[0], speed[1], dirt, seed],
   );
   const refs = useRef<(THREE.Group | null)[]>([]);
   const heading = Math.atan2(drift[0], drift[1]);
@@ -373,7 +414,7 @@ export function Crowd({ count = 18, area = [10, 6], clips = ['Zombie_Walk_Fwd_Lo
     <group name={name} {...place}>
       {people.map((p, i) => (
         <group key={i} ref={(g) => { refs.current[i] = g; }} position={[p.x, 0, p.z]} rotation={[0, heading + p.turn, 0]}>
-          <Person name={`${name} ${i + 1}`} clip={p.clip} speed={p.pace} offset={p.offset} outfit={p.outfit} body={p.body} joints={joints} scale={p.tall} />
+          <Person name={`${name} ${i + 1}`} who={p.who} clip={p.clip} mood={p.mood} speed={p.pace} offset={p.offset} tint={p.tint} dead={dead} dirt={p.grime} wet={wet} wind={wind} breath={dead > 0.5 ? 0 : 0.2} scale={p.tall} />
         </group>
       ))}
     </group>

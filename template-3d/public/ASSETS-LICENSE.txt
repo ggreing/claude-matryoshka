@@ -12,4 +12,4 @@ the surfaces resized to 1024 pixels, the skies taken at 1k.
                          fire_hydrant, hand_truck, metal_trash_can, modular_street_seating, plastic_crate_01,
                          signal_flashlight, street_lamp_01, trashbag, utility_box_01, wooden_crate_02
 
-models/people.glb has its own note beside it.
+The people in models/people/ have their own note beside them.

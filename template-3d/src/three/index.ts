@@ -5,7 +5,7 @@ export { Backdrop, Dust, Grid, Lighting, Pool, Shade } from './parts';
 export { lump, rand, scatter, shard, slab } from './shapes';
 export { calm, damp, ease, useFloat, useSpin, useTurn } from './motion';
 export { Bar, Chapter, Reveal } from './page';
-export { CLIPS, Crowd, OUTFITS, Person, type Clip, type CrowdProps, type Outfit, type PersonProps } from './people';
+export { CLIPS, Crowd, MOODS, PEOPLE, Person, type Clip, type CrowdProps, type Mood, type PersonProps, type Who } from './people';
 export { PROPS, Prop, SKIES, SURFACES, Sky, Surface, type PropName, type PropProps, type SkyProps, type SurfaceName, type SurfaceProps } from './assets';
 export { Shots, shot, type Shot } from './shots';
 export { Floor, Lamp, Shove, Solid, Wet, World, type LampProps, type SolidProps, type WetProps } from './world';

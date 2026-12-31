@@ -1,7 +1,0 @@
-people.glb
-
-The figure and its 84 motion clips are the Universal Animation Library and the Universal
-Animation Library 2 (Standard editions) by Quaternius, https://quaternius.com, released under
-CC0 1.0 Universal (public domain dedication): https://creativecommons.org/publicdomain/zero/1.0/
-
-The two libraries were merged into one file, the figure kept once, and their keyframes thinned.

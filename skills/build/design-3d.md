@@ -88,7 +88,7 @@ Write the stops yourself, and look at them: after the pieces are in, the camera'
 
 When the request is a film, a short, a chase, a street, a crowd, anything with people in it or told in shots, the scene is not one subject on a plinth. It is a place, filmed. The kit has four more parts for that. Say in the direction which of them the scene uses, and write a seventh line, **Shots**: each shot as a sentence, with its lens.
 
-- **People are the kit's figure, never boxes.** `Person` is a figure with a skeleton that plays motion-captured clips; `Crowd` is many of them. A person made of cylinders and boxes reads as a toy: do not build one. The figure is 1.83 units tall, stands on `y = 0`, faces `+z`, and every clip plays in place, so walking somewhere is moving the group it is in. Its colours are yours (`body`, `joints`); things go in its hand or on its head (`hand`, `head`). The clips, by what they are for:
+- **People are the kit's people, never boxes.** `Person` is a real person: a face, photographed skin, hair, clothes with their cloth and seams, shoes, a skeleton that plays motion-captured clips, and a face that changes. Six come with the kit (`who`): `man` (a young man in a sweatshirt and jeans), `woman` (a young woman in casual clothes), `suit` (a middle-aged man in a dark suit), `worker` (a heavy-set man in overalls and boots), `office` (a middle-aged woman in a trouser suit), `elder` (an old man in a jacket). `Crowd` is many of them. A person made of cylinders and boxes reads as a toy: do not build one. A person is about 1.7 units tall, stands on `y = 0`, faces `+z`, and every clip plays in place, so walking somewhere is moving the group it is in. Things go in its hand or on its head (`hand`, `head`). The clips, by what they are for:
   - standing: `Idle_Loop`, `Idle_Talking_Loop`, `Idle_FoldArms_Loop`, `Idle_TalkingPhone_Loop`, `Idle_Torch_Loop` (holds a light up), `Idle_Lantern_Loop`, `Idle_Rail_Loop`, `Sitting_Idle_Loop`, `Driving_Loop`
   - moving: `Walk_Loop`, `Walk_Formal_Loop`, `Walk_Carry_Loop`, `Jog_Fwd_Loop`, `Sprint_Loop`, `Crouch_Fwd_Loop`, `Crouch_Idle_Loop`, `Push_Loop`, `Slide_Loop`, `Swim_Fwd_Loop`
   - once: `Roll`, `Jump_Start`, `Jump_Land`, `ClimbUp_1m`, `Interact`, `PickUp_Table`, `Fixing_Kneeling`, `Consume`, `OverhandThrow`, `Yes`, `Idle_No_Loop`, `LayToIdle` (gets up from the ground)
@@ -97,9 +97,10 @@ When the request is a film, a short, a chase, a street, a crowd, anything with p
   - the dead: `Zombie_Walk_Fwd_Loop`, `Zombie_Idle_Loop`, `Zombie_Scratch`
 
   The whole list is `CLIPS` in `src/three/people.tsx`.
-- **Everyone is dressed.** Give each person an `outfit`: the colours of the top, trousers, shoes, skin and hair, with `dirt` and `wet`. `OUTFITS` has ready ones (`survivor`, `office`, `hoodie`, `worker`, `nurse`, and for the dead `dead`, `deadSuit`, `deadPatient`); change a colour for a lead, and deal a crowd three or more (`outfits`). Keep clothes darker than skin and never the skin's colour: a pale outfit reads as a bare body. The figure has no face: film people from behind, from the side, from far, in silhouette against a light, and keep close shots for hands and things.
+- **A face follows what happens.** `mood` is what the face shows (`calm`, `afraid`, `shocked`, `pain`, `angry`, `grim`, `relieved`, `panting`, `dead`), and like `clip` it takes a function: the lead's face changes with the story, beat by beat, never one face from first frame to last. `breath` (0 to 1, or a function) is how hard the person breathes: the chest and the open mouth move with it, 0.15 at rest, 0.6 while hiding, 1 after a sprint. The eyes blink by themselves. Give the film two or three close shots of the lead's face (lens 45 to 70, at eye height, a metre or so away) where the mood changes: that is where the story is told.
+- **The state of a person.** `wet` (rain: darker and shinier), `dirt` (blood and grime), `wind` (the cloth ripples) and `dead` (grey skin, dark veins, drained clothes: 0.8 to 1 for the dead) are numbers from 0 to 1. `tint` lays a colour over the clothes, so two of the same person in a crowd differ. The cloth ripples in wind but does not fold or swing with the body: do not write a scene that depends on a coat flapping.
 - **A lead does several things.** One clip from the first frame to the last is a statue that walks. Give the person the story's beats: `clip` takes a function, and the clip it returns is blended into. Three to six clips for a lead, chosen by the shot (`shot.index`), by how far the shot has run (`shot.t`) or by the page (`within(from, to)`).
-- **A crowd is not copies.** Give `Crowd` three or more clips, a spread of speeds and of colours; it deals them out with a different start in each clip. 30 people is the most a scene carries at 30 frames a second: one crowd of 24 and a lead, or two crowds of 12.
+- **A crowd is not copies.** Give `Crowd` three or more clips and two or more `moods`; it deals out the six people, tints, speeds and a different start in each clip. 16 people is the most a scene carries at 30 frames a second (a person is 34,000 triangles in eight meshes): one crowd of 12 and a lead, or two crowds of 7.
 - **Several cameras, cut between.** `Shots` replaces `CameraPath`: a list of shots, each held for a stretch of the page with its own place, lens and move, and cut to on a frame. Vary them as a film does: a wide establishing shot from high (lens 24 to 30), a close one at eye height on a long lens (50 to 70), a low one looking up (lens 20 to 24, a little `roll`), a hand-held one (`shake` 0.4 to 0.7) when someone runs. Never two shots in a row from the same height and distance. Give each shot one move at most (a slow push in, a crane down, a pan with the walker), and let a third of them be locked off. Six to ten shots for a page of six chapters. A phone gets the same shots through a wider lens; give a shot a `tall` view only where that loses the subject.
 - **Every shot is lit.** A night is not black: it is dark with light in it. Each shot needs its subject in a pool of light (a `Lamp` over it, a sign beside it, a torch on it) and something lit far off to give depth. The Stage checks what was really drawn: a view that comes out almost black is reported as an error with the place on the page, and an agent is sent to it. Give the opening shot the most light of all, because it is what the user watches while the scene is being built.
 - **Light that falls and is mirrored.** `Lamp` is a cone of light that falls off with distance; two of a scene's lamps may cast shadows (`shadow`), no more. `Wet` laid over the ground mirrors the scene in it, sharp in the puddles and broken on the asphalt: with it a night street has twice the light for the same lamps. One `Wet` per scene. Signs and screens are flat faces of a `meshBasicMaterial` brighter than white (`color={[3, 0.5, 0.4]}`, `toneMapped={false}`): they glow, and they show in the wet ground.
@@ -107,7 +108,7 @@ When the request is a film, a short, a chase, a street, a crowd, anything with p
 - **Scanned things before built ones.** `Prop` puts a scanned thing on its base at its real size: `barrel`, `concrete-road-barrier`, `metal-trash-can`, `trashbag`, `cardboard-box`, `plastic-crate`, `wooden-crate`, `fire-hydrant`, `street-lamp`, `utility-box`, `hand-truck`, `modular-street-seating`, `wetfloorsign`, `covered-car`, `signal-flashlight` (for a hand). Dress a street with twenty to forty of them, turned and spread with `rand`, before building anything by hand; with `solid` (inside a `World`) one can be knocked over. What is built in code (a bus, a car, a shopfront) is modelled in more than boxes, with bevelled edges and a `Surface` on its large faces, and is kept out of close shots.
 - **A real sky lights it.** `Sky` is a photograph of a real place all around the scene: it lights every surface and is what wet and shiny things mirror. `night-city` for a night street (`light` 0.15 to 0.4: the scene's lamps do the rest), `overcast-day` for a grey day. One per scene, in the screen file.
 - **Weight.** `World` runs real physics for what is inside it: a `Floor`, `Solid` things that fall, roll and are knocked over (cones, bins, crates, a trolley, bottles), and `Shove` on whatever walks or drives through them. Use it for what the story knocks about, a dozen to forty things, not for the buildings. Each `Solid` is drawn around its own middle and given the box or ball it collides as.
-- **The budget for 30 frames a second**, on a laptop's graphics card: 30 people, 60 solids, 2 shadow lamps, 1 `Wet`, 400 draw calls, 1.5 million triangles. Repeat a thing with an `instancedMesh`, never with a hundred meshes. Windows of a tower are one instanced mesh or one face with a pattern, not a mesh each. The frame meter says what the scene costs: add `?fps` to the app's address.
+- **The budget for 30 frames a second**, on a laptop's graphics card: 16 people, 60 solids, 2 shadow lamps, 1 `Wet`, 400 draw calls, 1.5 million triangles. Repeat a thing with an `instancedMesh`, never with a hundred meshes. Windows of a tower are one instanced mesh or one face with a pattern, not a mesh each. The frame meter says what the scene costs: add `?fps` to the app's address.
 
 ```tsx
 <Stage background="#070a10" haze={[14, 70]} exposure={1.1} surround={0.25}>
@@ -207,14 +208,14 @@ export function HowItIsMade() {
 import { useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import type { Group } from 'three';
-import { OUTFITS, Person, scroll, shot } from '../three';
+import { Person, scroll, shot } from '../three';
 
 export function Survivor() {
   const ref = useRef<Group>(null);
   useFrame(() => { if (ref.current) ref.current.position.z = 6 - scroll.now * 5; });
   return (
     <group ref={ref} name="Survivor" position={[2, 0, 6]} rotation={[0, Math.PI, 0]}>
-      <Person outfit={{ ...OUTFITS.survivor, wet: 0.5 }} clip={() => (shot.index < 2 ? 'Crouch_Fwd_Loop' : shot.t < 0.5 ? 'Sprint_Loop' : 'Roll')} hand={<Torch />} />
+      <Person who="man" wet={0.5} mood={() => (shot.index < 2 ? 'grim' : 'afraid')} breath={() => (shot.index < 2 ? 0.4 : 1)} clip={() => (shot.index < 2 ? 'Crouch_Fwd_Loop' : shot.t < 0.5 ? 'Sprint_Loop' : 'Roll')} hand={<Torch />} />
     </group>
   );
 }
@@ -239,6 +240,7 @@ For a chapter of the page: read it at phone width too. Is it on `Chapter`, with 
 
 - load a model, a texture, an environment map or a font from another host, or any model, texture or sky but the kit's own (`Person`, `Prop`, `Surface`, `Sky`)
 - build a person out of primitives: people are `Person` and `Crowd`
+- give a lead one clip, one face and one breath for the whole film
 - leave a view of the camera almost black
 - add a second canvas, a camera, lights, shadows or post-processing in a piece
 - use `Math.random()`, or set state inside `useFrame`
