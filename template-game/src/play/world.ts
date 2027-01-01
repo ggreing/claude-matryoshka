@@ -62,5 +62,13 @@ export class World {
     return out;
   }
   say(word: string, ...args: unknown[]): void { this.scene.events.emit(`say:${word}`, ...args); }
-  hear(word: string, fn: (...args: never[]) => void): void { this.scene.events.on(`say:${word}`, own.later(fn)); }
+  /**
+   * Called whenever the word is said, for as long as this run of the stage lasts. A stage that
+   * starts again starts with nobody listening: what listened in the run before is gone with it.
+   */
+  hear(word: string, fn: (...args: never[]) => void): void {
+    const heard = own.later(fn);
+    this.scene.events.on(`say:${word}`, heard);
+    this.scene.events.once('shutdown', () => this.scene.events.off(`say:${word}`, heard));
+  }
 }

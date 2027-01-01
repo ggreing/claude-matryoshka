@@ -129,6 +129,11 @@ describe('an app that is a game', () => {
     expect(game).toContain('__mxGame');
     expect(game).toContain('reportError(error)');
     expect(game).toContain('errors.push(line)');
+    // What a part left to be called later fails under the part's name too, without stopping the game,
+    // and nobody listens on from an earlier run of a stage.
+    expect(game).toContain("own.failed = (part, err) => tell(part.name, 'a later call', err)");
+    expect(kit('own.ts')).toContain('own.failed(by, err)');
+    expect(kit('world.ts')).toContain("this.scene.events.once('shutdown', () => this.scene.events.off(`say:${word}`, heard))");
     // A squashed thing's body is held as it was, and a thing is put somewhere by its body.
     const feel = kit('feel.ts');
     expect(feel).toContain("thing.setData('kit-body', keep)");

@@ -63,6 +63,7 @@ export function Game({ stages, start, width = 960, height = 540, gravity = 1500,
       const error = err instanceof Error ? err : new Error(String(err)); error.message = `Game part "${part}" failed in ${when}: ${error.message}`;
       if (typeof reportError === 'function') reportError(error); else console.error(error);
     };
+    own.failed = (part, err) => tell(part.name, 'a later call', err);
     const all = names.split('|'), first = on.current && all.includes(on.current) ? on.current : start && all.includes(start) ? start : all[0];
     let lastMarks = 0; const pool: HTMLElement[] = [];
     // The stage the game opens on is the first the engine is given.

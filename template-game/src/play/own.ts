@@ -9,6 +9,8 @@ import type { Part } from './part';
 export const own = {
   now: null as Part | null,
   of: new WeakMap<object, Part>(),
+  /** Set by the stage: told when what a part left to be called later throws, so that the game goes on without it. */
+  failed: null as ((part: Part, err: unknown) => void) | null,
   run<T>(part: Part | null, fn: () => T): T {
     const before = own.now; own.now = part;
     try { return fn(); } finally { own.now = before; }
@@ -17,6 +19,8 @@ export const own = {
   later<F>(fn: F): F {
     const by = own.now;
     if (typeof fn !== 'function' || !by) return fn;
-    return function (this: unknown, ...args: unknown[]) { return own.run(by, () => (fn as unknown as (...a: unknown[]) => unknown).apply(this, args)); } as unknown as F;
+    return function (this: unknown, ...args: unknown[]) {
+      try { return own.run(by, () => (fn as unknown as (...a: unknown[]) => unknown).apply(this, args)); } catch (err) { if (!own.failed) throw err; own.failed(by, err); return undefined; }
+    } as unknown as F;
   },
 };
