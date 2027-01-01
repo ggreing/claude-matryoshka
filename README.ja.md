@@ -218,7 +218,7 @@ Matryoshka はあなたの Claude Code セッションの中で動きます。�
 - アプリのサーバーはあなたのコンピューターで作るためのものです。ログインは試験用で、インターネットに公開する用途ではありません。
 - 3Dシーンは、物や場所を見せるものです。コードで書いた形、質感、光に、キットに入っている写真の質感、スキャンした小物、空を加えて作ります。人物はありません。人物が登場する映像や、レンダリングした映画のような実写は作れる範囲の外です(どちらも試しましたが、使える結果になりませんでした)。録画はグラフィックカードのないマシンで行ったため、作っている様子は実際より遅く見えます。
 - スクロールで進む物語は、コードで描いた SVG の絵です。画像は読み込みません。実セッションで作ったのは、1 つの依頼を 2 回だけです。
-- ゲームは素朴な絵柄です。絵と音はコードで作るか、プロジェクトに置いたファイルを使います。2D で、実セッションではまだ作っていません。これまでに、プラットフォーマーを 1 つゲームキットの上に手で作り、スクリプトが最後までプレイしただけです。
+- ゲームは素朴な絵柄です。絵はコードで描くか、`sketches/` に置いた自分のスケッチから作ります（自分のコンピューターの ComfyUI に描き直させることもできますが、この接続はまだ代役のサーバーでしか試していません）。音はコードで作ります。2D で、実セッションではまだ作っていません。これまでに、プラットフォーマーを 1 つゲームキットの上に手で作り、スクリプトが最後までプレイしただけです。
 - キットは 3D シーン用、スクロールで進む物語用、ゲーム用の 3 つです。それ以外の依頼はすべて、基本のアプリテンプレートの上にデザインガイドだけで作ります。4 つのうちどの枠組みで作るかは、企画タブに表示されます。キットの外では、ゲーム 1 つとダッシュボード 1 つを実セッションで 1 回ずつ作りました。
 
 理由も含めてすべて：[docs/REFERENCE.md#known-limits](docs/REFERENCE.md#known-limits)（英語）。
@@ -252,3 +252,5 @@ claude --plugin-dir /path/to/this/checkout   # インストール済みプラグ
 MIT。[LICENSE](LICENSE) を参照。
 
 エージェントが従うデザインガイド [skills/build/design.md](skills/build/design.md) は、Damir Sokolovsky の [unslop](https://github.com/heydamir/unslop) を改変したもので、[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) に従います。アプリのテンプレートには Pretendard、Geist、Instrument、Newsreader、Space Grotesk、Noto Sans のフォント、スクロールストーリーのキットには Bricolage Grotesque と Shantell Sans のフォント（いずれも SIL Open Font License 1.1）、そして Lucide アイコン（ISC）が入っています。3D キットの写真の質感、スキャンした小物、空は [Poly Haven](https://polyhaven.com)（CC0）のものです。
+
+サーバーのバンドルには、スケッチから作った絵を読み書きするために [pngjs](https://github.com/pngjs/pngjs)（MIT）と [jpeg-js](https://github.com/jpeg-js/jpeg-js)（BSD-3-Clause、一部 Apache-2.0）が含まれています。

@@ -17,6 +17,7 @@ export interface SlashOptions { reach?: number; height?: number; color?: number;
  */
 export class Feel {
   private stopped = 0;
+  private waddlers: { thing: Seen; degrees: number }[] = [];
   private look = { target: null as Seen | null, ahead: 0, lerp: 0.1, x: 0, y: 0, facing: () => 1 };
   constructor(readonly scene: Phaser.Scene) {
     if (!scene.textures.exists(DOT)) { const g = scene.make.graphics({}, false); g.fillStyle(0xffffff).fillCircle(8, 8, 8); g.generateTexture(DOT, 16, 16); g.destroy(); }
@@ -107,6 +108,12 @@ export class Feel {
     this.scene.tweens.killTweensOf(thing); thing.setScale(sx, sy); hold();
     this.scene.tweens.add({ targets: thing, scaleX: 1, scaleY: 1, duration: ms, ease: 'Back.out', onUpdate: hold, onComplete: hold });
   }
+  /**
+   * Life for a character that is one picture, with no walking frames (a sketch, an
+   * illustration): it rocks from foot to foot as it moves, faster the faster it goes, and
+   * stands still when it stops. Call once, when the thing exists.
+   */
+  waddle(thing: Seen, degrees = 7): void { this.waddlers.push({ thing, degrees }); }
   /** Flickers for as long as it cannot be hurt again. */
   blink(thing: Seen, ms = 900): void {
     this.scene.tweens.add({ targets: thing, alpha: 0.25, duration: 70, yoyo: true, repeat: Math.max(1, Math.round(ms / 140)), onComplete: () => thing.setAlpha(1) });
@@ -158,6 +165,13 @@ export class Feel {
 
   /** The stage calls this every frame. */
   update(): void {
+    if (this.waddlers.length > 0) {
+      this.waddlers = this.waddlers.filter((w) => w.thing.active);
+      for (const { thing, degrees } of this.waddlers) {
+        const body = (thing as Partial<Sprite>).body, speed = body ? Math.min(1, Math.hypot(body.velocity.x, body.velocity.y) / 160) : 1;
+        thing.setAngle(speed < 0.08 ? thing.angle * 0.8 : Math.sin(this.scene.time.now / 70) * degrees * speed);
+      }
+    }
     const l = this.look; if (!l.target || !l.target.active) return;
     l.x = Phaser.Math.Linear(l.x, -l.facing() * l.ahead, 0.04);
     this.scene.cameras.main.setFollowOffset(l.x, l.y);

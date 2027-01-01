@@ -218,7 +218,7 @@ Matryoshka 运行在你的 Claude Code 会话之内。它不索取、不读取�
 - 应用的服务器只用于在你电脑上开发：登录是模拟的，不适合放到公网上。
 - 3D 场景用来展示物品或场所。它由代码写出的形状、材质和光，加上工具包自带的照片材质、扫描道具和天空构成。里面没有人物：有角色出场的影片，以及像渲染电影那样的写实效果，都不在它能做的范围内（两者都试过，结果不可用）。录制是在没有显卡的机器上做的，所以搭建过程看起来比实际慢。
 - 随滚动展开的故事页是用代码画出的 SVG 图画，不导入图片；在真实会话里只把同一个需求做过两次。
-- 游戏是简单的画风：图像和声音用代码生成，或使用你放进项目里的文件。它是 2D 的，还没有在真实会话里构建过：目前只是在游戏工具包上手工做了一个平台跳跃游戏，并由脚本玩到通关。
+- 游戏是简单的画风：图像用代码绘制，或由你放进 `sketches/` 的草图生成（也可以让你电脑上的 ComfyUI 重新绘制，不过这一连接目前只用替身服务器测试过）；声音用代码生成。它是 2D 的，还没有在真实会话里构建过：目前只是在游戏工具包上手工做了一个平台跳跃游戏，并由脚本玩到通关。
 - 工具包有三个：3D 场景、随滚动展开的故事页和游戏。其他需求都只靠设计指南，在基础应用模板上构建；规划标签页会写明一个计划用四者中的哪一种来构建。在工具包之外，一个游戏和一个仪表盘各在真实会话里做过一次。
 
 全部局限及原因：[docs/REFERENCE.md#known-limits](docs/REFERENCE.md#known-limits)（英文）。
@@ -252,3 +252,5 @@ claude --plugin-dir /path/to/this/checkout   # 用这个目录代替已安装的
 MIT，见 [LICENSE](LICENSE)。
 
 智能体遵循的设计指南 [skills/build/design.md](skills/build/design.md) 改编自 Damir Sokolovsky 的 [unslop](https://github.com/heydamir/unslop)，采用 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) 许可。应用模板附带 Pretendard、Geist、Instrument、Newsreader、Space Grotesk、Noto Sans 字体，滚动故事套件附带 Bricolage Grotesque 和 Shantell Sans 字体（均为 SIL Open Font License 1.1），以及 Lucide 图标（ISC）。3D 工具包里的照片材质、扫描道具和天空来自 [Poly Haven](https://polyhaven.com)（CC0）。
+
+服务器的打包文件中包含 [pngjs](https://github.com/pngjs/pngjs)（MIT）和 [jpeg-js](https://github.com/jpeg-js/jpeg-js)（BSD-3-Clause，部分为 Apache-2.0），用于读写由草图生成的图像。

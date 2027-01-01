@@ -4,7 +4,7 @@ For an app whose plan has `game`. It adds to the design guide; what is said ther
 
 The app is one screen with a game on it: a canvas the page scales to fit, run by the game kit (`src/play/`, on the Phaser engine). A game is made of **stages** (title, play, perhaps a shop or a second level), and each stage is a list of **parts**: the level, the player, a kind of enemy, the pickups, the HUD. One part is one file and one agent's work. The parts never import each other: they meet in the `world` the kit gives them all.
 
-Pictures are drawn in code and sounds are made in code, unless the project already has picture or sound files the user put there: then use those. Nothing is loaded from another host. And the game is this app's own: do not rebuild an existing game, its characters, its levels or its look, however well known. A genre and its mechanics are free to use; a particular game is not.
+Pictures are drawn in code and sounds are made in code, unless the user gave their own: sketches in `sketches/` become the game's pictures (see "Pictures from the user's sketches"), and files the user put in `public/` are used as they are. Nothing is loaded from another host. And the game is this app's own: do not rebuild an existing game, its characters, its levels or its look, however well known. A genre and its mechanics are free to use; a particular game is not.
 
 ## The game's direction
 
@@ -41,6 +41,17 @@ Three more things that are always wanted:
 - **Movement forgives.** `Runner` already lets a jump happen a moment after leaving a ledge, remembers one pressed a moment early, and cuts a jump short when the key is let go. Do not write your own mover for a platformer, and do not remove these. Seen from above, use `Walker`.
 - **Many small blows are quiet ones.** In a game where dozens of things are struck every second (a horde, a bullet storm), a pause, a ring and a sound on every blow is noise, and the game stutters. Use `feel.hit(thing, { from, quiet: true })` there: the flash and the knockback only. Keep the pause, the shake and the loud sound for what matters: a big one falling, the player hurt, a level gained. Seen from above, `hit` throws a thing straight away from where the blow came from.
 - **A mistake costs a moment, not the run.** After being hurt the player is thrown back, cannot be hurt again for a second or so (and blinks to show it), and comes back near where they fell, not at the start.
+
+## Pictures from the user's sketches
+
+Before the look is decided, call `list_sketches`. The user may have put drawings in `sketches/`: a scan, a photo of paper, a rough picture, each named after what it shows (`hero.png`, `slime.jpg`, `night-sky.png`). When there are some, **the sketches are the look**: the game is drawn in their hand, and the Look of the direction describes them (their line, their colours, how round or sharp they are) instead of inventing another.
+
+- **Make a picture of each sketch the game needs** with `make_art`, before `add_pieces`: `kind` sprite for a thing or a character (its paper is taken away and it is cut to its edges), background for what fills the window, tile for what repeats. Give the size it will have in the game. A sketch that is a row of poses becomes an animation with `frames`. Put every name, file, frame size and frame count in the agreement (`rules.ts`); the result of `make_art` has the line the art part writes (`file(scene, 'slime', '/art/slime.png', { width, height })`).
+- **With ComfyUI running on the user's computer** (`list_sketches` says so), a sketch can first be redrawn as an illustration that keeps its shapes: `with: 'comfy'` and a `prompt` that says what it is and the style. Use the same style words for every picture, or the game looks like several games. Ask the user once, before the first, whether they want their sketches as they are or redrawn; do not redraw unasked. It makes candidates: the first is used, and `pick` puts another in its place.
+- **The user judges a picture where it is used.** Put it in the game; a memo on the thing ("the other one", "darker", "bigger head") comes to the art part, which calls `make_art` again with `pick`, another `prompt`, another `tolerance`, or another size.
+- **What has no sketch is drawn in code, in the same hand**: the same line weight and colour of line, the same flatness, colours taken from the sketches. A code-drawn coin beside a felt-pen hero must look like the same pen drew it.
+- **A character that is one picture has no walking frames.** Give it life in code: `feel.waddle(thing)` rocks it as it moves, `feel.squash` on a jump, a blow, a landing. Do not slide a still picture across the screen.
+- If paper is left around a picture, or part of the drawing vanished with it, call `make_art` again with a higher or lower `tolerance`. Never edit the files in `public/art/` or `sketches/` yourself.
 
 ## How the game is split
 

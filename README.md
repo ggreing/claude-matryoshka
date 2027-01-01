@@ -218,7 +218,7 @@ Matryoshka runs inside your Claude Code session. It does not ask for, read or st
 - The app's server is for building on your computer: its login is pretend, and it is not meant to go online.
 - A 3D scene shows a thing or a place. It is made of shapes, materials and light written in code, with the photographed materials, scanned street things and skies that come with the kit. It has no people: a film with characters, and a photoreal look like a rendered film's, are outside what it makes (both were tried and did not hold up). It was recorded on a machine without a graphics card, so the build looks slower than it is.
 - A scroll story is a picture drawn in code as SVG. It does not import images, and it has been built live from one request only, twice.
-- A game is drawn in a simple hand: pictures and sounds made in code, or files you put in the project. It is two-dimensional, and it has not been built in a live session yet: so far one platformer was made by hand on the game kit and played to its end by a script.
+- A game is drawn in a simple hand: pictures made in code, or made of your own drawings in `sketches/` (optionally redrawn by ComfyUI on your computer, a connection tried only against a stand-in so far), and sounds made in code. It is two-dimensional, and it has not been built in a live session yet: so far one platformer was made by hand on the game kit and played to its end by a script.
 - There are three kits: for a 3D scene, for a scroll story and for a game. Everything else is built on the plain app template by the design guide alone, and the Plan tab says which of the four a plan is built as. Outside the kits, one game and one dashboard have been built live, once each.
 
 All of them, with the reasons: [docs/REFERENCE.md#known-limits](docs/REFERENCE.md#known-limits).
@@ -252,3 +252,5 @@ Bug reports, fixes, translations and ideas are welcome. [CONTRIBUTING.md](CONTRI
 MIT. See [LICENSE](LICENSE).
 
 The design guide the agents build by, [skills/build/design.md](skills/build/design.md), is adapted from [unslop](https://github.com/heydamir/unslop) by Damir Sokolovsky, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). The app template ships the Pretendard, Geist, Instrument, Newsreader, Space Grotesk and Noto Sans fonts, and the story kit the Bricolage Grotesque and Shantell Sans fonts (all SIL Open Font License 1.1), and Lucide icons (ISC). The 3D kit's photographed surfaces, scanned props and skies are from [Poly Haven](https://polyhaven.com) (CC0).
+
+The server's bundle includes [pngjs](https://github.com/pngjs/pngjs) (MIT) and [jpeg-js](https://github.com/jpeg-js/jpeg-js) (BSD-3-Clause, with parts under Apache-2.0) to read and write the pictures made of sketches.

@@ -98,7 +98,7 @@ describe('one project, end to end', () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
-        'add_pieces', 'finish_piece', 'get_decisions', 'get_state', 'join', 'next_task', 'open_decisions', 'pass_task', 'read_decisions',
+        'add_pieces', 'finish_piece', 'get_decisions', 'get_state', 'join', 'list_sketches', 'make_art', 'next_task', 'open_decisions', 'pass_task', 'read_decisions',
         'report', 'resolve_task', 'save_plan', 'set_stage', 'start_project', 'submit_choices', 'wait_for_work',
       ].sort(),
     );

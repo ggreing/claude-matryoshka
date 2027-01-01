@@ -16,6 +16,16 @@ export function sheet(scene: Phaser.Scene, key: string, frameWidth: number, fram
   tex.refresh();
 }
 
+/**
+ * A picture from a file, in a part's `preload`: one made of the user's sketch by `make_art`
+ * (`/art/slime.png`), or a file the user put in `public/`. With `frame`, the file is a row of
+ * frames of that size. Use it like a sheet drawn in code: `scene.add.sprite(x, y, key)`.
+ */
+export function file(scene: Phaser.Scene, key: string, url: string, frame?: { width: number; height: number }): void {
+  if (scene.textures.exists(key)) return;
+  if (frame) scene.load.spritesheet(key, url, { frameWidth: frame.width, frameHeight: frame.height }); else scene.load.image(key, url);
+}
+
 /** One picture drawn in code. */
 export const picture = (scene: Phaser.Scene, key: string, width: number, height: number, draw: (pen: Pen) => void): void => sheet(scene, key, width, height, 1, draw);
 

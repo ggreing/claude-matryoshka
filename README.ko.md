@@ -218,7 +218,7 @@ Matryoshka는 내 Claude Code 세션 안에서 돕니다. 인증 정보를 묻�
 - 앱의 서버는 내 컴퓨터에서 만들기 위한 것입니다. 로그인은 시험용이고, 인터넷에 올리는 용도가 아닙니다.
 - 3D 장면은 물건이나 장소를 보여 줍니다. 코드로 쓴 형태, 재질, 빛에 키트에 든 사진 재질, 스캔 소품, 하늘을 더해 만듭니다. 사람은 없습니다. 인물이 나오는 영상과 렌더링한 영화 같은 실사는 만들 수 있는 범위 밖입니다(둘 다 시도했고 쓸 만한 결과가 나오지 않았습니다). 녹화는 그래픽카드가 없는 기계에서 했기 때문에 만드는 모습이 실제보다 느리게 보입니다.
 - 스크롤 이야기는 코드로 그린 SVG 그림입니다. 그림 파일을 불러오지 않으며, 실제 세션으로는 한 가지 요청을 두 번 만들어 본 것이 전부입니다.
-- 게임은 단순한 그림체입니다. 그림과 소리를 코드로 만들거나, 프로젝트에 넣어 둔 파일을 씁니다. 2D이며, 아직 실제 세션으로 만들어 보지 못했습니다. 지금까지는 플랫포머 하나를 게임 키트 위에 손으로 만들어 스크립트가 끝까지 플레이한 것이 전부입니다.
+- 게임은 단순한 그림체입니다. 그림은 코드로 그리거나 `sketches/`에 넣은 내 스케치로 만들고(내 컴퓨터의 ComfyUI로 다시 그리게 할 수도 있으나, 이 연결은 아직 대역 서버로만 시험했습니다), 소리는 코드로 만듭니다. 2D이며, 아직 실제 세션으로 만들어 보지 못했습니다. 지금까지는 플랫포머 하나를 게임 키트 위에 손으로 만들어 스크립트가 끝까지 플레이한 것이 전부입니다.
 - 키트는 3D 장면, 스크롤 이야기, 게임, 세 개입니다. 그 밖의 요청은 모두 기본 앱 템플릿 위에서 디자인 가이드만으로 만들고, 기획 탭이 넷 중 어느 틀로 만드는지 알려 줍니다. 키트 밖에서는 게임 하나와 대시보드 하나를 실제 세션으로 한 번씩 만들어 봤습니다.
 
 이유까지 모두: [docs/REFERENCE.md#known-limits](docs/REFERENCE.md#known-limits) (영어), [docs/PLANNING.md](docs/PLANNING.md) 17장.
@@ -252,3 +252,5 @@ claude --plugin-dir /path/to/this/checkout   # 설치한 플러그인 대신 이
 MIT. [LICENSE](LICENSE) 참고.
 
 에이전트가 따르는 디자인 가이드 [skills/build/design.md](skills/build/design.md)는 Damir Sokolovsky의 [unslop](https://github.com/heydamir/unslop)을 고쳐 쓴 것으로 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)을 따릅니다. 앱 템플릿에는 Pretendard, Geist, Instrument, Newsreader, Space Grotesk, Noto Sans 글꼴이, 스크롤 이야기 키트에는 Bricolage Grotesque와 Shantell Sans 글꼴이 들어 있고(모두 SIL Open Font License 1.1), Lucide 아이콘(ISC)도 들어 있습니다. 3D 키트의 사진 재질과 스캔 소품과 하늘은 [Poly Haven](https://polyhaven.com)(CC0)의 것입니다.
+
+서버 번들에는 스케치로 만든 그림을 읽고 쓰기 위해 [pngjs](https://github.com/pngjs/pngjs)(MIT)와 [jpeg-js](https://github.com/jpeg-js/jpeg-js)(BSD-3-Clause, 일부 Apache-2.0)가 들어 있습니다.

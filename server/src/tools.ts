@@ -1,3 +1,4 @@
+import { ArtError, SKETCHES, comfyAddress, comfyUp, listSketches, makeArt, readManifest, type MadeRecord, type MakeOptions } from './art.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -876,5 +877,84 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
       },
     },
     ({ choices }) => run(() => project.submitChoices(choices)),
+  );
+
+  const art = async (fn: () => Promise<unknown> | unknown): Promise<ToolResult> => {
+    try {
+      return ok(await fn());
+    } catch (err) {
+      if (err instanceof ArtError) return { content: [{ type: 'text', text: err.message }], isError: true };
+      throw err;
+    }
+  };
+  /** How the app uses a picture that was made: the line for a game's art part, and for a page. */
+  const useOf = (m: MadeRecord) => {
+    const at = `/${m.file.replace(/^public\//, '')}`;
+    return {
+      in_a_game: m.frames > 1 || m.kind === 'sprite'
+        ? `file(scene, '${m.name}', '${at}', { width: ${m.frameWidth}, height: ${m.frameHeight} })  // in the art part's preload; ${m.frames} frame${m.frames === 1 ? '' : 's'}`
+        : `file(scene, '${m.name}', '${at}')  // in the art part's preload`,
+      in_a_page: `<img src="${at}" width="${m.frameWidth}" height="${m.frameHeight}" alt="..." />`,
+    };
+  };
+
+  server.registerTool(
+    'list_sketches',
+    {
+      description:
+        "Lists the drawings the user put in the project's sketches/ folder (PNG or JPEG: a scan, a photo of paper, a rough picture) and the pictures already made of each. Call it at the start of the design stage of a game, and whenever a memo speaks of a sketch or a drawing. Also says whether ComfyUI is running on this computer.",
+      inputSchema: {},
+    },
+    () =>
+      art(async () => {
+        const sketches = listSketches(project.dir);
+        const address = comfyAddress();
+        const up = sketches.length > 0 && (await comfyUp(address));
+        return {
+          folder: `${SKETCHES}/`,
+          sketches,
+          made: Object.values(readManifest(project.dir)).map((m) => ({ name: m.name, file: m.file, from: m.sketch, with: m.with, frames: m.frames, candidates: m.candidates?.length ?? 0 })),
+          comfyui: up ? `running at ${address}: make_art can redraw a sketch as an illustration with "comfy"` : 'not running on this computer: make_art uses the sketch itself',
+          next:
+            sketches.length === 0
+              ? `There are no sketches. Draw the pictures in code as the guide says. (The user can put drawings in ${SKETCHES}/ at any time, named after what they show: hero.png, slime.jpg, night-sky.png.)`
+              : 'Call make_art for each sketch the app needs: the file name says what it shows. What has no sketch is drawn in code, in the same hand as the sketches.',
+        };
+      }),
+  );
+
+  server.registerTool(
+    'make_art',
+    {
+      description:
+        'Makes a picture the app can use out of one of the user\'s sketches, and writes it to public/art/<name>.png (served at /art/<name>.png). With "sketch" the drawing itself is used: its paper is taken away, it is cut to its edges and sized. With "comfy" the ComfyUI on the user\'s computer first redraws it as an illustration that keeps its shapes (list_sketches says whether it is running); it makes several candidates, the first becomes the picture, and `pick` puts another in its place. The result says how to use the picture. The user judges it where it is used: put it in the app, and a memo on it will say what to change.',
+      inputSchema: {
+        sketch: z.string().describe('The file in sketches/, as list_sketches names it ("slime.jpg").'),
+        name: z.string().optional().describe('The name of the picture. Otherwise the sketch\'s.'),
+        kind: z.enum(['sprite', 'background', 'tile']).default('sprite').describe('sprite: a thing or a character, cut out of its paper. background: fills width by height. tile: exactly width by height, to be repeated.'),
+        width: z.number().int().min(8).max(4096).optional().describe('sprite: the widest it may be (default 96). background: default 960. tile: default 64.'),
+        height: z.number().int().min(8).max(4096).optional(),
+        frames: z.number().int().min(1).max(32).optional().describe('sprite only: the sketch is a row of this many poses of equal width, left to right. Each becomes a frame of an animation.'),
+        tolerance: z.number().int().min(5).max(120).optional().describe('How far from the paper\'s colour still counts as paper (default 42). Lower when parts of the drawing vanish, higher when paper is left.'),
+        with: z.enum(['sketch', 'comfy']).default('sketch'),
+        prompt: z.string().max(600).optional().describe('comfy only: what the illustration is and its style, the same style words for every picture of the app ("a small green slime, flat colours, thick dark outline, plain white background").'),
+        freedom: z.number().min(0.2).max(0.9).optional().describe('comfy only: how far it may go from the sketch. 0.35 keeps it closely, 0.6 (default) redraws it, 0.8 keeps little.'),
+        candidates: z.number().int().min(1).max(4).optional().describe('comfy only: how many to make (default 2).'),
+        pick: z.number().int().min(1).max(4).optional().describe('Use this earlier candidate of the name as the picture. Nothing new is made.'),
+      },
+    },
+    (input) =>
+      art(async () => {
+        const made = await makeArt(project.dir, { ...input, candidates: input.candidates ?? 2 } as MakeOptions, comfyAddress());
+        return {
+          ok: true,
+          picture: { name: made.name, file: made.file, size: [made.width, made.height], frame: [made.frameWidth, made.frameHeight], frames: made.frames, from: made.sketch, with: made.with, ...(made.candidates ? { candidates: made.candidates } : {}) },
+          use: useOf(made),
+          note:
+            made.frames === 1 && made.kind === 'sprite'
+              ? 'One picture, so it has no walking frames: give it life in code (in a game, feel.waddle for a walk, feel.squash on a jump or a blow).'
+              : undefined,
+        };
+      }),
   );
 }
