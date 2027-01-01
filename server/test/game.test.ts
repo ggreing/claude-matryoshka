@@ -129,6 +129,8 @@ describe('an app that is a game', () => {
     expect(game).toContain('__mxGame');
     expect(game).toContain('reportError(error)');
     expect(game).toContain('errors.push(line)');
+    // Made again on every save, it must not take the keyboard from a memo being written.
+    expect(game).toContain('autoFocus: false');
     // What a part left to be called later fails under the part's name too, without stopping the game,
     // and nobody listens on from an earlier run of a stage.
     expect(game).toContain("own.failed = (part, err) => tell(part.name, 'a later call', err)");

@@ -135,6 +135,9 @@ export function Game({ stages, start, width = 960, height = 540, gravity = 1500,
     });
     const game = new Phaser.Game({
       type: Phaser.AUTO, parent: host.current, width, height, backgroundColor: background, pixelArt: pixel, banner: false,
+      // The game never takes the keyboard by itself: in the workspace it is made again each time a part is
+      // saved, and would take the keys from a memo the user is in the middle of writing.
+      autoFocus: false,
       scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
       physics: { default: 'arcade', arcade: { gravity: { x: 0, y: gravity } } },
       scene: scenes,
