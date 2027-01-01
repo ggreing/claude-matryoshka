@@ -36752,6 +36752,7 @@ var WORKER_FILES = [
   "src/play/art.ts",
   "src/play/sound.ts",
   "src/play/feel.ts",
+  "src/play/own.ts",
   "src/story/index.ts",
   "src/story/Story.tsx",
   "src/story/clock.ts",

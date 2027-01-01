@@ -106,6 +106,24 @@ describe('an app that is a game', () => {
     for (const name of ['left', 'right', 'up', 'down', 'jump', 'attack', 'dash', 'start']) expect(kit('keys.ts'), name).toMatch(new RegExp(`\\b${name}\\b`));
   });
 
+  it('lays a mark over each thing of the game that says which part made it, and has a test bar in the workspace', () => {
+    const game = kit('Game.tsx');
+    // Whatever is added to the scene while a part runs is that part's, also when it runs later.
+    expect(game).toContain("on('addedtoscene', this.claim, this)");
+    expect(game).toContain('own.run(part, () =>');
+    expect(kit('world.ts')).toContain('own.later(fn)');
+    // The mark carries the part's file and lines, as the dev server gave them, and takes presses only in memo mode.
+    expect(game).toContain("el.setAttribute('data-mx', at)");
+    expect(game).toContain("root.hasAttribute('data-mx-picking') ? 'auto' : 'none'");
+    // The test bar is shown only where the parts are marked: in the workspace's preview.
+    expect(game).toContain('{inWorkspace && (');
+    for (const word of ['Pause', 'Slow', 'No harm', 'Go to ']) expect(game, word).toContain(word);
+    expect(kit('world.ts')).toMatch(/\n  safe = false;/);
+    expect(guide).toContain('`world.safe`');
+    // A part written again starts the game again on the stage it was on.
+    expect(game).toContain('version.current++');
+  });
+
   it('switches off a part that throws, tells of it by name, and says how the game stands', () => {
     const game = kit('Game.tsx');
     expect(game).toContain('__mxGame');

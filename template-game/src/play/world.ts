@@ -1,5 +1,6 @@
 import type * as Phaser from 'phaser';
 import type { Grid } from './level';
+import { own } from './own';
 
 type Listener = (value: number, before: number) => void;
 
@@ -32,6 +33,11 @@ export class World {
   player: Phaser.Types.Physics.Arcade.SpriteWithDynamicBody | null = null;
   /** `play`, `won`, `over`, or a word of the game's own. Parts stop what they do when it is not `play`. */
   state = 'play';
+  /**
+   * Set from the test bar of the workspace's preview: while it is true nothing may harm the
+   * player. The part that takes the player's life checks it before it does.
+   */
+  safe = false;
   private groups = new Map<string, Phaser.Physics.Arcade.Group | Phaser.Physics.Arcade.StaticGroup>();
   constructor(readonly scene: Phaser.Scene, store: Store) { this.store = store; }
   /** Things that move (enemies, shots). The same name gives the same group to every part. */
@@ -56,5 +62,5 @@ export class World {
     return out;
   }
   say(word: string, ...args: unknown[]): void { this.scene.events.emit(`say:${word}`, ...args); }
-  hear(word: string, fn: (...args: never[]) => void): void { this.scene.events.on(`say:${word}`, fn); }
+  hear(word: string, fn: (...args: never[]) => void): void { this.scene.events.on(`say:${word}`, own.later(fn)); }
 }

@@ -64,6 +64,14 @@ You write the skeleton and the agreement; the agents write the parts.
 
 After the parts are in, play the game from the title to the end, more than once, and correct what only playing shows: a jump that cannot be made, an enemy that cannot be avoided, a stretch with nothing in it, a first screen that kills. The game says how it stands in `window.__mxGame` (the stage, the state, where the player and the moving things are, the numbers, the level's rows, and the errors of parts that failed): a part that threw is switched off and listed there by name, and reported to you.
 
+## Directing the game from the workspace
+
+The user directs a game as it is built, and the kit makes three things work for that, with nothing for you to write:
+
+- **A memo on a thing of the game goes to the part that made it.** Over every thing a part adds to the scene there is an unseen mark with that part's file and lines. The user presses a slime, writes "slower", and the memo arrives with `src/game/Slimes.ts`. So make each kind of thing in the part that owns it: a thing made in the wrong part takes its memos to the wrong file.
+- **The pointer of the agent writing a part stands on that part's things**, for the same reason.
+- **A test bar** under the game, in the workspace only: pause, slow, no harm, and a button to start each stage. Saving a part starts the game again on the stage it was on.
+
 ## Building a part of the game
 
 Your piece is one part, in one file. It is an object with a name and up to three functions, and the stage calls them:
@@ -122,6 +130,7 @@ Rules that keep a part from breaking the others:
 - **Keep your state where the stage can start again.** Set everything up in `create`, which runs every time the stage starts; a variable at the top of the file that is set only once is stale on the second run.
 - **Never set `x` and `y` on a thing with a body to move it somewhere else.** The body stays behind and the thing ends up inside the ground. Use `feel.place`.
 - **Do not scale a thing with a body yourself.** Its body grows with it. `feel.squash` holds the body still.
+- **Respect `world.safe`.** The part that takes the player's life does nothing while `world.safe` is true: the user's test bar sets it to look at the game without dying.
 - **`dt` is seconds.** Move by `speed * dt`, never by a fixed step a frame.
 - **Do nothing while `feel.held`** (the world is holding still on a blow) in your own movement code.
 - **Draw with `sheet`**, in the look the direction names: gradients, round corners, a highlight and a shadow, an eye. A flat rectangle reads as a placeholder. Draw every frame of an animation with the same proportions, and give a walking or flying thing at least two frames.

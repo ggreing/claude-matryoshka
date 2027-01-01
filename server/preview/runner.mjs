@@ -489,6 +489,8 @@ if (window.parent !== window && ALLOWED.length > 0) {
   let cross = null;
   const setPicking = (on) => {
     picking = on;
+    // A game's marks over its things take presses only meanwhile (the game kit watches this).
+    document.documentElement.toggleAttribute('data-mx-picking', on);
     hovered = null;
     if (on && !cross) {
       cross = document.createElement('style');
@@ -960,10 +962,14 @@ function sources(root, parser) {
     },
     transform(code, id) {
       const file = id.split('?')[0];
-      if (!parse || !/\.[jt]sx$/.test(file) || OUTSIDE.test(file)) return null;
+      if (!parse || !/\.[jt]sx?$/.test(file) || OUTSIDE.test(file)) return null;
       const rel = path.relative(root, file).split(path.sep).join('/');
       if (rel.startsWith('..') || path.isAbsolute(rel) || /["\\<>{}:]/.test(rel)) return null;
-      return mark(parse, code, rel);
+      // The parts of a game are not elements: each is told where it was written.
+      const parts = markParts(code, rel);
+      if (!/\.[jt]sx$/.test(file)) return parts;
+      const marked = mark(parse, parts ? parts.code : code, rel);
+      return marked ?? parts;
     },
   };
 }
@@ -996,6 +1002,33 @@ const PAGE_TAGS = new Set(
 );
 /** `div` and `my-element` are the page's; `mesh` is a scene's. */
 export const ofThePage = (name) => name.includes('-') || PAGE_TAGS.has(name);
+
+/**
+ * A game's parts (`export const Slimes: Part = {`) are given the file and lines they are written
+ * in, as `__mx`. The game kit passes that on to the things each part makes, so a memo left on
+ * a thing of the game, and the pointer of the agent writing the part, find their place.
+ */
+export function markParts(code, rel) {
+  const START = /^export const [A-Za-z_$][\w$]*\s*:\s*Part\s*=\s*\{/gm;
+  const inserts = [];
+  for (let m = START.exec(code); m; m = START.exec(code)) {
+    const open = m.index + m[0].length;
+    // To the brace that closes it, or the end of the file when the braces do not add up (a brace inside a string).
+    let depth = 1;
+    let end = open;
+    while (end < code.length && depth > 0) {
+      const ch = code[end++];
+      if (ch === '{') depth++;
+      else if (ch === '}') depth--;
+    }
+    const line = (pos) => code.slice(0, pos).split('\n').length;
+    inserts.push([open, ` __mx: "${rel}:${line(m.index)}:${line(depth === 0 ? end - 1 : code.length - 1)}",`]);
+  }
+  if (inserts.length === 0) return null;
+  let out = code;
+  for (const [pos, text] of inserts.reverse()) out = out.slice(0, pos) + text + out.slice(pos);
+  return { code: out, map: null };
+}
 
 export function mark(parse, code, rel) {
   let tree;

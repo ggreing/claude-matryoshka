@@ -10,7 +10,7 @@ import { Project } from '../src/store.js';
 import { FakePreview, gameTemplateDir, sceneTemplateDir, storyTemplateDir, templateDir } from './scenario.js';
 import { parseAst } from 'vite';
 // @ts-expect-error plain JS module without types
-import { bridgeSource, mark, prepared } from '../preview/runner.mjs';
+import { bridgeSource, mark, prepared, markParts } from '../preview/runner.mjs';
 
 /**
  * The part of the server that keeps the app on screen, with npm and the dev server played by
@@ -101,6 +101,19 @@ const lines = (dir: string, file: string): string[] => (fs.existsSync(path.join(
 
 describe('marking what each file draws', () => {
   const parse = (code: string) => parseAst(code, { lang: 'tsx' });
+
+  it('tells each part of a game where it was written', () => {
+    const code = ["import type { Part } from '../play';", '', 'export const Slimes: Part = {', "  name: 'Slimes',", '  create: ({ world }) => { if (world.grid) { world.group(\'foes\'); } },', '};', '', 'export const Bats: Part = { name: \'Bats\' };', 'const other = { name: 1 };', ''].join('\n');
+    const out = markParts(code, 'src/game/Foes.ts')!.code;
+    expect(out).toContain('export const Slimes: Part = { __mx: "src/game/Foes.ts:3:6",');
+    expect(out).toContain('export const Bats: Part = { __mx: "src/game/Foes.ts:8:8", name:');
+    // Nothing moves to another line, and nothing else is touched.
+    expect(out.split('\n')).toHaveLength(code.split('\n').length);
+    expect(out).toContain('const other = { name: 1 };');
+    expect(markParts('export const x = 1;\n', 'src/a.ts')).toBeNull();
+    // While the workspace is in memo mode the page says so, for the game kit's marks to take the press.
+    expect(bridgeSource('http://127.0.0.1:4780')).toContain("document.documentElement.toggleAttribute('data-mx-picking', on)");
+  });
 
   it('gives the page a script that is whole', () => {
     // It is written inside a string, where a stray backslash or backtick would silently change it.
@@ -338,7 +351,7 @@ describe('the app preview', () => {
     for (const [name, version] of Object.entries(before)) expect(all[name], name).toBe(version);
     expect(all.phaser).toMatch(/^\d+\.\d+\.\d+$/);
     expect(lock.packages['node_modules/phaser'].version).toBe(all.phaser);
-    const kit = ['Game.tsx', 'art.ts', 'feel.ts', 'index.ts', 'keys.ts', 'level.ts', 'part.ts', 'sound.ts', 'world.ts'].map((f) => `src/play/${f}`);
+    const kit = ['Game.tsx', 'art.ts', 'feel.ts', 'index.ts', 'keys.ts', 'level.ts', 'own.ts', 'part.ts', 'sound.ts', 'world.ts'].map((f) => `src/play/${f}`);
     expect(fs.readdirSync(path.join(gameTemplateDir, 'src/play')).sort()).toEqual(kit.map((f) => path.basename(f)));
 
     // From the start: the files are there when begin() returns, and one install brings the engine.

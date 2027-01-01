@@ -119,7 +119,7 @@ export const WORKER_FILES = [
   'src/three/index.ts', 'src/three/Stage.tsx', 'src/three/scroll.tsx', 'src/three/materials.tsx', 'src/three/parts.tsx', 'src/three/shapes.ts', 'src/three/motion.ts', 'src/three/where.ts', 'src/three/page.tsx', 'src/three/page.css', 'src/three/people.tsx', 'src/three/assets.tsx', 'src/three/shots.tsx', 'src/three/world.tsx',
   // The kit every piece of a scroll story is built from.
   // The kit every part of a game is built from.
-  'src/play/index.ts', 'src/play/Game.tsx', 'src/play/part.ts', 'src/play/world.ts', 'src/play/keys.ts', 'src/play/level.ts', 'src/play/art.ts', 'src/play/sound.ts', 'src/play/feel.ts',
+  'src/play/index.ts', 'src/play/Game.tsx', 'src/play/part.ts', 'src/play/world.ts', 'src/play/keys.ts', 'src/play/level.ts', 'src/play/art.ts', 'src/play/sound.ts', 'src/play/feel.ts', 'src/play/own.ts',
   'src/story/index.ts', 'src/story/Story.tsx', 'src/story/clock.ts', 'src/story/view.ts', 'src/story/motion.ts', 'src/story/ink.tsx', 'src/story/page.tsx', 'src/story/story.css',
 ] as const;
 

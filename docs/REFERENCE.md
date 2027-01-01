@@ -92,6 +92,7 @@ When the request is for a game to play, the plan carries `game`, and from the de
 - **Parts do not import each other.** They meet in the `world`: named groups of things, the level's grid, the player, a store of numbers, and words said from one part and heard by another. What every part must agree on is in `src/game/rules.ts`, written by the Worker first.
 - **A part that fails is switched off, not the game.** It is reported by its name, and the rest plays on.
 - **The feel is in the kit.** A camera that looks ahead of the player, the pause on a blow, knockback, a swing's arc, dust, bursts, numbers that fly up, and a mover that forgives a late or early jump. The guide holds every part to answering each event three ways: on the thing, on the screen, and in sound.
+- **A memo on a thing of the game finds its part.** The preview tells each part the file and lines it is written in, and the kit lays an unseen mark with that over everything the part adds to the scene. Pressing an enemy in memo mode leaves the memo on the file that makes that enemy, and the pointer of the agent writing a part stands on that part's things. Under the game, in the workspace only, is a test bar: pause, slow, no harm, and a button to start each stage.
 - **The game says how it stands** in `window.__mxGame`: the stage, the state, where the player and the moving things are, the numbers, the level, and the parts that failed. A script can play the game from that.
 
 ### An app that is a scroll story
