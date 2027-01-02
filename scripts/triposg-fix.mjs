@@ -38,6 +38,13 @@ const FIXES = [
     from: /^(\s+FP32LayerNorm,)\r?\n\s+LayerNorm,\r?\n\)/m,
     to: '$1\n)\nfrom torch.nn import LayerNorm',
   },
+  {
+    file: '__init__.py',
+    why: 'newer diffusers only takes a model\'s parts from modules already loaded under the name the model gives',
+    done: /Added by Matryoshka's triposg-fix/,
+    from: /^from \.nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS[ \t]*$/m,
+    to: 'from .nodes import NODE_CLASS_MAPPINGS, NODE_DISPLAY_NAME_MAPPINGS\n\n# Added by Matryoshka\'s triposg-fix: the model\'s index names its parts as "triposg.…", and newer diffusers\n# only takes parts from modules that are already loaded under that very name.\nimport importlib as _importlib\nimport pkgutil as _pkgutil\n\nfor _top in ("triposg", "partcrafter"):\n    _pkg = _importlib.import_module("." + _top, __name__)\n    for _info in _pkgutil.walk_packages(_pkg.__path__, _pkg.__name__ + "."):\n        try:\n            _importlib.import_module(_info.name)\n        except Exception:\n            pass\n    _pre = __name__ + "." + _top\n    for _name, _mod in list(sys.modules.items()):\n        if _name == _pre or _name.startswith(_pre + "."):\n            sys.modules[_top + _name[len(_pre):]] = _mod',
+  },
 ];
 
 const dir = process.argv[2];
