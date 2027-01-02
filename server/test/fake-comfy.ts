@@ -45,7 +45,7 @@ export async function fakeComfy(o: { picture: Buffer; flowsDir: string; without?
         const kind = decodeURIComponent(url.pathname.slice(13));
         if (!kinds[kind] || o.without?.includes(kind)) return json({});
         const required: Record<string, unknown[]> = {};
-        for (const key of kinds[kind]) required[key] = key === 'ckpt_name' ? [models[kind] ?? []] : ['ANY'];
+        for (const key of kinds[kind]) required[key] = key === 'ckpt_name' || key === 'control_net_name' ? [models[kind] ?? []] : ['ANY'];
         return json({ [kind]: { input: { required } } });
       }
       if (url.pathname === '/upload/image') return json({ name: 'up.png', subfolder: '', type: 'input' });

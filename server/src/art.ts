@@ -367,7 +367,11 @@ export async function makeArt(projectDir: string, o: MakeOptions, comfyUrl: stri
     let pictures: Pic[];
     if (source) {
       const found = flowFor(projectDir, 'illustrate')!;
-      pictures = await comfy({ url: comfyUrl, sketch: source, prompt: words, freedom: o.freedom ?? 0.6, count, workflow: found.own ? found.flow : null });
+      const lines = found.own ? null : await linesFlow(projectDir, comfyUrl);
+      // With a model that follows lines, the sketch's lines are the frame and everything else is drawn anew: the more freedom, the looser the hold.
+      pictures = lines
+        ? await comfy({ url: comfyUrl, sketch: source, prompt: words, size: drawSize(source), hold: Math.max(0.3, Math.min(1.2, 1.4 - (o.freedom ?? 0.6))), count, workflow: lines, own: false })
+        : await comfy({ url: comfyUrl, sketch: source, prompt: words, freedom: o.freedom ?? 0.6, count, workflow: found.own ? found.flow : null });
     } else {
       const found = flowFor(projectDir, 'texture');
       if (!found) throw new ArtError(`Matryoshka's workflow for surfaces (comfy/texture.json) is not there. Put one of your own in ${SKETCHES}/workflows/texture.json.`);
@@ -423,8 +427,8 @@ export async function comfyUp(url: string): Promise<boolean> {
 
 export type Flow = Record<string, { class_type?: string; inputs?: Record<string, unknown> }>;
 /** What a workflow is for: words to a sketch, a sketch to an illustration, words to a surface, a picture to a 3D shape. */
-export type Purpose = 'sketch' | 'illustrate' | 'texture' | 'shape';
-export const PURPOSES: Purpose[] = ['sketch', 'illustrate', 'texture', 'shape'];
+export type Purpose = 'sketch' | 'illustrate' | 'lines' | 'texture' | 'shape';
+export const PURPOSES: Purpose[] = ['sketch', 'illustrate', 'lines', 'texture', 'shape'];
 
 let flowsDir: string | null = null;
 /** Where the workflows that come with Matryoshka are (its `comfy/` folder). */
@@ -453,6 +457,27 @@ export function flowFor(projectDir: string, purpose: Purpose): { flow: Flow; own
   return purpose === 'illustrate' ? { flow: defaultWorkflow('{model}'), own: false } : null;
 }
 
+/** The size a sketch is drawn at: about a million points, its own proportions, in steps of 64. */
+export function drawSize(pic: { width: number; height: number }): [number, number] {
+  const by = Math.sqrt((1024 * 1024) / Math.max(1, pic.width * pic.height));
+  const step = (n: number) => Math.max(512, Math.min(1536, Math.round((n * by) / 64) * 64));
+  return [step(pic.width), step(pic.height)];
+}
+
+/**
+ * The workflow that draws along a sketch's lines (`comfy/lines.json`), when this ComfyUI can run it:
+ * it has the nodes and a ControlNet model for lines. Otherwise null, and the sketch is drawn over instead.
+ */
+export async function linesFlow(projectDir: string, url: string): Promise<Flow | null> {
+  const found = flowFor(projectDir, 'lines');
+  if (!found) return null;
+  try {
+    if ((await missingNodes(url, found.flow)).length) return null;
+    await withModels(url, found.flow);
+    return found.flow;
+  } catch { return null; }
+}
+
 const NEGATIVE = 'photo, photograph, 3d render, text, watermark, signature, frame, border, blurry, cropped, extra limbs, busy background';
 
 /**
@@ -474,11 +499,13 @@ export function defaultWorkflow(model: string): Flow {
 }
 
 /** The workflow with this run's picture, words and seed put in: every LoadImage, every `{prompt}` and `{negative}`, every seed. */
-export function fillWorkflow(flow: Flow, o: { image?: string; prompt: string; seed: number; freedom?: number }): Record<string, unknown> {
+export function fillWorkflow(flow: Flow, o: { image?: string; prompt: string; seed: number; freedom?: number; size?: [number, number]; hold?: number }): Record<string, unknown> {
   const out = JSON.parse(JSON.stringify(flow)) as Flow;
   for (const node of Object.values(out)) {
     if (!node || typeof node !== 'object' || !node.inputs) continue;
     if (node.class_type === 'LoadImage' && o.image !== undefined) node.inputs.image = o.image;
+    if (node.class_type === 'ImageScale' && o.size) { node.inputs.width = o.size[0]; node.inputs.height = o.size[1]; }
+    if (node.class_type === 'ControlNetApplyAdvanced' && o.hold !== undefined) node.inputs.strength = o.hold;
     for (const [key, value] of Object.entries(node.inputs)) {
       if (typeof value === 'string' && (value.includes('{prompt}') || value.includes('{negative}'))) node.inputs[key] = value.replaceAll('{prompt}', o.prompt).replaceAll('{negative}', NEGATIVE);
       else if ((key === 'seed' || key === 'noise_seed') && typeof value === 'number') node.inputs[key] = o.seed;
@@ -577,7 +604,7 @@ async function saved(url: string, id: string, want: keyof typeof WANTED, until: 
 const unreachable = (url: string) => `ComfyUI did not answer at ${url}. Start it on this computer (or set MATRYOSHKA_COMFY_URL).`;
 
 /** Pictures drawn by the ComfyUI on the user's computer: as many as `count`, each from another seed. With a `sketch`, the workflow starts from it. */
-export async function comfy(o: { url: string; sketch?: Pic; prompt: string; freedom?: number; count: number; workflow: Flow | null; own?: boolean; waitMs?: number }): Promise<Pic[]> {
+export async function comfy(o: { url: string; sketch?: Pic; prompt: string; freedom?: number; size?: [number, number]; hold?: number; count: number; workflow: Flow | null; own?: boolean; waitMs?: number }): Promise<Pic[]> {
   if (!(await comfyUp(o.url))) throw new ArtError(`${unreachable(o.url)}${o.sketch ? ' Or make the picture from the sketch itself with "sketch".' : ''}`);
   const own = o.own ?? o.workflow !== null;
   const flow = await withModels(o.url, o.workflow ?? defaultWorkflow('{model}'));
@@ -586,7 +613,7 @@ export async function comfy(o: { url: string; sketch?: Pic; prompt: string; free
   // One call may not take longer than the tool is allowed to: what is drawn by then is what is given.
   const until = Date.now() + (o.waitMs ?? 100_000);
   for (let n = 0; n < o.count; n++) {
-    const id = await queue(o.url, fillWorkflow(flow, { image, prompt: o.prompt, seed: Math.floor(Math.random() * 2 ** 31), ...(own || o.freedom === undefined ? {} : { freedom: o.freedom }) }));
+    const id = await queue(o.url, fillWorkflow(flow, { image, prompt: o.prompt, seed: Math.floor(Math.random() * 2 ** 31), ...(own || o.freedom === undefined ? {} : { freedom: o.freedom }), ...(o.size ? { size: o.size } : {}), ...(o.hold === undefined ? {} : { hold: o.hold }) }));
     const file = await saved(o.url, id, 'picture', until);
     if (!file) {
       if (out.length > 0) return out;

@@ -6,7 +6,7 @@ import { promisify } from 'node:util';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { PURPOSES, decode, defaultWorkflow, drawSketch, encode, flowFor, make, makeArt, makeModel, readModels, seamless, setFlowsDir, type Pic } from '../src/art.js';
+import { PURPOSES, decode, defaultWorkflow, drawSize, drawSketch, encode, flowFor, make, makeArt, makeModel, readModels, seamless, setFlowsDir, type Pic } from '../src/art.js';
 import { fakeComfy, tinyGlb } from './fake-comfy.js';
 
 const root = path.resolve(import.meta.dirname, '../..');
@@ -44,13 +44,39 @@ describe("the workflows that come with Matryoshka", () => {
       const kinds = Object.values(flow).map((n) => n.class_type);
       expect(kinds).toContain(purpose === 'shape' ? 'SaveGLB' : 'SaveImage');
       // A picture goes in where one is needed, and words where they are.
-      expect(kinds.includes('LoadImage')).toBe(purpose === 'illustrate' || purpose === 'shape');
+      expect(kinds.includes('LoadImage')).toBe(purpose === 'illustrate' || purpose === 'lines' || purpose === 'shape');
       expect(JSON.stringify(flow)).toContain('{prompt}');
       // The pictures are drawn with whatever checkpoint ComfyUI has; the shape with the one model its node pack loads.
       expect(JSON.stringify(flow).includes('{model')).toBe(purpose !== 'shape');
     }
     // The illustration's file is the graph the code falls back on.
     expect(JSON.parse(fs.readFileSync(path.join(flowsDir, 'illustrate.json'), 'utf8'))).toEqual(defaultWorkflow('{model}'));
+  });
+
+  it('draws along the lines of a sketch when ComfyUI has a model for lines, and over the sketch when it has none', async () => {
+    const dir = folder();
+    fs.writeFileSync(path.join(dir, 'sketches', 'hero.png'), encode(uneven(96)));
+    const bare = await stand();
+    await makeArt(dir, { sketch: 'hero.png', with: 'comfy', prompt: 'a round hero', candidates: 1 }, bare.address);
+    expect(Object.values(bare.queued[0]!).map((n) => n.class_type)).not.toContain('ControlNetApplyAdvanced');
+    expect(Object.values(bare.queued[0]!).find((n) => n.class_type === 'KSampler')!.inputs.denoise).toBe(0.6);
+
+    const able = await stand({ models: { ControlNetLoader: ['depth-sdxl.safetensors', 'controlnet-scribble-sdxl.safetensors'] } });
+    await makeArt(dir, { sketch: 'hero.png', with: 'comfy', prompt: 'a round hero', candidates: 1, freedom: 0.4 }, able.address);
+    const sent = able.queued[0]!;
+    expect(sent['5']!.inputs.control_net_name).toBe('controlnet-scribble-sdxl.safetensors');
+    expect(sent['8']!.inputs.strength).toBeCloseTo(1);
+    expect(sent['10']!.inputs.denoise).toBe(1);
+    const [w, h] = drawSize(uneven(96));
+    expect([sent['3']!.inputs.width, sent['3']!.inputs.height]).toEqual([w, h]);
+    expect(w % 64).toBe(0);
+    expect(drawSize({ width: 2000, height: 1000 })).toEqual([1472, 704]);
+
+    // The user's own workflow for illustrations is still the one that is used.
+    fs.mkdirSync(path.join(dir, 'sketches', 'workflows'), { recursive: true });
+    fs.copyFileSync(path.join(flowsDir, 'illustrate.json'), path.join(dir, 'sketches', 'workflows', 'illustrate.json'));
+    await makeArt(dir, { sketch: 'hero.png', with: 'comfy', prompt: 'a round hero', candidates: 1 }, able.address);
+    expect(Object.values(able.queued[1]!).map((n) => n.class_type)).not.toContain('ControlNetApplyAdvanced');
   });
 
   it("gives way to the user's own workflow for a purpose", () => {
@@ -90,7 +116,7 @@ describe('from words to a sketch, a surface and a shape', () => {
     // Words only: no picture went in, the first checkpoint there is, a line drawing on white.
     expect(fake.seen).not.toContain('POST /upload/image');
     expect(fake.queued[0]!['1']!.inputs.ckpt_name).toBe('toon.safetensors');
-    expect(fake.queued[0]!['4']!.inputs.text).toMatch(/^black ink line drawing of a stone golem, seen from the front/);
+    expect(fake.queued[0]!['4']!.inputs.text).toMatch(/^simple black line art of a stone golem, seen from the front/);
     expect(fake.queued[0]!['6']!.inputs.denoise).toBe(1);
     expect(fake.queued[0]!['6']!.inputs.seed).not.toBe(fake.queued[1]!['6']!.inputs.seed);
     expect(decode(fs.readFileSync(path.join(dir, made.file))).width).toBe(256);
@@ -162,7 +188,12 @@ describe('the check the user runs on their computer', () => {
   const check = (address: string, args: string[], cwd: string) => run(process.execPath, [path.join(root, 'scripts/comfy-check.mjs'), ...args], { cwd, env: { ...process.env, MATRYOSHKA_COMFY_URL: address } }).then((r) => ({ code: 0, out: r.stdout }), (e: { code: number; stdout: string }) => ({ code: e.code, out: e.stdout }));
 
   it('says each workflow is ready, and runs each when asked', async () => {
-    const fake = await stand();
+    // Without a model for lines the check still passes: that workflow is the better way, not a needed one.
+    const plain = await stand();
+    const first = await check(plain.address, [], folder());
+    expect(first.code).toBe(0);
+    expect(first.out).toContain('[lines] NOT THERE (optional');
+    const fake = await stand({ models: { ControlNetLoader: ['controlnet-scribble-sdxl.safetensors'] } });
     const dir = folder();
     const looked = await check(fake.address, [], dir);
     expect(looked.code).toBe(0);
@@ -172,7 +203,7 @@ describe('the check the user runs on their computer', () => {
     const ran = await check(fake.address, ['--run'], dir);
     expect(ran.code).toBe(0);
     for (const purpose of PURPOSES) expect(ran.out).toContain(`[${purpose}] RAN`);
-    expect(fake.queued).toHaveLength(4);
+    expect(fake.queued).toHaveLength(5);
     expect(fs.existsSync(path.join(dir, 'comfy-check-out/shape.glb'))).toBe(true);
     expect(fs.existsSync(path.join(dir, 'comfy-check-out/sketch.png'))).toBe(true);
     expect(fs.readFileSync(path.join(dir, 'comfy-check-out/report.txt'), 'utf8')).toContain('[texture] RAN');

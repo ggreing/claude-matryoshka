@@ -1,11 +1,12 @@
 # ComfyUI workflows
 
-Four workflows Matryoshka runs on the ComfyUI of your own computer, each a ComfyUI workflow in API format. The three that make pictures are made of ComfyUI's built-in nodes only; the one that makes a shape needs one node pack.
+Five workflows Matryoshka runs on the ComfyUI of your own computer, each a ComfyUI workflow in API format. The four that make pictures are made of ComfyUI's built-in nodes only; the one that makes a shape needs one node pack.
 
 | File | What it does | Models it needs |
 |---|---|---|
 | `sketch.json` | Words to a line sketch. | Any checkpoint in `models/checkpoints`. |
-| `illustrate.json` | A sketch redrawn as an illustration that keeps its shapes. | Any checkpoint in `models/checkpoints`. |
+| `illustrate.json` | A sketch drawn over: it keeps the sketch's shapes and much of its look. Used to redraw a sketch, and for an illustration when `lines.json` cannot run. | Any checkpoint in `models/checkpoints`. |
+| `lines.json` | An illustration drawn along a sketch's lines: the lines are the frame, colour and surface are drawn anew. Used for an illustration whenever it can run. | A checkpoint, and a ControlNet model for lines in `models/controlnet` that matches it (see below). |
 | `texture.json` | Words to a flat surface picture. Matryoshka then makes it repeat without a seam, and the 3D kit reads its light and dark as relief. | Any checkpoint in `models/checkpoints`. |
 | `shape.json` | A sketch and words to a 3D shape (a `.glb` file without colours). | The ComfyUI-TripoSG node pack and the TripoSG-scribble model (see below). |
 
@@ -28,6 +29,10 @@ None of them could be run where they were written (it has no graphics card): the
 ## Use your own
 
 Put a workflow of your own in the project as `sketches/workflows/sketch.json`, `illustrate.json`, `texture.json` or `shape.json` (in ComfyUI: export in API format). It is used in place of the one here, and filled in the same way. It needs a `SaveImage` node, or for a shape a node that saves a `.glb`.
+
+## What `lines.json` needs
+
+A ControlNet model that follows line drawings, made for the same family as your checkpoint, in ComfyUI's `models/controlnet` folder, with `scribble`, `lineart`, `sketch` or `canny` in its file name. For an SDXL checkpoint, `xinsir/controlnet-scribble-sdxl-1.0` is one (about 2.5 GB): its file is called `diffusion_pytorch_model.safetensors`, so rename it, for example to `controlnet-scribble-sdxl.safetensors`. Without such a model nothing fails: illustrations are drawn over the sketch with `illustrate.json`, which keeps a black-and-white sketch close to black and white.
 
 ## What `shape.json` needs
 

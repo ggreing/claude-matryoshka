@@ -11803,7 +11803,8 @@ async function makeArt(projectDir2, o, comfyUrl) {
     let pictures;
     if (source) {
       const found = flowFor(projectDir2, "illustrate");
-      pictures = await comfy({ url: comfyUrl, sketch: source, prompt: words, freedom: o.freedom ?? 0.6, count, workflow: found.own ? found.flow : null });
+      const lines = found.own ? null : await linesFlow(projectDir2, comfyUrl);
+      pictures = lines ? await comfy({ url: comfyUrl, sketch: source, prompt: words, size: drawSize(source), hold: Math.max(0.3, Math.min(1.2, 1.4 - (o.freedom ?? 0.6))), count, workflow: lines, own: false }) : await comfy({ url: comfyUrl, sketch: source, prompt: words, freedom: o.freedom ?? 0.6, count, workflow: found.own ? found.flow : null });
     } else {
       const found = flowFor(projectDir2, "texture");
       if (!found) throw new ArtError(`Matryoshka's workflow for surfaces (comfy/texture.json) is not there. Put one of your own in ${SKETCHES}/workflows/texture.json.`);
@@ -11873,6 +11874,22 @@ function flowFor(projectDir2, purpose) {
   if (file2 && fs.existsSync(file2)) return { flow: parseFlow(file2, `comfy/${purpose}.json`), own: false };
   return purpose === "illustrate" ? { flow: defaultWorkflow("{model}"), own: false } : null;
 }
+function drawSize(pic) {
+  const by = Math.sqrt(1024 * 1024 / Math.max(1, pic.width * pic.height));
+  const step = (n) => Math.max(512, Math.min(1536, Math.round(n * by / 64) * 64));
+  return [step(pic.width), step(pic.height)];
+}
+async function linesFlow(projectDir2, url2) {
+  const found = flowFor(projectDir2, "lines");
+  if (!found) return null;
+  try {
+    if ((await missingNodes(url2, found.flow)).length) return null;
+    await withModels(url2, found.flow);
+    return found.flow;
+  } catch {
+    return null;
+  }
+}
 var NEGATIVE = "photo, photograph, 3d render, text, watermark, signature, frame, border, blurry, cropped, extra limbs, busy background";
 function defaultWorkflow(model) {
   return {
@@ -11891,6 +11908,11 @@ function fillWorkflow(flow, o) {
   for (const node2 of Object.values(out)) {
     if (!node2 || typeof node2 !== "object" || !node2.inputs) continue;
     if (node2.class_type === "LoadImage" && o.image !== void 0) node2.inputs.image = o.image;
+    if (node2.class_type === "ImageScale" && o.size) {
+      node2.inputs.width = o.size[0];
+      node2.inputs.height = o.size[1];
+    }
+    if (node2.class_type === "ControlNetApplyAdvanced" && o.hold !== void 0) node2.inputs.strength = o.hold;
     for (const [key, value] of Object.entries(node2.inputs)) {
       if (typeof value === "string" && (value.includes("{prompt}") || value.includes("{negative}"))) node2.inputs[key] = value.replaceAll("{prompt}", o.prompt).replaceAll("{negative}", NEGATIVE);
       else if ((key === "seed" || key === "noise_seed") && typeof value === "number") node2.inputs[key] = o.seed;
@@ -11983,7 +12005,7 @@ async function comfy(o) {
   const out = [];
   const until = Date.now() + (o.waitMs ?? 1e5);
   for (let n = 0; n < o.count; n++) {
-    const id = await queue(o.url, fillWorkflow(flow, { image, prompt: o.prompt, seed: Math.floor(Math.random() * 2 ** 31), ...own2 || o.freedom === void 0 ? {} : { freedom: o.freedom } }));
+    const id = await queue(o.url, fillWorkflow(flow, { image, prompt: o.prompt, seed: Math.floor(Math.random() * 2 ** 31), ...own2 || o.freedom === void 0 ? {} : { freedom: o.freedom }, ...o.size ? { size: o.size } : {}, ...o.hold === void 0 ? {} : { hold: o.hold } }));
     const file2 = await saved(o.url, id, "picture", until);
     if (!file2) {
       if (out.length > 0) return out;

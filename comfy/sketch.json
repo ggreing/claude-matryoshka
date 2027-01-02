@@ -16,7 +16,7 @@
   "4": {
     "class_type": "CLIPTextEncode",
     "inputs": {
-      "text": "black ink line drawing of {prompt}, one subject, whole subject in view, centered, clean bold outline, plain white background, no shading, no colour, concept sketch",
+      "text": "simple black line art of {prompt}, one subject, whole subject in view, centered, thick even outlines, few details, pure white background, flat, no shading, no hatching, no grey, no colour, colouring book page",
       "clip": [
         "1",
         1

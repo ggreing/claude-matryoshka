@@ -3,7 +3,7 @@
 //
 //   node scripts/comfy-check.mjs                 does every node, input and model exist? Nothing is drawn.
 //   node scripts/comfy-check.mjs --run           also runs each workflow once, times it and keeps what it made
-//   node scripts/comfy-check.mjs --run shape     only the named ones (sketch, illustrate, texture, shape)
+//   node scripts/comfy-check.mjs --run shape     only the named ones (sketch, illustrate, lines, texture, shape)
 //
 // ComfyUI is asked at http://127.0.0.1:8188, or at MATRYOSHKA_COMFY_URL. Nothing is sent anywhere else.
 // What a run made is written to comfy-check-out/ in the folder this is started from.
@@ -16,7 +16,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const flowsDir = path.resolve(here, '../comfy');
 const args = process.argv.slice(2);
 const run = args.includes('--run');
-const PURPOSES = ['sketch', 'illustrate', 'texture', 'shape'];
+const PURPOSES = ['sketch', 'illustrate', 'lines', 'texture', 'shape'];
 const only = args.filter((a) => PURPOSES.includes(a));
 const purposes = only.length ? only : PURPOSES;
 const waitMinutes = Number(process.env.MATRYOSHKA_COMFY_WAIT ?? 15);
@@ -182,6 +182,12 @@ for (const purpose of purposes) {
   let flow;
   try { flow = JSON.parse(fs.readFileSync(file, 'utf8')); } catch { say(`[${purpose}] MISSING  ${file} could not be read`); bad++; continue; }
   const { problems, filled, chosen } = await fits(flow);
+  if (problems.length && purpose === 'lines') {
+    // Illustrations are drawn over the sketch without it: it is the better way, not a needed one.
+    say(`[lines] NOT THERE (optional: illustrations are drawn with illustrate.json until it is)`);
+    for (const p of problems) say(`    - ${p}`);
+    continue;
+  }
   if (problems.length) {
     bad++;
     say(`[${purpose}] NOT READY`);
