@@ -4,6 +4,8 @@
 //   node scripts/comfy-check.mjs                 does every node, input and model exist? Nothing is drawn.
 //   node scripts/comfy-check.mjs --run           also runs each workflow once, times it and keeps what it made
 //   node scripts/comfy-check.mjs --run shape     only the named ones (sketch, illustrate, lines, texture, shape)
+//   node scripts/comfy-check.mjs --run shape lines --sketch comfy/examples/golem.png --prompt "a stone golem with a lantern for a head"
+//                                                with a sketch and words of your own in place of the built-in test sketch
 //
 // ComfyUI is asked at http://127.0.0.1:8188, or at MATRYOSHKA_COMFY_URL. Nothing is sent anywhere else.
 // What a run made is written to comfy-check-out/ in the folder this is started from.
@@ -17,6 +19,10 @@ const flowsDir = path.resolve(here, '../comfy');
 const args = process.argv.slice(2);
 const run = args.includes('--run');
 const PURPOSES = ['sketch', 'illustrate', 'lines', 'texture', 'shape'];
+const after = (flag) => { const i = args.indexOf(flag); return i >= 0 && args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : null; };
+const ownSketch = after('--sketch');
+const ownWords = after('--prompt');
+if (ownSketch && !fs.existsSync(ownSketch)) { console.error(`There is no file ${ownSketch}.`); process.exit(2); }
 const only = args.filter((a) => PURPOSES.includes(a));
 const purposes = only.length ? only : PURPOSES;
 const waitMinutes = Number(process.env.MATRYOSHKA_COMFY_WAIT ?? 15);
@@ -115,7 +121,7 @@ async function runOne(purpose, filled) {
   let image;
   if (Object.values(filled).some((n) => n.class_type === 'LoadImage')) {
     const form = new FormData();
-    form.append('image', new Blob([testSketch()], { type: 'image/png' }), 'matryoshka-check.png');
+    form.append('image', new Blob([ownSketch ? fs.readFileSync(ownSketch) : testSketch()], { type: 'image/png' }), ownSketch ? `matryoshka-check-${path.basename(ownSketch)}` : 'matryoshka-check.png');
     form.append('overwrite', 'true');
     const up = await ask('/upload/image', { method: 'POST', body: form }, 60000);
     if (!up.ok) throw new Error(`ComfyUI did not take the test picture (${up.status})`);
@@ -125,7 +131,7 @@ async function runOne(purpose, filled) {
   for (const node of Object.values(filled)) {
     if (node.class_type === 'LoadImage') node.inputs.image = image;
     for (const [key, value] of Object.entries(node.inputs ?? {})) {
-      if (typeof value === 'string') node.inputs[key] = value.replaceAll('{prompt}', purpose === 'texture' ? 'mossy grey stone wall' : purpose === 'lines' ? 'a round friendly robot with two short legs, orange and teal, flat colours, cartoon illustration' : 'a round friendly robot with two short legs').replaceAll('{negative}', 'photo, text, watermark, blurry');
+      if (typeof value === 'string') node.inputs[key] = value.replaceAll('{prompt}', ownWords ? ownWords : purpose === 'texture' ? 'mossy grey stone wall' : purpose === 'lines' ? 'a round friendly robot with two short legs, orange and teal, flat colours, cartoon illustration' : 'a round friendly robot with two short legs').replaceAll('{negative}', 'photo, text, watermark, blurry');
       else if ((key === 'seed' || key === 'noise_seed') && typeof value === 'number') node.inputs[key] = 12345;
     }
   }
@@ -162,7 +168,7 @@ async function runOne(purpose, filled) {
       if (purpose === 'shape' && file.subarray(0, 4).toString('latin1') !== 'glTF') throw new Error('what it saved is not a .glb file');
       const out = path.resolve('comfy-check-out');
       fs.mkdirSync(out, { recursive: true });
-      const name = `${purpose}${path.extname(found.filename).toLowerCase()}`;
+      const name = `${purpose}${ownSketch && Object.values(filled).some((n) => n.class_type === 'LoadImage') ? `-${path.basename(ownSketch).replace(/\.[^.]+$/, '')}` : ''}${path.extname(found.filename).toLowerCase()}`;
       fs.writeFileSync(path.join(out, name), file);
       const mem2 = await memory();
       return { seconds: (Date.now() - started) / 1000, file: path.join('comfy-check-out', name), bytes: file.length, used: mem2 && Number.isFinite(least) ? mem2.total - least : null };

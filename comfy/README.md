@@ -26,6 +26,12 @@ With ComfyUI running:
 
 None of them could be run where they were written (it has no graphics card): they were checked against a stand-in. The check tells you whether your ComfyUI has every node and input they name, and `--run` whether each draws on your graphics card.
 
+With a sketch and words of your own (or one of the two sketches in `comfy/examples/`, which were drawn in code):
+
+```
+node scripts/comfy-check.mjs --run lines shape --sketch comfy/examples/golem.png --prompt "a stone golem with a lantern for a head"
+```
+
 ## Use your own
 
 Put a workflow of your own in the project as `sketches/workflows/sketch.json`, `illustrate.json`, `texture.json` or `shape.json` (in ComfyUI: export in API format). It is used in place of the one here, and filled in the same way. It needs a `SaveImage` node, or for a shape a node that saves a `.glb`.
