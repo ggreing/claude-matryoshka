@@ -626,6 +626,24 @@ export async function comfy(o: { url: string; sketch?: Pic; prompt: string; free
 
 // ---- sketches drawn from words
 
+/**
+ * A drawing as ink on paper: what is dark becomes black, everything else white. A model asked for a line
+ * drawing still shades it and tints the paper; a sketch is what the user draws on and what shapes are made of,
+ * so it has to be lines only.
+ */
+export function inked(pic: Pic): Pic {
+  const data = new Uint8Array(pic.data.length);
+  const dark = 88;
+  const light = 144;
+  for (let i = 0; i < pic.data.length; i += 4) {
+    const lum = 0.299 * pic.data[i]! + 0.587 * pic.data[i + 1]! + 0.114 * pic.data[i + 2]!;
+    const v = lum <= dark ? 0 : lum >= light ? 255 : Math.round(((lum - dark) / (light - dark)) * 255);
+    data[i] = data[i + 1] = data[i + 2] = v;
+    data[i + 3] = 255;
+  }
+  return { width: pic.width, height: pic.height, data };
+}
+
 const SKETCH_WORDS = 'black ink line drawing, clean bold outline, plain white background, no shading, no colour';
 const drawnFile = (projectDir: string) => path.join(projectDir, SKETCHES, 'drawn', 'drawn.json');
 export interface DrawnRecord { name: string; file: string; prompt: string; candidates: string[] }
@@ -678,6 +696,7 @@ export async function drawSketch(projectDir: string, o: DrawOptions, comfyUrl: s
     pictures = await comfy({ url: comfyUrl, prompt: o.prompt, count, workflow: found.flow, own: found.own });
   }
   fs.mkdirSync(path.join(dir, 'drawn'), { recursive: true });
+  pictures = pictures.map(inked);
   const candidates = pictures.map((p, i) => { const file = `${SKETCHES}/drawn/${name}-${i + 1}.png`; fs.writeFileSync(path.join(projectDir, file), encode(p)); return file; });
   if (theirs && theirs !== `${name}.png`) fs.rmSync(path.join(dir, theirs));
   fs.writeFileSync(path.join(projectDir, rel), encode(pictures[0]!));

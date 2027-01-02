@@ -125,7 +125,7 @@ async function runOne(purpose, filled) {
   for (const node of Object.values(filled)) {
     if (node.class_type === 'LoadImage') node.inputs.image = image;
     for (const [key, value] of Object.entries(node.inputs ?? {})) {
-      if (typeof value === 'string') node.inputs[key] = value.replaceAll('{prompt}', purpose === 'texture' ? 'mossy grey stone wall' : 'a round friendly robot with two short legs').replaceAll('{negative}', 'photo, text, watermark, blurry');
+      if (typeof value === 'string') node.inputs[key] = value.replaceAll('{prompt}', purpose === 'texture' ? 'mossy grey stone wall' : purpose === 'lines' ? 'a round friendly robot with two short legs, orange and teal, flat colours, cartoon illustration' : 'a round friendly robot with two short legs').replaceAll('{negative}', 'photo, text, watermark, blurry');
       else if ((key === 'seed' || key === 'noise_seed') && typeof value === 'number') node.inputs[key] = 12345;
     }
   }

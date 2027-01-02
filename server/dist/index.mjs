@@ -12015,6 +12015,18 @@ async function comfy(o) {
   }
   return out;
 }
+function inked(pic) {
+  const data = new Uint8Array(pic.data.length);
+  const dark = 88;
+  const light = 144;
+  for (let i = 0; i < pic.data.length; i += 4) {
+    const lum = 0.299 * pic.data[i] + 0.587 * pic.data[i + 1] + 0.114 * pic.data[i + 2];
+    const v = lum <= dark ? 0 : lum >= light ? 255 : Math.round((lum - dark) / (light - dark) * 255);
+    data[i] = data[i + 1] = data[i + 2] = v;
+    data[i + 3] = 255;
+  }
+  return { width: pic.width, height: pic.height, data };
+}
 var SKETCH_WORDS = "black ink line drawing, clean bold outline, plain white background, no shading, no colour";
 var drawnFile = (projectDir2) => path.join(projectDir2, SKETCHES, "drawn", "drawn.json");
 function readDrawn(projectDir2) {
@@ -12050,6 +12062,7 @@ async function drawSketch(projectDir2, o, comfyUrl) {
     pictures = await comfy({ url: comfyUrl, prompt: o.prompt, count, workflow: found.flow, own: found.own });
   }
   fs.mkdirSync(path.join(dir, "drawn"), { recursive: true });
+  pictures = pictures.map(inked);
   const candidates = pictures.map((p, i) => {
     const file2 = `${SKETCHES}/drawn/${name}-${i + 1}.png`;
     fs.writeFileSync(path.join(projectDir2, file2), encode(p));
