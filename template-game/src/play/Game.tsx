@@ -142,8 +142,9 @@ export function Game({ stages, start, width = 960, height = 540, gravity = 1500,
       physics: { default: 'arcade', arcade: { gravity: { x: 0, y: gravity } } },
       scene: scenes,
     });
-    // The keys go to the game as soon as it is pressed or pointed at, without a click on it first.
-    const focus = () => host.current?.querySelector('canvas')?.focus();
+    // The keys go to the game when it is pressed, and only then: inside the workspace's preview the frame
+    // has to be given the keyboard, which a press on a canvas does not do by itself.
+    const focus = () => { window.focus(); const canvas = host.current?.querySelector('canvas'); if (canvas) { canvas.tabIndex = -1; canvas.style.outline = 'none'; canvas.focus({ preventScroll: true }); } };
     host.current.addEventListener('pointerdown', focus);
     live.current = { game, stage: () => on.current ?? first! };
     // In the workspace's memo mode the marks take the press; otherwise presses go through to the game.

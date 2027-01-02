@@ -131,6 +131,9 @@ describe('an app that is a game', () => {
     expect(game).toContain('errors.push(line)');
     // Made again on every save, it must not take the keyboard from a memo being written.
     expect(game).toContain('autoFocus: false');
+    expect(game).toContain('window.focus(); const canvas');
+    // A tap shorter than a frame still counts as a press.
+    expect(kit('keys.ts')).toContain("k.on('down', went)");
     // What a part left to be called later fails under the part's name too, without stopping the game,
     // and nobody listens on from an earlier run of a stage.
     expect(game).toContain("own.failed = (part, err) => tell(part.name, 'a later call', err)");
