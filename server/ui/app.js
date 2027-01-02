@@ -356,9 +356,9 @@ function renderPreview(numbers) {
   // A fifth time: to the plan, each time the Worker puts a step of it to me.
   const rounds = (state.brief ?? []).reduce((n, x) => n + x.round, 0);
   if (rounds > ui.briefSeen) {
-    const first = ui.briefSeen === 0 && !document.hidden;
     ui.briefSeen = rounds;
-    if (tabs.includes('plan') && ui.tab !== 'app' && (ui.tab !== 'start' || state.profile || first)) ui.tab = 'plan';
+    // Not from under someone who is still answering the first questions: the tab's name says a step waits.
+    if (tabs.includes('plan') && ui.tab !== 'app' && (ui.tab !== 'start' || state.profile)) ui.tab = 'plan';
   }
   const asked = planning() ? (state.brief ?? []).filter((x) => x.status === 'asked').length : 0;
   const label = { start: T('시작 질문'), plan: asked ? T('기획서 · 답할 것 {n}', { n: asked }) : T('기획서'), pieces: T('조각'), api: 'API', record: T('기록') };
