@@ -31,6 +31,13 @@ const FIXES = [
     from: /^(\s+FP32LayerNorm,)\r?\n\s+LayerNorm,\r?\n\)/m,
     to: '$1\n)\nfrom torch.nn import LayerNorm',
   },
+  {
+    file: 'partcrafter/models/transformers/partcrafter_transformer.py',
+    why: 'newer diffusers has no LayerNorm of its own; torch.nn.LayerNorm is the same layer',
+    done: /^from torch\.nn import LayerNorm/m,
+    from: /^(\s+FP32LayerNorm,)\r?\n\s+LayerNorm,\r?\n\)/m,
+    to: '$1\n)\nfrom torch.nn import LayerNorm',
+  },
 ];
 
 const dir = process.argv[2];
