@@ -107,12 +107,16 @@ export interface PieceInput {
   panels?: string[];
 }
 
+/** A picture of the project the workspace may show: under sketches/ or public/art/, and nowhere else. */
+export const PICTURE = /^(?:sketches|public\/art)\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_.-]+\.(?:png|jpe?g)$/i;
+
 export interface BriefStepInput {
   id: string;
   title: string;
   body: string;
   questions: { id?: string; text: string; options?: string[] }[];
   panels?: Panel[];
+  pictures?: { file: string; caption?: string }[];
 }
 
 /** Where one part of the app lives: handed out with a memo that names no file, so nobody has to search. */
@@ -546,6 +550,11 @@ export class Project extends EventEmitter {
       if (numbers.has(p.n) || steps.some((x) => x.id !== id && x.panels.some((o) => o.n === p.n))) throw new ProjectError(`Panel ${p.n} is there twice. Each panel has a number of its own.`);
       numbers.add(p.n);
     }
+    const pictures = (input.pictures ?? []).map((p) => {
+      const file = path.posix.normalize(String(p.file).trim().replace(/\\/g, '/'));
+      if (!PICTURE.test(file) || !fs.existsSync(path.join(this.dir, file))) throw new ProjectError(`"${p.file}" is not a picture of the project that can be shown: a PNG or JPEG under sketches/ or public/art/, as draw_sketch and make_art name them.`);
+      return { file, caption: String(p.caption ?? '').trim().slice(0, 200) };
+    });
     const before = steps.find((x) => x.id === id);
     const now = this.iso();
     const step: BriefStep = {
@@ -558,6 +567,7 @@ export class Project extends EventEmitter {
         return { id: qid, text: q.text, ...(q.options?.length ? { options: q.options.map((o) => o.trim()).filter(Boolean).slice(0, 6) } : {}), answer: was?.answer ?? null };
       }),
       panels,
+      ...(pictures.length ? { pictures } : {}),
       status: 'asked',
       note: null,
       round: (before?.round ?? 0) + 1,

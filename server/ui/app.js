@@ -479,6 +479,13 @@ function briefPanels(panels) {
     .map((p) => `<tr><td class="n">${esc(p.n)}</td><td>${esc(p.where)}</td><td>${esc(p.sees)}</td><td>${esc(p.does)}</td><td>${p.feels ? esc(p.feels) : ''}${p.words ? `<q>${esc(p.words)}</q>` : ''}</td>${long ? `<td class="n">${p.seconds ? T('{n}초', { n: p.seconds }) : ''}</td>` : ''}</tr>`)
     .join('')}</tbody></table></div>`;
 }
+/** The pictures a step puts to the user: sketches that were drawn, pictures made of them. */
+function briefPictures(pictures) {
+  if (!pictures?.length) return '';
+  return `<div class="bf-pic">${pictures
+    .map((p, i) => `<figure><a href="/api/picture?file=${encodeURIComponent(p.file)}&t=${encodeURIComponent(token)}" target="_blank" rel="noopener"><img src="/api/picture?file=${encodeURIComponent(p.file)}&t=${encodeURIComponent(token)}" alt="${esc(p.caption || p.file)}" loading="lazy"></a><figcaption><b>${i + 1}</b> ${esc(p.caption || p.file)}</figcaption></figure>`)
+    .join('')}</div>`;
+}
 /** The deep plan: its steps in order, each with what the Worker asks and a place to answer. */
 function briefSheet() {
   const steps = state.brief ?? [];
@@ -506,7 +513,7 @@ function briefSheet() {
       : x.note
         ? `<div class="bf-q"><b>${T('내가 남긴 말')}</b><p class="bf-a">${esc(x.note)}</p></div>`
         : '';
-    return `<section class="sec bf s-${x.status}${sub ? ' sub' : ''}" data-step="${esc(x.id)}"><h3>${T('단계 {n}', { n: esc(x.id) })}<small>${word}</small></h3><div><h2>${esc(x.title)}</h2><div class="bf-b">${briefBody(x.body)}</div>${briefPanels(x.panels)}${qs}${note}</div></section>`;
+    return `<section class="sec bf s-${x.status}${sub ? ' sub' : ''}" data-step="${esc(x.id)}"><h3>${T('단계 {n}', { n: esc(x.id) })}<small>${word}</small></h3><div><h2>${esc(x.title)}</h2><div class="bf-b">${briefBody(x.body)}</div>${briefPictures(x.pictures)}${briefPanels(x.panels)}${qs}${note}</div></section>`;
   };
   const writing = open && !state.finished && !state.resting && !steps.some((x) => x.status === 'asked') ? `<section class="sec"><h3></h3><div><p class="writing">${T('작업자가 다음 단계를 쓰는 중')}</p></div></section>` : '';
   return `${head}${steps.map(one).join('')}${writing}`;

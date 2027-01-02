@@ -34,6 +34,8 @@
     "template-story/",
     "template-game/",
     "template-game3d/",
+    "comfy/",
+    "scripts/comfy-check.mjs",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"

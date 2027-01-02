@@ -6,6 +6,7 @@ export { Cam, type AboveOptions, type ChaseOptions } from './camera';
 export { Hud, type Corner, type WordsOptions } from './hud';
 export { Plan } from './level';
 export { ball, box, card, hills, hoop, join, lamp, look, paint, picture, pill, put, sky, slab, tube, type Colour, type LookOptions, type SkyOptions } from './make';
+export { model, type ModelOptions } from './model';
 export { grain, ground, heightOf, lumpy, noise2, rough, skin, water, type GrainKind, type GrainOptions, type LandOptions, type Shaper } from './land';
 export { noise, sfx, tone, type Note } from './sound';
 export { Feel, Mover, steer, type BurstOptions, type HitOptions, type MoverOptions } from './feel';

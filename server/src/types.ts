@@ -79,6 +79,8 @@ export interface BriefStep {
   body: string;
   questions: BriefQuestion[];
   panels: Panel[];
+  /** Pictures put to the user with the step: sketches that were drawn, pictures and surfaces made of them. Files of the project, under sketches/ or public/art/. */
+  pictures?: { file: string; caption: string }[];
   status: BriefStatus;
   /** What the user wrote about the step as a whole. */
   note: string | null;
@@ -183,7 +185,7 @@ export const WORKER_FILES = [
   'src/three/index.ts', 'src/three/Stage.tsx', 'src/three/scroll.tsx', 'src/three/materials.tsx', 'src/three/parts.tsx', 'src/three/shapes.ts', 'src/three/motion.ts', 'src/three/where.ts', 'src/three/page.tsx', 'src/three/page.css', 'src/three/people.tsx', 'src/three/assets.tsx', 'src/three/shots.tsx', 'src/three/world.tsx',
   // The kit every piece of a scroll story is built from.
   // The kit every part of a 3D game is built from.
-  'src/play3d/index.ts', 'src/play3d/Game.tsx', 'src/play3d/part.ts', 'src/play3d/world.ts', 'src/play3d/keys.ts', 'src/play3d/camera.ts', 'src/play3d/hud.ts', 'src/play3d/level.ts', 'src/play3d/land.ts', 'src/play3d/make.ts', 'src/play3d/sound.ts', 'src/play3d/feel.ts', 'src/play3d/own.ts',
+  'src/play3d/index.ts', 'src/play3d/Game.tsx', 'src/play3d/part.ts', 'src/play3d/world.ts', 'src/play3d/keys.ts', 'src/play3d/camera.ts', 'src/play3d/hud.ts', 'src/play3d/level.ts', 'src/play3d/land.ts', 'src/play3d/make.ts', 'src/play3d/model.ts', 'src/play3d/sound.ts', 'src/play3d/feel.ts', 'src/play3d/own.ts',
   // The kit every part of a game is built from.
   'src/play/index.ts', 'src/play/Game.tsx', 'src/play/part.ts', 'src/play/world.ts', 'src/play/keys.ts', 'src/play/level.ts', 'src/play/art.ts', 'src/play/sound.ts', 'src/play/feel.ts', 'src/play/own.ts',
   'src/story/index.ts', 'src/story/Story.tsx', 'src/story/clock.ts', 'src/story/view.ts', 'src/story/motion.ts', 'src/story/ink.tsx', 'src/story/page.tsx', 'src/story/story.css',

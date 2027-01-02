@@ -1,4 +1,4 @@
-import { ArtError, SKETCHES, comfyAddress, comfyUp, listSketches, makeArt, readManifest, type MadeRecord, type MakeOptions } from './art.js';
+import { ArtError, SKETCHES, comfyAddress, comfyUp, drawSketch, listSketches, makeArt, makeModel, readDrawn, readManifest, readModels, type MadeRecord, type MakeOptions } from './art.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -570,6 +570,11 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
           .max(80)
           .optional()
           .describe('The storyboard panels written in this step. Later the pieces name the panels they build.'),
+        pictures: z
+          .array(z.object({ file: z.string().describe('A picture of the project, as draw_sketch or make_art named it: "sketches/drawn/golem-2.png", "public/art/cliff.png".'), caption: z.string().max(200).optional().describe('What it is, so that the user can name it in their answer: "Golem, sketch 2".') }))
+          .max(16)
+          .optional()
+          .describe('Pictures shown with the step, for the user to choose among and to say what to change: sketches that were drawn, pictures and surfaces made of them.'),
       },
     },
     (input) =>
@@ -578,7 +583,7 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
         const open = project.briefOpen();
         return {
           ok: true,
-          step: { id: step.id, title: step.title, round: step.round, questions: step.questions.length, panels: step.panels.length },
+          step: { id: step.id, title: step.title, round: step.round, questions: step.questions.length, panels: step.panels.length, pictures: step.pictures?.length ?? 0 },
           plan_so_far: open,
           next: 'The user is reading it. Call wait_for_answers, and keep calling it until they answer: do not go on to the next step before this one is approved, and do not answer for them.',
         };
@@ -1052,6 +1057,7 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
         ? `file(scene, '${m.name}', '${at}', { width: ${m.frameWidth}, height: ${m.frameHeight} })  // in the art part's preload; ${m.frames} frame${m.frames === 1 ? '' : 's'}`
         : `file(scene, '${m.name}', '${at}')  // in the art part's preload`,
       in_a_page: `<img src="${at}" width="${m.frameWidth}" height="${m.frameHeight}" alt="..." />`,
+      ...(m.kind === 'texture' ? { in_a_3d_game: `skin('${at}', { repeat: [2, 2], depth: 1 })  // a surface, in place of a colour: box(4, 1, 4, skin('${at}'))` } : {}),
     };
   };
 
@@ -1066,15 +1072,21 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
       art(async () => {
         const sketches = listSketches(project.dir);
         const address = comfyAddress();
-        const up = sketches.length > 0 && (await comfyUp(address));
+        const up = await comfyUp(address);
         return {
           folder: `${SKETCHES}/`,
           sketches,
-          made: Object.values(readManifest(project.dir)).map((m) => ({ name: m.name, file: m.file, from: m.sketch, with: m.with, frames: m.frames, candidates: m.candidates?.length ?? 0 })),
-          comfyui: up ? `running at ${address}: make_art can redraw a sketch as an illustration with "comfy"` : 'not running on this computer: make_art uses the sketch itself',
+          drawn_from_words: Object.values(readDrawn(project.dir)).map((d) => ({ name: d.name, file: d.file, prompt: d.prompt, candidates: d.candidates })),
+          made: Object.values(readManifest(project.dir)).map((m) => ({ name: m.name, file: m.file, kind: m.kind, from: m.sketch, with: m.with, frames: m.frames, candidates: m.candidates?.length ?? 0 })),
+          models: Object.values(readModels(project.dir)).map((m) => ({ name: m.name, file: m.file, from: m.from, still_being_made: m.file === null && m.id !== null })),
+          comfyui: up
+            ? `running at ${address}: draw_sketch draws a sketch from words, make_art redraws a sketch as an illustration or makes a surface with "comfy", and make_model makes a 3D shape of a picture`
+            : 'not running on this computer: make_art uses the sketch itself, and draw_sketch and make_model cannot be used',
           next:
             sketches.length === 0
-              ? `There are no sketches. Draw the pictures in code as the guide says. (The user can put drawings in ${SKETCHES}/ at any time, named after what they show: hero.png, slime.jpg, night-sky.png.)`
+              ? up
+                ? `There are no sketches yet. ComfyUI is running, so draw them with draw_sketch, put them to the user, and make the pictures of the ones they approve. (The user can also put their own drawings in ${SKETCHES}/ at any time.)`
+                : `There are no sketches. Draw the pictures in code as the guide says. (The user can put drawings in ${SKETCHES}/ at any time, named after what they show: hero.png, slime.jpg, night-sky.png.)`
               : 'Call make_art for each sketch the app needs: the file name says what it shows. What has no sketch is drawn in code, in the same hand as the sketches.',
         };
       }),
@@ -1086,9 +1098,9 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
       description:
         'Makes a picture the app can use out of one of the user\'s sketches, and writes it to public/art/<name>.png (served at /art/<name>.png). With "sketch" the drawing itself is used: its paper is taken away, it is cut to its edges and sized. With "comfy" the ComfyUI on the user\'s computer first redraws it as an illustration that keeps its shapes (list_sketches says whether it is running); it makes several candidates, the first becomes the picture, and `pick` puts another in its place. The result says how to use the picture. The user judges it where it is used: put it in the app, and a memo on it will say what to change.',
       inputSchema: {
-        sketch: z.string().describe('The file in sketches/, as list_sketches names it ("slime.jpg").'),
+        sketch: z.string().optional().describe('The file in sketches/, as list_sketches names it ("slime.jpg"). Left out only for a texture drawn by ComfyUI from the prompt alone.'),
         name: z.string().optional().describe('The name of the picture. Otherwise the sketch\'s.'),
-        kind: z.enum(['sprite', 'background', 'tile']).default('sprite').describe('sprite: a thing or a character, cut out of its paper. background: fills width by height. tile: exactly width by height, to be repeated.'),
+        kind: z.enum(['sprite', 'background', 'tile', 'texture']).default('sprite').describe('sprite: a thing or a character, cut out of its paper. background: fills width by height. tile: exactly width by height, to be repeated. texture: a surface for a 3D thing (stone, bark, cloth), made to repeat without a seam (default 512 by 512).'),
         width: z.number().int().min(8).max(4096).optional().describe('sprite: the widest it may be (default 96). background: default 960. tile: default 64.'),
         height: z.number().int().min(8).max(4096).optional(),
         frames: z.number().int().min(1).max(32).optional().describe('sprite only: the sketch is a row of this many poses of equal width, left to right. Each becomes a frame of an animation.'),
@@ -1111,6 +1123,57 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
             made.frames === 1 && made.kind === 'sprite'
               ? 'One picture, so it has no walking frames: give it life in code (in a game, feel.waddle for a walk, feel.squash on a jump or a blow).'
               : undefined,
+        };
+      }),
+  );
+
+  server.registerTool(
+    'draw_sketch',
+    {
+      description:
+        'Has the ComfyUI on the user\'s computer draw a line sketch from words, before anything is made of it: the first step of a picture, a surface or a 3D shape the user did not draw themselves. It makes several candidates, writes the first to sketches/<name>.png and the rest beside it; `pick` puts another in its place, and `from` draws an existing sketch again, changed as the words say. Put the candidates to the user (in a deep plan: plan_step with `pictures`) and go on only with what they approve. The sketch is theirs from then on: they may draw over the file or put their own in its place. A sketch the user made is never drawn over.',
+      inputSchema: {
+        name: z.string().describe('What it shows, in letters and digits: "golem", "shrine-gate". It becomes sketches/<name>.png.'),
+        prompt: z.string().max(600).optional().describe('What the sketch shows, one thing, and from where it is seen: "a stone golem with a lantern for a head, whole figure, seen from the front". Not the style: a sketch is always a line drawing on white.'),
+        from: z.string().optional().describe('Draw this sketch of sketches/ again, changed as the prompt says ("the same golem with longer arms").'),
+        candidates: z.number().int().min(1).max(4).optional().describe('How many to draw (default 3).'),
+        pick: z.number().int().min(1).max(4).optional().describe('Use this earlier candidate as the sketch. Nothing new is drawn.'),
+      },
+    },
+    (input) =>
+      art(async () => {
+        const drawn = await drawSketch(project.dir, input, comfyAddress());
+        return {
+          ok: true,
+          sketch: drawn,
+          next: 'Show the candidates to the user and ask which to keep and what to change: in a deep plan with plan_step and `pictures` (one entry per candidate, with a caption that numbers it), otherwise ask them in your reply. Then `pick` the one they chose, or draw again with `from` and their words. Only an approved sketch goes on to make_art or make_model.',
+        };
+      }),
+  );
+
+  server.registerTool(
+    'make_model',
+    {
+      description:
+        'Has the ComfyUI on the user\'s computer make a 3D shape of one picture, and writes it to public/art/<name>.glb (served at /art/<name>.glb): for a thing of a 3D game or a 3D page that the kit\'s own shapes cannot make (a statue, a creature, a twisted tree). The picture is an approved sketch or a picture made of one, showing one thing whole on a plain ground. The shape has no colours: the kit gives it its surface. It can take minutes: when the answer says it is still being made, go on with other work and call again with the same name later. Needs a Hunyuan3D model in ComfyUI; the answer says so when it is missing.',
+      inputSchema: {
+        from: z.string().describe('The picture it is made of: the name of a picture make_art made ("golem"), or a file of sketches/ ("golem.png").'),
+        name: z.string().optional().describe('The name of the shape. Otherwise the picture\'s.'),
+        again: z.boolean().optional().describe('Make it anew although there is one of this name.'),
+      },
+    },
+    (input) =>
+      art(async () => {
+        const made = await makeModel(project.dir, input, comfyAddress());
+        if (!made.file) return { ok: true, still_being_made: true, model: { name: made.name, from: made.from, started: made.startedAt }, next: 'ComfyUI is still making it. Do other work and call make_model again with the same name in a minute: it waits for the same run and starts no other.' };
+        const at = `/${made.file.replace(/^public\//, '')}`;
+        return {
+          ok: true,
+          model: { name: made.name, file: made.file, from: made.from, bytes: made.bytes },
+          use: {
+            in_a_3d_game: `model('${at}', { size: [1.2, 2, 1.2], surface: grain('stone') })  // from '../play3d'. It is there at once as a plain box of that size, which is what is solid, and takes its shape when the file has loaded.`,
+          },
+          note: 'Look at it in the app before it is built on: a shape made of one picture guesses the back. When it is wrong, draw the sketch again from another side or with a plainer outline (draw_sketch with `from`) and make it `again`.',
         };
       }),
   );

@@ -190,7 +190,30 @@ export function onWhite(pic: Pic): Pic {
   return out;
 }
 
-export type ArtKind = 'sprite' | 'background' | 'tile';
+/**
+ * Makes a picture repeat without a seam. The picture is laid over itself moved by half its
+ * size: near its edges, where it would not meet its neighbour, the moved copy shows, whose own
+ * edges lie in the middle, under the unmoved picture. Its left edge then goes on from its
+ * right, and its top from its bottom.
+ */
+export function seamless(pic: Pic, band = 0.28): Pic {
+  const { width: w, height: h } = pic;
+  const out = blank(w, h);
+  const ramp = (t: number) => { const k = Math.max(0, Math.min(1, t)); return k * k * (3 - 2 * k); };
+  for (let y = 0; y < h; y++) {
+    const wy = ramp(Math.min(y + 0.5, h - y - 0.5) / (h * band));
+    const sy = (y + (h >> 1)) % h;
+    for (let x = 0; x < w; x++) {
+      const k = Math.min(wy, ramp(Math.min(x + 0.5, w - x - 0.5) / (w * band)));
+      const a = (y * w + x) * 4;
+      const b = (sy * w + ((x + (w >> 1)) % w)) * 4;
+      for (let c = 0; c < 4; c++) out.data[a + c] = Math.round(pic.data[a + c]! * k + pic.data[b + c]! * (1 - k));
+    }
+  }
+  return out;
+}
+
+export type ArtKind = 'sprite' | 'background' | 'tile' | 'texture';
 export interface Made {
   pic: Pic;
   /** The size of one frame, and how many there are side by side. */
@@ -206,6 +229,7 @@ export interface Made {
  *   all cut by the same box, so what moves between poses still moves.
  * - `background`: fills `width` by `height`, cut at the sides or at top and bottom.
  * - `tile`: exactly `width` by `height`, to be repeated.
+ * - `texture`: a surface for a 3D thing: fills `width` by `height` and is made to repeat without a seam.
  */
 export function make(source: Pic, o: { kind: ArtKind; width?: number; height?: number; frames?: number; tolerance?: number }): Made {
   if (o.kind === 'background') {
@@ -214,6 +238,13 @@ export function make(source: Pic, o: { kind: ArtKind; width?: number; height?: n
     const k = Math.max(width / source.width, height / source.height);
     const sized = resize(source, Math.ceil(source.width * k), Math.ceil(source.height * k));
     return { pic: crop(sized, Math.floor((sized.width - width) / 2), Math.floor((sized.height - height) / 2), width, height), frameWidth: width, frameHeight: height, frames: 1 };
+  }
+  if (o.kind === 'texture') {
+    const width = o.width ?? 512;
+    const height = o.height ?? width;
+    const k = Math.max(width / source.width, height / source.height);
+    const sized = resize(onWhite(source), Math.ceil(source.width * k), Math.ceil(source.height * k));
+    return { pic: seamless(crop(sized, Math.floor((sized.width - width) / 2), Math.floor((sized.height - height) / 2), width, height)), frameWidth: width, frameHeight: height, frames: 1 };
   }
   if (o.kind === 'tile') {
     const width = o.width ?? 64;
@@ -288,7 +319,8 @@ export function readManifest(projectDir: string): Record<string, MadeRecord> {
 }
 
 export interface MakeOptions {
-  sketch: string;
+  /** The sketch it is made of. Without one, ComfyUI draws a surface from the words alone (`texture` only). */
+  sketch?: string;
   name?: string;
   kind?: ArtKind;
   width?: number;
@@ -307,8 +339,9 @@ export interface MakeOptions {
 
 /** Makes the picture and writes it where the app serves it from: `public/art/<name>.png`, at `/art/<name>.png`. */
 export async function makeArt(projectDir: string, o: MakeOptions, comfyUrl: string): Promise<MadeRecord> {
-  const name = safeName(o.name ?? o.sketch);
   const kind = o.kind ?? 'sprite';
+  if (!o.sketch && !o.name) throw new ArtError('The picture needs a sketch, or a name and words to be drawn from.');
+  const name = safeName(o.name ?? o.sketch!);
   const dir = path.join(projectDir, MADE);
   const manifest = readManifest(projectDir);
   const rel = `${MADE}/${name}.png`;
@@ -324,21 +357,31 @@ export async function makeArt(projectDir: string, o: MakeOptions, comfyUrl: stri
     return before;
   }
 
-  const source = decode(fs.readFileSync(sketchFile(projectDir, o.sketch)));
+  if (!o.sketch && !(kind === 'texture' && o.with === 'comfy')) throw new ArtError('Only a texture can be made without a sketch, and only by ComfyUI (kind "texture", with "comfy", and a prompt). Draw a sketch first with draw_sketch, or use one of the user\'s.');
+  const source = o.sketch ? decode(fs.readFileSync(sketchFile(projectDir, o.sketch))) : null;
   let made: Made;
   let candidates: string[] | undefined;
   if ((o.with ?? 'sketch') === 'comfy') {
     const count = Math.max(1, Math.min(4, Math.floor(o.candidates ?? 3)));
-    const pictures = await comfy({ url: comfyUrl, sketch: source, prompt: o.prompt ?? name.replace(/-/g, ' '), freedom: o.freedom ?? 0.6, count, workflow: readWorkflow(projectDir) });
+    const words = o.prompt ?? name.replace(/-/g, ' ');
+    let pictures: Pic[];
+    if (source) {
+      const found = flowFor(projectDir, 'illustrate')!;
+      pictures = await comfy({ url: comfyUrl, sketch: source, prompt: words, freedom: o.freedom ?? 0.6, count, workflow: found.own ? found.flow : null });
+    } else {
+      const found = flowFor(projectDir, 'texture');
+      if (!found) throw new ArtError(`Matryoshka's workflow for surfaces (comfy/texture.json) is not there. Put one of your own in ${SKETCHES}/workflows/texture.json.`);
+      pictures = await comfy({ url: comfyUrl, prompt: words, count, workflow: found.flow, own: found.own });
+    }
     const all = pictures.map((p) => make(p, shape));
     fs.mkdirSync(others, { recursive: true });
     candidates = all.map((m, i) => { const file = `${MADE}/candidates/${name}-${i + 1}.png`; fs.writeFileSync(path.join(projectDir, file), encode(m.pic)); return file; });
     made = all[0]!;
   } else {
-    made = make(source, shape);
+    made = make(source!, shape);
   }
   fs.writeFileSync(path.join(projectDir, rel), encode(made.pic));
-  const record: MadeRecord = { name, file: rel, sketch: o.sketch, kind, width: made.pic.width, height: made.pic.height, frameWidth: made.frameWidth, frameHeight: made.frameHeight, frames: made.frames, with: o.with ?? 'sketch', ...(o.prompt ? { prompt: o.prompt } : {}), ...(candidates ? { candidates } : {}) };
+  const record: MadeRecord = { name, file: rel, sketch: o.sketch ?? '', kind, width: made.pic.width, height: made.pic.height, frameWidth: made.frameWidth, frameHeight: made.frameHeight, frames: made.frames, with: o.with ?? 'sketch', ...(o.prompt ? { prompt: o.prompt } : {}), ...(candidates ? { candidates } : {}) };
   manifest[name] = record;
   fs.writeFileSync(manifestFile(projectDir), `${JSON.stringify(manifest, null, 2)}\n`);
   return record;
@@ -378,25 +421,46 @@ export async function comfyUp(url: string): Promise<boolean> {
   }
 }
 
-/** The user's own workflow, exported from ComfyUI in API format as `sketches/workflow.json`, when there is one. */
-function readWorkflow(projectDir: string): Record<string, { class_type?: string; inputs?: Record<string, unknown> }> | null {
-  const file = path.join(projectDir, SKETCHES, 'workflow.json');
-  if (!fs.existsSync(file)) return null;
+export type Flow = Record<string, { class_type?: string; inputs?: Record<string, unknown> }>;
+/** What a workflow is for: words to a sketch, a sketch to an illustration, words to a surface, a picture to a 3D shape. */
+export type Purpose = 'sketch' | 'illustrate' | 'texture' | 'shape';
+export const PURPOSES: Purpose[] = ['sketch', 'illustrate', 'texture', 'shape'];
+
+let flowsDir: string | null = null;
+/** Where the workflows that come with Matryoshka are (its `comfy/` folder). */
+export function setFlowsDir(dir: string | null): void {
+  flowsDir = dir;
+}
+
+function parseFlow(file: string, called: string): Flow {
   try {
-    const flow = JSON.parse(fs.readFileSync(file, 'utf8')) as Record<string, { class_type?: string; inputs?: Record<string, unknown> }>;
+    const flow = JSON.parse(fs.readFileSync(file, 'utf8')) as Flow;
     if (Object.values(flow).some((node) => typeof node?.class_type === 'string')) return flow;
   } catch { /* below */ }
-  throw new ArtError(`${SKETCHES}/workflow.json is not a ComfyUI workflow in API format. In ComfyUI, export it with "Save (API Format)".`);
+  throw new ArtError(`${called} is not a ComfyUI workflow in API format. In ComfyUI, export it with "Save (API Format)".`);
+}
+
+/**
+ * The workflow for a purpose: the user's own when the project has one
+ * (`sketches/workflows/<purpose>.json`, or `sketches/workflow.json` for an illustration),
+ * otherwise the one that comes with Matryoshka.
+ */
+export function flowFor(projectDir: string, purpose: Purpose): { flow: Flow; own: boolean } | null {
+  const own = [`${SKETCHES}/workflows/${purpose}.json`, ...(purpose === 'illustrate' ? [`${SKETCHES}/workflow.json`] : [])];
+  for (const rel of own) if (fs.existsSync(path.join(projectDir, rel))) return { flow: parseFlow(path.join(projectDir, rel), rel), own: true };
+  const file = flowsDir ? path.join(flowsDir, `${purpose}.json`) : null;
+  if (file && fs.existsSync(file)) return { flow: parseFlow(file, `comfy/${purpose}.json`), own: false };
+  return purpose === 'illustrate' ? { flow: defaultWorkflow('{model}'), own: false } : null;
 }
 
 const NEGATIVE = 'photo, photograph, 3d render, text, watermark, signature, frame, border, blurry, cropped, extra limbs, busy background';
 
 /**
- * The graph ComfyUI runs when the user brought none: the sketch is the start of the picture
+ * The graph for an illustration when no file is at hand: the sketch is the start of the picture
  * (image to image), so its shapes and its place on the paper are kept, on a plain background
- * that can be taken away afterwards.
+ * that can be taken away afterwards. `comfy/illustrate.json` is this graph.
  */
-function defaultWorkflow(model: string) {
+export function defaultWorkflow(model: string): Flow {
   return {
     '1': { class_type: 'CheckpointLoaderSimple', inputs: { ckpt_name: model } },
     '2': { class_type: 'LoadImage', inputs: { image: '' } },
@@ -409,12 +473,12 @@ function defaultWorkflow(model: string) {
   };
 }
 
-/** The workflow with this run's sketch, words and seed put in. In the user's own workflow: every LoadImage, every `{prompt}` and `{negative}`, every seed. */
-export function fillWorkflow(flow: Record<string, { class_type?: string; inputs?: Record<string, unknown> }>, o: { image: string; prompt: string; seed: number; freedom?: number }): Record<string, unknown> {
-  const out = JSON.parse(JSON.stringify(flow)) as typeof flow;
+/** The workflow with this run's picture, words and seed put in: every LoadImage, every `{prompt}` and `{negative}`, every seed. */
+export function fillWorkflow(flow: Flow, o: { image?: string; prompt: string; seed: number; freedom?: number }): Record<string, unknown> {
+  const out = JSON.parse(JSON.stringify(flow)) as Flow;
   for (const node of Object.values(out)) {
     if (!node || typeof node !== 'object' || !node.inputs) continue;
-    if (node.class_type === 'LoadImage') node.inputs.image = o.image;
+    if (node.class_type === 'LoadImage' && o.image !== undefined) node.inputs.image = o.image;
     for (const [key, value] of Object.entries(node.inputs)) {
       if (typeof value === 'string' && (value.includes('{prompt}') || value.includes('{negative}'))) node.inputs[key] = value.replaceAll('{prompt}', o.prompt).replaceAll('{negative}', NEGATIVE);
       else if ((key === 'seed' || key === 'noise_seed') && typeof value === 'number') node.inputs[key] = o.seed;
@@ -424,57 +488,221 @@ export function fillWorkflow(flow: Record<string, { class_type?: string; inputs?
   return out;
 }
 
-/** Illustrations made of a sketch by the ComfyUI on the user's computer: as many as `count`, each from another seed. */
-export async function comfy(o: { url: string; sketch: Pic; prompt: string; freedom: number; count: number; workflow: Record<string, { class_type?: string; inputs?: Record<string, unknown> }> | null; waitMs?: number }): Promise<Pic[]> {
-  const unreachable = `ComfyUI did not answer at ${o.url}. Start it on this computer (or set MATRYOSHKA_COMFY_URL), or make the picture from the sketch itself with "sketch".`;
-  if (!(await comfyUp(o.url))) throw new ArtError(unreachable);
-  let flow = o.workflow;
-  const own = flow !== null;
-  if (!flow) {
-    const info = (await (await ask(`${o.url}/object_info/CheckpointLoaderSimple`)).json()) as { CheckpointLoaderSimple?: { input?: { required?: { ckpt_name?: [string[]] } } } };
-    const models = info.CheckpointLoaderSimple?.input?.required?.ckpt_name?.[0] ?? [];
-    const wanted = process.env.MATRYOSHKA_COMFY_MODEL?.trim();
-    const model = wanted && models.includes(wanted) ? wanted : models[0];
-    if (!model) throw new ArtError(`ComfyUI has no checkpoint model to draw with. Put one in its models/checkpoints folder, or export a workflow of your own to ${SKETCHES}/workflow.json ("Save (API Format)").`);
-    flow = defaultWorkflow(model);
+const MODEL = /^\{model(?::([^}]+))?\}$/;
+
+/** The names ComfyUI offers for one input of one kind of node: its list of model files. */
+async function offered(url: string, kind: string, input: string): Promise<string[]> {
+  type Spec = Record<string, unknown[]>;
+  const info = (await (await ask(`${url}/object_info/${encodeURIComponent(kind)}`)).json()) as Record<string, { input?: { required?: Spec; optional?: Spec } }>;
+  const entry = info[kind]?.input?.required?.[input] ?? info[kind]?.input?.optional?.[input];
+  const names = Array.isArray(entry?.[0]) ? entry[0] : (entry?.[1] as { options?: unknown } | undefined)?.options;
+  return Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string') : [];
+}
+
+/** Every `{model}` of a workflow becomes a model file ComfyUI has: the one the user named, or the first that fits. */
+export async function withModels(url: string, flow: Flow): Promise<Flow> {
+  const out = JSON.parse(JSON.stringify(flow)) as Flow;
+  const wanted = process.env.MATRYOSHKA_COMFY_MODEL?.trim();
+  for (const node of Object.values(out)) {
+    for (const [key, value] of Object.entries(node?.inputs ?? {})) {
+      const m = typeof value === 'string' ? MODEL.exec(value) : null;
+      if (!m || !node.class_type) continue;
+      const names = await offered(url, node.class_type, key);
+      const words = m[1]?.toLowerCase().split('|');
+      const fit = words ? names.filter((n) => words.some((w) => n.toLowerCase().includes(w))) : names;
+      const model = wanted && fit.includes(wanted) ? wanted : fit[0];
+      if (!model) {
+        throw new ArtError(
+          words
+            ? `ComfyUI has no model for this step: ${node.class_type} needs a file whose name contains "${words.join('" or "')}" (it has ${names.length === 0 ? 'none' : names.slice(0, 6).join(', ')}). comfy/README.md of Matryoshka says which to download, or export a workflow of your own to ${SKETCHES}/workflows/.`
+            : `ComfyUI has no model to draw with (${node.class_type}). Put one in its models/checkpoints folder, or export a workflow of your own to ${SKETCHES}/workflows/ ("Save (API Format)").`,
+        );
+      }
+      node.inputs![key] = model;
+    }
   }
-  // The model is given the sketch on white, no larger than 1024 on its long side, in sizes it can work with.
-  const k = Math.min(1, 1024 / Math.max(o.sketch.width, o.sketch.height));
+  return out;
+}
+
+async function upload(url: string, pic: Pic): Promise<string> {
+  // The model is given the picture on white, no larger than 1024 on its long side, in sizes it can work with.
+  const k = Math.min(1, 1024 / Math.max(pic.width, pic.height));
   const round8 = (v: number) => Math.max(64, Math.round((v * k) / 8) * 8);
-  const given = encode(onWhite(resize(o.sketch, round8(o.sketch.width), round8(o.sketch.height))));
+  const given = encode(onWhite(resize(pic, round8(pic.width), round8(pic.height))));
   const form = new FormData();
   form.append('image', new Blob([new Uint8Array(given)], { type: 'image/png' }), `matryoshka-${Date.now()}.png`);
   form.append('overwrite', 'true');
-  const up = await ask(`${o.url}/upload/image`, { method: 'POST', body: form }, 30_000);
-  if (!up.ok) throw new ArtError(`ComfyUI did not take the sketch (${up.status}).`);
+  const up = await ask(`${url}/upload/image`, { method: 'POST', body: form }, 30_000);
+  if (!up.ok) throw new ArtError(`ComfyUI did not take the picture (${up.status}).`);
   const uploaded = (await up.json()) as { name: string; subfolder?: string };
-  const image = uploaded.subfolder ? `${uploaded.subfolder}/${uploaded.name}` : uploaded.name;
+  return uploaded.subfolder ? `${uploaded.subfolder}/${uploaded.name}` : uploaded.name;
+}
 
+async function queue(url: string, prompt: Record<string, unknown>): Promise<string> {
+  const queued = await ask(`${url}/prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt, client_id: 'matryoshka' }) }, 30_000);
+  if (!queued.ok) throw new ArtError(`ComfyUI refused the workflow (${queued.status}): ${(await queued.text()).slice(0, 600)}`);
+  return ((await queued.json()) as { prompt_id: string }).prompt_id;
+}
+
+const WANTED = { picture: /\.(png|jpe?g)$/i, shape: /\.glb$/i };
+
+/** What a queued workflow saved, once it has: null while it is still running at `until`. */
+async function saved(url: string, id: string, want: keyof typeof WANTED, until: number, every = 500): Promise<Buffer | null> {
+  type File = { filename: string; subfolder?: string; type?: string };
+  for (;;) {
+    const history = (await (await ask(`${url}/history/${id}`)).json()) as Record<string, { outputs?: Record<string, Record<string, unknown>>; status?: { status_str?: string } }>;
+    const entry = history[id];
+    if (entry?.status?.status_str === 'error') throw new ArtError('ComfyUI could not run the workflow. Its own window says why.');
+    if (entry?.outputs) {
+      // Whatever node saved it, under whatever name: the first file of the kind that is wanted.
+      const files = Object.values(entry.outputs).flatMap((node) => Object.values(node)).flatMap((list) => (Array.isArray(list) ? list : [])).filter((f): f is File => typeof (f as File)?.filename === 'string');
+      const found = files.find((f) => WANTED[want].test(f.filename));
+      if (!found) throw new ArtError(want === 'shape' ? 'The workflow ran and saved no .glb file. It needs a SaveGLB node.' : 'The workflow ran and saved no picture. It needs a SaveImage node.');
+      const view = await ask(`${url}/view?${new URLSearchParams({ filename: found.filename, subfolder: found.subfolder ?? '', type: found.type ?? 'output' })}`, undefined, 60_000);
+      if (!view.ok) throw new ArtError(`ComfyUI did not hand over the file (${view.status}).`);
+      return Buffer.from(await view.arrayBuffer());
+    }
+    if (Date.now() > until) return null;
+    await new Promise((done) => setTimeout(done, every));
+  }
+}
+
+const unreachable = (url: string) => `ComfyUI did not answer at ${url}. Start it on this computer (or set MATRYOSHKA_COMFY_URL).`;
+
+/** Pictures drawn by the ComfyUI on the user's computer: as many as `count`, each from another seed. With a `sketch`, the workflow starts from it. */
+export async function comfy(o: { url: string; sketch?: Pic; prompt: string; freedom?: number; count: number; workflow: Flow | null; own?: boolean; waitMs?: number }): Promise<Pic[]> {
+  if (!(await comfyUp(o.url))) throw new ArtError(`${unreachable(o.url)}${o.sketch ? ' Or make the picture from the sketch itself with "sketch".' : ''}`);
+  const own = o.own ?? o.workflow !== null;
+  const flow = await withModels(o.url, o.workflow ?? defaultWorkflow('{model}'));
+  const image = o.sketch ? await upload(o.url, o.sketch) : undefined;
   const out: Pic[] = [];
   // One call may not take longer than the tool is allowed to: what is drawn by then is what is given.
   const until = Date.now() + (o.waitMs ?? 100_000);
   for (let n = 0; n < o.count; n++) {
-    const prompt = fillWorkflow(flow, { image, prompt: o.prompt, seed: Math.floor(Math.random() * 2 ** 31), ...(own ? {} : { freedom: o.freedom }) });
-    const queued = await ask(`${o.url}/prompt`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ prompt, client_id: 'matryoshka' }) }, 30_000);
-    if (!queued.ok) throw new ArtError(`ComfyUI refused the workflow (${queued.status}): ${(await queued.text()).slice(0, 400)}`);
-    const { prompt_id: id } = (await queued.json()) as { prompt_id: string };
-    let found: { filename: string; subfolder?: string; type?: string } | null = null;
-    while (!found) {
-      if (Date.now() > until) {
-        if (out.length > 0) return out;
-        throw new ArtError('ComfyUI took too long to draw the picture. It may still be loading the model: try again in a moment, or ask for one candidate.');
-      }
-      await new Promise((done) => setTimeout(done, out.length === 0 && n === 0 ? 700 : 400));
-      const history = (await (await ask(`${o.url}/history/${id}`)).json()) as Record<string, { outputs?: Record<string, { images?: { filename: string; subfolder?: string; type?: string }[] }>; status?: { status_str?: string } }>;
-      const entry = history[id];
-      if (!entry) continue;
-      if (entry.status?.status_str === 'error') throw new ArtError('ComfyUI could not run the workflow. Its own window says why.');
-      for (const node of Object.values(entry.outputs ?? {})) if (node.images?.[0]) found = node.images[0];
-      if (!found && entry.outputs) throw new ArtError('The workflow ran and saved no picture. It needs a SaveImage node.');
+    const id = await queue(o.url, fillWorkflow(flow, { image, prompt: o.prompt, seed: Math.floor(Math.random() * 2 ** 31), ...(own || o.freedom === undefined ? {} : { freedom: o.freedom }) }));
+    const file = await saved(o.url, id, 'picture', until);
+    if (!file) {
+      if (out.length > 0) return out;
+      throw new ArtError('ComfyUI took too long to draw the picture. It may still be loading the model: try again in a moment, or ask for one candidate.');
     }
-    const view = await ask(`${o.url}/view?${new URLSearchParams({ filename: found.filename, subfolder: found.subfolder ?? '', type: found.type ?? 'output' })}`, undefined, 30_000);
-    if (!view.ok) throw new ArtError(`ComfyUI did not hand over the picture (${view.status}).`);
-    out.push(decode(Buffer.from(await view.arrayBuffer())));
+    out.push(decode(file));
   }
   return out;
+}
+
+// ---- sketches drawn from words
+
+const SKETCH_WORDS = 'black ink line drawing, clean bold outline, plain white background, no shading, no colour';
+const drawnFile = (projectDir: string) => path.join(projectDir, SKETCHES, 'drawn', 'drawn.json');
+export interface DrawnRecord { name: string; file: string; prompt: string; candidates: string[] }
+export function readDrawn(projectDir: string): Record<string, DrawnRecord> {
+  try { return JSON.parse(fs.readFileSync(drawnFile(projectDir), 'utf8')) as Record<string, DrawnRecord>; } catch { return {}; }
+}
+
+export interface DrawOptions {
+  name: string;
+  /** What the sketch shows: "a stone golem with a lantern for a head, seen from the front". */
+  prompt?: string;
+  /** Draw it again from this sketch, changed as the words say. */
+  from?: string;
+  candidates?: number;
+  /** Use an earlier candidate as the sketch, without drawing anything new. */
+  pick?: number;
+}
+
+/**
+ * A sketch drawn by ComfyUI from words, for the user to look at, change and approve before
+ * anything is made of it. It is written to `sketches/<name>.png`, where the user's own sketches
+ * are, and is theirs from then on: they can draw over it or put their own in its place. A
+ * sketch the user made themselves is never written over.
+ */
+export async function drawSketch(projectDir: string, o: DrawOptions, comfyUrl: string): Promise<DrawnRecord> {
+  const name = safeName(o.name);
+  const dir = path.join(projectDir, SKETCHES);
+  const drawn = readDrawn(projectDir);
+  const rel = `${SKETCHES}/${name}.png`;
+  const theirs = fs.existsSync(dir) ? fs.readdirSync(dir).find((f) => KINDS.test(f) && f.replace(KINDS, '').toLowerCase() === name) : undefined;
+  if (theirs && !drawn[name]) throw new ArtError(`${SKETCHES}/${theirs} is the user's own sketch, and it is not drawn over. Give the new sketch another name, or make the picture of theirs with make_art.`);
+
+  if (o.pick !== undefined) {
+    const before = drawn[name];
+    const from = before?.candidates[o.pick - 1];
+    if (!before || !from || !fs.existsSync(path.join(projectDir, from))) throw new ArtError(`There is no candidate ${o.pick} of the sketch "${name}". ${before ? `It has ${before.candidates.length}.` : 'Candidates come from draw_sketch with a prompt.'}`);
+    fs.copyFileSync(path.join(projectDir, from), path.join(projectDir, rel));
+    return before;
+  }
+  if (!o.prompt?.trim()) throw new ArtError('The sketch needs words for what it shows ("a stone golem with a lantern for a head, seen from the front").');
+  const count = Math.max(1, Math.min(4, Math.floor(o.candidates ?? 3)));
+  let pictures: Pic[];
+  if (o.from) {
+    // Drawn again from a sketch that is there: the same way a sketch is redrawn as an illustration, with a sketch's words.
+    const found = flowFor(projectDir, 'illustrate')!;
+    pictures = await comfy({ url: comfyUrl, sketch: decode(fs.readFileSync(sketchFile(projectDir, o.from))), prompt: `${SKETCH_WORDS}, ${o.prompt}`, freedom: 0.55, count, workflow: found.flow, own: found.own });
+  } else {
+    const found = flowFor(projectDir, 'sketch');
+    if (!found) throw new ArtError(`Matryoshka's workflow for sketches (comfy/sketch.json) is not there. Put one of your own in ${SKETCHES}/workflows/sketch.json.`);
+    pictures = await comfy({ url: comfyUrl, prompt: o.prompt, count, workflow: found.flow, own: found.own });
+  }
+  fs.mkdirSync(path.join(dir, 'drawn'), { recursive: true });
+  const candidates = pictures.map((p, i) => { const file = `${SKETCHES}/drawn/${name}-${i + 1}.png`; fs.writeFileSync(path.join(projectDir, file), encode(p)); return file; });
+  if (theirs && theirs !== `${name}.png`) fs.rmSync(path.join(dir, theirs));
+  fs.writeFileSync(path.join(projectDir, rel), encode(pictures[0]!));
+  const record: DrawnRecord = { name, file: rel, prompt: o.prompt, candidates };
+  drawn[name] = record;
+  fs.writeFileSync(drawnFile(projectDir), `${JSON.stringify(drawn, null, 2)}\n`);
+  return record;
+}
+
+// ---- 3D shapes made of a picture
+
+export interface ModelRecord { name: string; file: string | null; from: string; bytes: number; id: string | null; startedAt: string }
+const modelsFile = (projectDir: string) => path.join(projectDir, MADE, 'models.json');
+export function readModels(projectDir: string): Record<string, ModelRecord> {
+  try { return JSON.parse(fs.readFileSync(modelsFile(projectDir), 'utf8')) as Record<string, ModelRecord>; } catch { return {}; }
+}
+
+/** The picture a shape is made of: a picture that was made (`hero`), or a sketch (`hero.png`). */
+function pictureFor(projectDir: string, from: string): Pic {
+  const made = readManifest(projectDir)[from.replace(/\.(png|jpe?g)$/i, '').toLowerCase()];
+  if (made && fs.existsSync(path.join(projectDir, made.file))) {
+    const pic = decode(fs.readFileSync(path.join(projectDir, made.file)));
+    return made.frames > 1 ? crop(pic, 0, 0, made.frameWidth, made.frameHeight) : pic;
+  }
+  return decode(fs.readFileSync(sketchFile(projectDir, from)));
+}
+
+/**
+ * A 3D shape made of one picture by the ComfyUI on the user's computer, written to
+ * `public/art/<name>.glb`. It can take minutes: when it is not done within `waitMs`, the
+ * record says it is still being made, and the next call for the same name waits for the same
+ * run instead of starting another.
+ */
+export async function makeModel(projectDir: string, o: { from: string; name?: string; again?: boolean; waitMs?: number }, comfyUrl: string): Promise<ModelRecord> {
+  const name = safeName(o.name ?? o.from);
+  const models = readModels(projectDir);
+  const write = (record: ModelRecord) => { models[name] = record; fs.mkdirSync(path.join(projectDir, MADE), { recursive: true }); fs.writeFileSync(modelsFile(projectDir), `${JSON.stringify(models, null, 2)}\n`); return record; };
+  let record = models[name];
+  if (record?.file && !o.again && fs.existsSync(path.join(projectDir, record.file))) return record;
+  if (!(await comfyUp(comfyUrl))) throw new ArtError(`${unreachable(comfyUrl)} A 3D shape is made only there: without it, build the thing of the kit's own shapes.`);
+  if (!record?.id || o.again || record.file) {
+    const found = flowFor(projectDir, 'shape');
+    if (!found) throw new ArtError(`Matryoshka's workflow for shapes (comfy/shape.json) is not there. Put one of your own in ${SKETCHES}/workflows/shape.json.`);
+    const flow = await withModels(comfyUrl, found.flow);
+    const image = await upload(comfyUrl, pictureFor(projectDir, o.from));
+    const id = await queue(comfyUrl, fillWorkflow(flow, { image, prompt: name.replace(/-/g, ' '), seed: Math.floor(Math.random() * 2 ** 31) }));
+    record = write({ name, file: null, from: o.from, bytes: 0, id, startedAt: new Date().toISOString() });
+  }
+  let file: Buffer | null;
+  try {
+    file = await saved(comfyUrl, record.id!, 'shape', Date.now() + (o.waitMs ?? 90_000), 1500);
+  } catch (err) {
+    // A run that failed is not waited for again.
+    write({ ...record, id: null });
+    throw err;
+  }
+  if (!file) return record;
+  if (file.subarray(0, 4).toString('latin1') !== 'glTF') throw new ArtError('What ComfyUI saved is not a .glb file.');
+  const rel = `${MADE}/${name}.glb`;
+  fs.writeFileSync(path.join(projectDir, rel), file);
+  return write({ ...record, file: rel, bytes: file.length, id: null });
 }

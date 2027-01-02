@@ -4,7 +4,7 @@ import http from 'node:http';
 import path from 'node:path';
 import type { PreviewSnapshot, RequestEntry } from './preview.js';
 import { gist, type Trace } from './trace.js';
-import { Project, ProjectError, referenceSites } from './store.js';
+import { PICTURE, Project, ProjectError, referenceSites } from './store.js';
 import type { Capture } from './capture.js';
 import type { Anchor, EditAt, Profile } from './types.js';
 
@@ -146,6 +146,15 @@ export async function startHttp(project: Project, opts: { uiDir: string; port?: 
 
     const route = `${method} ${url.pathname}`;
     if (route === 'GET /api/state') return json(res, 200, payload());
+    if (route === 'GET /api/picture') {
+      // A picture of the project, for the plan: only from the two folders pictures are kept in.
+      const file = path.posix.normalize(url.searchParams.get('file') ?? '');
+      const full = path.join(project.dir, file);
+      if (!PICTURE.test(file) || !fs.existsSync(full) || fs.statSync(full).size > 24 * 1024 * 1024) throw new HttpError(404, 'Not found.');
+      res.writeHead(200, { 'content-type': /\.png$/i.test(file) ? 'image/png' : 'image/jpeg', 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' });
+      res.end(fs.readFileSync(full));
+      return;
+    }
     if (route === 'GET /api/record') return json(res, 200, project.exists ? { record: project.record() } : { record: null });
     const asked = /^\/api\/backend\/requests\/(q\d{1,9})$/.exec(url.pathname);
     if (method === 'GET' && asked?.[1]) {

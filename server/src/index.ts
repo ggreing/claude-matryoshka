@@ -1,3 +1,4 @@
+import { setFlowsDir } from './art.js';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -14,6 +15,7 @@ import { fileTrace } from './trace.js';
 // stdout carries the MCP protocol: all logging must go to stderr.
 const projectDir = process.env.MATRYOSHKA_PROJECT_DIR ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd();
 const here = path.dirname(fileURLToPath(import.meta.url));
+setFlowsDir(path.resolve(here, '../../comfy'));
 const uiDir = path.resolve(here, '../ui');
 // Claude Code moves an MCP call in the main conversation to the background after two minutes.
 const maxWaitSec = Math.min(110, Math.max(1, Number(process.env.MATRYOSHKA_MAX_WAIT_SEC) || 100));
