@@ -101,7 +101,7 @@ export function Game3D({ stages, start, shape = 16 / 9, fov = 55, background = '
     let renderer: THREE.WebGLRenderer;
     try { renderer = new THREE.WebGLRenderer({ antialias: !pixels, powerPreference: 'high-performance' }); }
     catch (err) { tell('Game3D', 'start', err); const note = document.createElement('p'); note.textContent = 'This browser cannot draw 3D (WebGL is off).'; note.style.cssText = 'position:absolute;inset:0;display:grid;place-items:center;color:#fff;font:600 16px system-ui'; el.appendChild(note); return () => note.remove(); }
-    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
+    renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFShadowMap; renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.05;
     const canvas = renderer.domElement;
     canvas.style.cssText = `position:absolute;inset:0;width:100%;height:100%;display:block;outline:none;${pixels ? 'image-rendering:pixelated;' : ''}`; canvas.tabIndex = -1;
     el.insertBefore(canvas, el.firstChild);

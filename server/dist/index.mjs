@@ -40997,6 +40997,7 @@ var WORKER_FILES = [
   "src/play3d/camera.ts",
   "src/play3d/hud.ts",
   "src/play3d/level.ts",
+  "src/play3d/land.ts",
   "src/play3d/make.ts",
   "src/play3d/sound.ts",
   "src/play3d/feel.ts",

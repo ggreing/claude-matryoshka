@@ -134,6 +134,12 @@ export const Foes: Part = {
 What you are given, as `c` (take what you need: `({ scene, world, keys, cam, feel, hud, go })`):
 
 - **Making things** (all from `../play3d`): `box(w, h, d, colour)`, `ball(r, colour)`, `tube(top, bottom, h, colour)` (a top of 0 is a cone), `pill(r, h, colour)`, `hoop`, `slab` (flat on the ground), each placed by its middle; `join(...)` makes several one thing; `put(thing, x, y, z, turn)` places it. A colour may carry a surface: `{ flat: true }` for faceted low-poly, `{ glow: '#ffd166' }` for what shines, `{ rough, metal, clear }`. `paint(w, h, (pen) => ...)` draws a picture in code for `look(colour, { map })`; `card` is a flat picture that faces the camera. `sky(scene, {...})` gives a stage its sky, sun with shadows, fill light and haze, and `lamp` a light at a place; `hills(size, height, colour)` is ground with a height everywhere. **Y is up, metres are the unit, and a character faces +z when its turn is 0.** Give each thing a `name`.
+- **Ground, water and surfaces with relief** (also from `../play3d`). Nothing in the art pass is a flat plane of one colour.
+  - `ground(shapers, { grain, bands, size, cells })` is ground with real relief, made of shapers applied in order: `{ kind: 'hills', rise, across }` (rolling ground), `{ kind: 'dent', x, z, radius, depth, rim }` (a crater, a pond's bed), `{ kind: 'mound', ... }`, `{ kind: 'level', x, z, radius, y }` (level ground where the game is played or a house stands), `{ kind: 'way', from, to, wide, y }` (a road, a river bed), `{ kind: 'ripples', height, every }` (dunes, furrows). It is coloured by height and steepness (`bands`: sand below, grass, stone above; steep faces are bare) and takes a `grain`. It returns `{ mesh, height }`: `scene.add(land.mesh); world.ground(land.height)`, and every body walks on exactly what is seen. Put a thing on it at `land.height(x, z)`. The shapers are the level's numbers: they belong in the agreement, and a memo ("a deeper pond", "a hill behind the shrine") is one shaper changed.
+  - `water({ y, color, swell, every })` is a sheet of water whose surface swells and ripples. It is not solid: decide in the rules what wading into it means.
+  - `lumpy(mesh, by, across)` gives any shape an uneven surface: a ball becomes a boulder, a tube a gnarled trunk, a box a worn block.
+  - `grain(kind, { color, mark, depth, repeat })` is a surface with grain and relief that catches the light, in place of a plain colour, for `'stone' | 'grass' | 'sand' | 'earth' | 'wood' | 'brick' | 'metal' | 'cloth' | 'snow'`: `box(4, 1, 4, grain('brick', { repeat: [2, 1] }))`. `skin('/art/cliff.png', { depth, repeat })` is the same from a picture file of the app (one the user drew, or one made from a sketch): its light and dark are read as relief.
+  - These cost pixels, not parts: on a weak machine the picture slows as it grows. Keep `cells` at 128 or less.
 - `world`: what the parts share.
   - `world.solid(thing)` makes a thing solid (as the box around it; `{ moving: true }` for a platform a part moves, which then carries what stands on it); `world.wall(min, max)` is a solid nobody sees; `world.ground((x, z) => height)` is the floor.
   - `world.body(thing, { radius, height })` makes a thing fall, stand and stop at walls. Its position is at its feet. Set its speed (`world.bodyOf(thing).v`, metres a second) and the kit moves it; read `floor`, `wall`, `landed`. **Never set the position of a thing with a body**: `world.place(thing, x, y, z)`.
@@ -168,7 +174,8 @@ Play the stretch of the game your part is in, and look at the picture, not only 
 3. Is anything unfair: a thing that hurts with no way to see it coming, a body larger than what is seen? A near miss must be a miss.
 4. Does your thing read at a glance from where the camera is: against the ground, in shadow, at a distance? Shape first, then colour, then a glow.
 5. Is anything half in the floor, floating above it, or facing backwards?
-6. Is every number of yours that the agreement has taken from the agreement?
+6. Is anything still a plain box of one flat colour on flat ground? In the art pass the ground has relief (`ground`), large surfaces have a grain (`grain`, `skin`), and natural things are uneven (`lumpy`). What is solid stays where the greybox put it: only what is seen changes, and where the ground itself is reshaped, the place the game is played on is kept by a `level` or a `way`.
+7. Is every number of yours that the agreement has taken from the agreement?
 
 ## Do not
 

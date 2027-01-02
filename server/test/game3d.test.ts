@@ -91,7 +91,7 @@ describe('an app that is a 3D game', () => {
 
   it('has in the kit everything the guide tells a part to use', () => {
     const index = kit('index.ts');
-    for (const name of ['Game3D', 'Part', 'Ctx', 'World', 'Store', 'Keys', 'Cam', 'Hud', 'Plan', 'Mover', 'steer', 'Feel', 'box', 'ball', 'tube', 'pill', 'hoop', 'slab', 'join', 'put', 'look', 'paint', 'card', 'sky', 'lamp', 'hills', 'sfx', 'tone']) expect(index, name).toMatch(new RegExp(`\\b${name}\\b`));
+    for (const name of ['Game3D', 'Part', 'Ctx', 'World', 'Store', 'Keys', 'Cam', 'Hud', 'Plan', 'Mover', 'steer', 'Feel', 'box', 'ball', 'tube', 'pill', 'hoop', 'slab', 'join', 'put', 'look', 'paint', 'card', 'sky', 'lamp', 'hills', 'ground', 'water', 'lumpy', 'grain', 'skin', 'sfx', 'tone']) expect(index, name).toMatch(new RegExp(`\\b${name}\\b`));
     // Every effect the guide's table names is a method of Feel, and every sound is one the kit makes.
     const table = guide.slice(guide.indexOf('| When |'), guide.indexOf('`Mover` does the first two rows'));
     const named = [...new Set([...table.matchAll(/`([a-z]+)[(`]/g)].map((m) => m[1]!))].filter((n) => n !== 'hud');
