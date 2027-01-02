@@ -63,6 +63,8 @@ Then add one piece per route file, with `screen` set to `API`, and a brief that 
 
 One piece is one component file. **One file belongs to one piece.** Aim for pieces an agent can finish in a few minutes: a header, a pair of menu cards, the date and time part of a form. A screen usually splits into 6 to 12.
 
+**The storyboard is the contract.** When the plan was made with the user (`get_state` has `plan_steps` with panels), what they approved is what gets built, all of it and nothing thinner. Every piece names the `panels` it builds, and every panel is built by some piece: the design piece that makes it look as the panel says, and the develop piece that makes it work as the panel says. `add_pieces` answers with `panels_no_piece_builds_yet` until none is left: do not call a stage done while it lists any. Split by the storyboard (an act, a page, a run of panels that belong together) and not into a fixed handful of parts: a long storyboard needs many pieces, and a piece with more than about eight panels is too big for one agent to build well. Write the brief from the panels (their words, their numbers, their order), and carry every answer of the plan's steps that touches the piece into it.
+
 Call `add_pieces` once per screen, with:
 
 - `stage`, `screen` (the name from the plan),

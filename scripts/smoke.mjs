@@ -109,7 +109,7 @@ async function main() {
       args: [bundle],
       // What it writes to stderr is the reason, when it cannot start.
       stderr: 'inherit',
-      env: { ...process.env, MATRYOSHKA_PROJECT_DIR: dir, MATRYOSHKA_NO_OPEN: '1' },
+      env: { ...process.env, MATRYOSHKA_PROJECT_DIR: dir, MATRYOSHKA_PLANNING: 'quick', MATRYOSHKA_NO_OPEN: '1' },
     });
     await within(30_000, client.connect(transport), 'the server did not answer within 30 s');
     const names = (await client.listTools()).tools.map((tool) => tool.name);

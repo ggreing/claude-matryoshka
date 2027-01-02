@@ -1,17 +1,104 @@
 ---
-description: Matryoshka planning stage. The Worker writes the plan while the user watches it grow, and the proxy settles the decision points. Used by matryoshka:start.
+description: Matryoshka planning stage. The plan is made with the user, step by step and in depth, down to a storyboard, before anything is built; or, when the user asks for it, written quickly by the Worker alone. Used by matryoshka:start.
 user-invocable: false
 ---
 
 # Matryoshka: planning stage
 
-All tools named below belong to this plugin's `mx` MCP server. You write the plan alone: it is short and everything in it depends on everything else. The agents start in the design stage.
+All tools named below belong to this plugin's `mx` MCP server. The agents start in the design stage; the plan is yours.
+
+## Which way the plan is made
+
+`start_project` said it (`planning`), and `get_state` says it again:
+
+- **`deep`** (the way a project starts unless the user chose otherwise): the plan is made **with the user, step by step**. Follow "Planning with the user" below.
+- **`quick`**: the user asked for a short plan made by you alone. Follow "A quick plan" further down.
+
+Both ways end in the same `save_plan`. What a plan holds, which of the four paths it is on, and what an app's server can and cannot do are said once, under "1. Write the plan, in the open" in the quick plan: all of it holds for a deep plan too, except the sizes given there (five screens, one level), which in a deep plan are what the user approved in step 5.
+
+## Planning with the user
+
+**Planning is the longest part of the work, the part that needs the most thought, and the most important part.** What is built can only be as good as what was planned: an hour saved here is paid for by a thin, forgettable result that no amount of building repairs. A plan of a few lines gives a two-minute game with nothing in it but buttons to press, or a site of five empty sections. So the plan is written to the depth a studio would write it before anyone builds: a brief, a structure, the real content, and a **storyboard** that shows every moment of the thing in order. Then the agents build exactly that.
+
+You do not hurry it, you do not shorten it to get to the building, and you do not answer for the user. Nothing is built until the user has approved every step: `set_stage` refuses until then.
+
+### How one step goes
+
+1. Think the step through for this request, using every answer given so far. Write it with `plan_step`: its `title`, its `body` (what you worked out, specific and with the reasons, in the user's language, for them to read and correct), and its `questions`.
+2. Call `wait_for_answers`, and keep calling it while it says `waiting`. The user is reading and thinking; that takes as long as it takes.
+3. When it says `answered`: an **approved** step stands. A step that was answered and **not approved** needs more: write it again with what they said, or go deeper under it (below). Then the next step.
+
+One step at a time, in order. Do not put step 5 to the user while step 4 is open: step 5 is built on the answer.
+
+**What goes in `body`.** The real thing, never a description of it: the actual sentence that is the site's promise, the actual name and want of each character, the actual numbers. Say what you assumed where the user had not said ("I took it that the player has never played such a game"). Say what you are leaving out and why. Short lines: lines starting with `- ` are shown as a list and lines starting with `## ` as a heading.
+
+**What goes in `questions`.** At least one in every step, three or four in most. Ask only what the user can answer and what changes the result: what they want, what they like, who it is for, how long, how hard, which of two directions. Give `options` where there are natural ones, your own recommendation first, and they can always write their own. Never ask about technique (libraries, files, frame rates), never ask what you could decide yourself, and never ask the same thing twice.
+
+### Going deeper: steps 4-1, 4-2, ...
+
+A step gets steps under it (`id` "4-1", "4-2", ...), each with its own body and questions, whenever one pass is not enough:
+
+- the user answered and did not approve, and what they want is more depth in one part of the step and not a rewrite of the whole;
+- an answer opens a question the step did not ask (they named a character you had not planned; they want a shop page);
+- the subject is too large for one read: a storyboard of forty panels is put to the user act by act (8-1, 8-2, 8-3), a site's content page by page;
+- you cannot write the next step without guessing at something this one left open. **Do not guess: ask, in a step under it.**
+
+There is no limit to how many. A plan that needed 10 steps and 14 steps under them is a good plan.
+
+### The steps
+
+At least these thirteen, in this order, each adapted to what is being made. The three columns say what the step means for a site or an app, for a game, and for a piece told in time (a scroll story, a 3D page, anything film-like). They follow how such things are really made: discovery, structure, content and wireframes for a site; concept, design document, script and level beats for a game; logline, treatment, script and storyboard for a film.
+
+| # | Step | A site or an app | A game | A story in time |
+|---|---|---|---|---|
+| 1 | **Purpose** | What it is for, whose problem it solves, and how anyone will know it worked (the one action a visitor should take) | Why this game: what the player should feel and remember a day later | What it has to say, and what the viewer should feel at the end |
+| 2 | **Who it is for** | The visitors: who they are, what they came for, what they know, what device, what makes them leave | The player: age, what they have played, how long they sit, how much difficulty they enjoy | The viewer and where they meet it |
+| 3 | **References** | Two or three existing things the user likes or names: what exactly to take from each (structure, tone, a detail) and what not. Take qualities, never copy a specific site or game | the same | the same |
+| 4 | **The core idea** | The one sentence the site must get across, and the tone of voice | The core loop (what the player does over and over, and why it stays interesting) and the fantasy | The logline: who wants what, and what stands in the way |
+| 5 | **Scope and length** | Every page and how deep each goes; what is left out | **Play time in minutes**, the number of places or levels, the number of endings, whether it can be saved | Running length and the number of chapters |
+| 6 | **Structure** | The sitemap and the paths through it: where each kind of visitor enters, what they do next, where they end | The whole arc: acts or worlds, what is new in each, how difficulty and tension rise and rest, how it ends | The acts and the beats in each |
+| 7 | **Content** | The real copy, section by section: headlines, paragraphs, button words, lists, prices, names | The story and its people: each character's name, look, want and voice; the script, line by line; items and what they do | The script: narration, captions, every word on screen |
+| 8 | **Storyboard** | `panels`: every section of every page in the order it is met, and every state of what can be used (empty, filled, wrong, sent) | `panels`: every beat of play in order, from the title to each ending | `panels`: every shot |
+| 9 | **Rules and systems** | What every form, filter, cart or account does, with its edge cases and its error words | The mechanics and their numbers (speeds, health, costs), winning and losing, what is kept between sessions, how the player is taught without a manual | How the scroll or the clock moves the picture; what can be touched |
+| 10 | **The look** | Palette, type, photography or illustration, density, the feeling of a page. From the user's sketches when they gave some (`list_sketches`) | Art direction: the hand it is drawn in, palette, how characters and places read at a glance, the look of the interface | The visual world: light, colour, texture, the camera's manner |
+| 11 | **Sound and motion** | What moves and when (and that nothing moves without reason); sounds if any | Music and its moods, the sound of every action, how a hit, a jump, a reward feels | Sound, music, pace of movement |
+| 12 | **Data and limits** | What is kept and for whom (`data`, `api`), and what is a stand-in: see "1. Write the plan, in the open". Say these limits to the user here, as limits | the same, and what the drawn style cannot do | the same |
+| 13 | **Building it** | How it will be split into pieces, the order, and what "done" means for each panel: what you will check by using the finished thing | the same, with how long a first play must take and what must happen in it | the same |
+
+Add steps the request needs (a shop needs a step for its catalogue; a game with a shop, one for its economy). A request that clearly has no sound still gets step 11: the user decides that it has none.
+
+### The storyboard
+
+Step 8 is where the plan becomes something that can be built, and it is the step most often made too thin. A panel is **one moment as the user meets it**: where they are, what they see, what they do and what answers, what it should feel like, the words on the screen, and for a game or a film how long it lasts.
+
+- **It covers everything, in order.** A game planned for twelve minutes has panels whose seconds add up to about twelve minutes: at least one panel for every twenty seconds of play, so forty or more. A site has a panel for every section of every page and one for every state of every form. If the panels are fewer than that, the thing will be shorter and emptier than the user was promised: write more panels, not longer ones.
+- **Each panel is specific.** "The player explores the cave" is not a panel. "The cave's second chamber: water to the knees, a dead lantern on a hook, the way on is behind a fall of stones. The player finds they can push the cart into the stones; they give way; the room floods with light from below" is.
+- **Each panel earns its place.** Say in `feels` why this moment is there: what it teaches, what it pays off, why it is not the same as the panel before. A story where every panel is "walk to a person, press a key, read a line" is the plan of a dull game: vary what the player does, give them a decision that has a cost, let something they did early matter late.
+- **The words are the real words** (`words`): the line the character says, the headline, the error text.
+- Number them in order ("1", "2", ...; "7.1" for a moment inside 7). Put a long storyboard to the user in parts, as steps 8-1, 8-2, ... by act or by page, each with its questions.
+
+The user approves the storyboard, and from then on it is the contract: every piece you hand to an agent names the panels it builds, and the agent is given those panels word for word.
+
+### When every step is approved
+
+`wait_for_answers` tells you how the plan stands (`plan_so_far`). When at least ten steps and every step under them are approved:
+
+1. Call `save_plan` with the short form of what was agreed: the summary, the screens, the features (`must` and `excluded`), the `checks` (each requirement of the request, and where in the steps it is answered), the path (below), and `data` and `api` if it has a server.
+2. Call `wait_for_work` once with `timeout_sec: 1` for anything left meanwhile, then `set_stage` with `design`, and continue with the `matryoshka:build` skill. There, every panel of the storyboard is given to a piece.
+
+In a deep plan the user decides, so the proxy is not used during planning: what would have been a decision point is a question of the step it belongs to. (The proxy still settles what comes up while the agents build.)
+
+`wait_for_answers` can also say `memo_for_you` (the user left a memo about the plan instead of answering in the step: do as it says and come back), `rest` (the user has been away a long time: stop as it says; their answer wakes you) or `finished`.
+
+## A quick plan
+
+Only when `planning` is `quick`. You write the plan alone: it is short and everything in it depends on everything else.
 
 The user may not have answered the preference questions yet. Do not wait for them. The proxy works from the request alone until they do.
 
 Once they have, every answer of `save_plan` carries `user_answers`. `feature_scope` sets the size of the plan: "only what is essential" is the fewest screens the request can be done in (one to three for a small request) and no feature the request does not ask for, "feature-rich" may add what a user of such a service would expect. If the answer comes after a plan is saved, bring the plan in line with it and save it again.
 
-## 1. Write the plan, in the open
+### 1. Write the plan, in the open
 
 Work out from the user's request:
 
@@ -45,7 +132,7 @@ Set `scene3d: true` in the plan only when the user asked for 3D in so many words
 
 Set `story: true` in the plan only when the user asked for a page whose animation follows the scroll: a scroll-driven story, scrollytelling, "scrolling moves through time", a drawn or cartoon world that moves on as the page is scrolled, one continuous animation from the top of the page to the bottom. Such an app is one long page over one drawn picture, so plan one screen with four to six chapters, and say in the summary what travels through the picture and what each chapter shows. A request that only wants animations, a landing page or a modern look is not a story: leave it out. When the user asked for 3D as well, set `scene3d` alone.
 
-Set `game: true` in the plan only when the user asked for a game to play: a platformer, a puzzle, a shooter, a tower defence, an arcade or card game, "a game where...". Such an app is one screen with the game on it, so plan one screen, and write the features as what the player can do, what stands in the way, and how the game is won and lost. Keep it small enough to finish: one level that plays well from title to ending. A site about a game, a leaderboard, or a tool for players is not a game: leave it out. The game is drawn in a simple hand (pictures made in code, or the user's own files): if the user asks for realistic characters or the look of a named game, say before planning that it will be an original game in a drawn style.
+Set `game: true` in the plan only when the user asked for a game to play: a platformer, a puzzle, a shooter, a tower defence, an arcade or card game, "a game where...". Such an app is one screen with the game on it, so plan one screen, and write the features as what the player can do, what stands in the way, and how the game is won and lost. Keep it small enough to finish: one level that plays well from title to ending. (That is the size of a quick plan. In a deep plan the game is as long as the user approved in step 5, and its storyboard covers all of it.) A site about a game, a leaderboard, or a tool for players is not a game: leave it out. The game is drawn in a simple hand (pictures made in code, or the user's own files): if the user asks for realistic characters or the look of a named game, say before planning that it will be an original game in a drawn style.
 
 The server runs on the user's computer only, with a SQLite file. So:
 
@@ -55,7 +142,7 @@ The server runs on the user's computer only, with a SQLite file. So:
 
 An app that only keeps one person's things on one device (a to-do list, a calculator, a diary) needs no server: leave `data` and `api` out, and it stores what it needs in the browser.
 
-## 2. Let the proxy settle the decision points
+### 2. Let the proxy settle the decision points
 
 A decision point is a place where reasonable users would choose differently and the choice changes what gets built. Four at most.
 
@@ -70,7 +157,7 @@ Do not settle such a point silently. When you are about to list something under 
 
 Update the plan to match and call `save_plan`.
 
-## 3. Go on
+### 3. Go on
 
 Do not wait for approval. Call `wait_for_work` once with `timeout_sec: 1` to pick up anything the user left while you were planning (`tasks_for_you`: apply, `save_plan`, `resolve_task` with `agent: 0`). Then call `set_stage` with `design` and continue with the `matryoshka:build` skill.
 

@@ -71,7 +71,7 @@ beforeAll(async () => {
       args: [bundle],
       env: {
         ...(process.env as Record<string, string>),
-        MATRYOSHKA_PROJECT_DIR: dir,
+        MATRYOSHKA_PROJECT_DIR: dir, MATRYOSHKA_PLANNING: 'quick',
         MATRYOSHKA_NO_OPEN: '1',
         // The app's packages and dev server have a file of their own (preview-e2e.test.ts).
         MATRYOSHKA_PREVIEW: 'off',
@@ -99,7 +99,7 @@ describe('one project, end to end', () => {
     expect(tools.map((t) => t.name).sort()).toEqual(
       [
         'add_pieces', 'finish_piece', 'get_decisions', 'get_state', 'join', 'list_sketches', 'make_art', 'next_task', 'open_decisions', 'pass_task', 'read_decisions',
-        'report', 'resolve_task', 'save_plan', 'set_stage', 'start_project', 'submit_choices', 'wait_for_work',
+        'plan_step', 'report', 'resolve_task', 'save_plan', 'set_stage', 'start_project', 'submit_choices', 'wait_for_answers', 'wait_for_work',
       ].sort(),
     );
   });
@@ -495,7 +495,7 @@ describe('one project, end to end', () => {
       new StdioClientTransport({
         command: process.execPath,
         args: [bundle],
-        env: { ...(process.env as Record<string, string>), MATRYOSHKA_PROJECT_DIR: dir, MATRYOSHKA_NO_OPEN: '1', MATRYOSHKA_CAPTURE: 'off' },
+        env: { ...(process.env as Record<string, string>), MATRYOSHKA_PROJECT_DIR: dir, MATRYOSHKA_PLANNING: 'quick', MATRYOSHKA_NO_OPEN: '1', MATRYOSHKA_CAPTURE: 'off' },
       }),
     );
     for (let i = 0; i < 50 && !fs.existsSync(file); i++) await new Promise((r) => setTimeout(r, 100));

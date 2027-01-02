@@ -58,6 +58,9 @@ let everConnected = false;
 let refused = false;
 let lostAt = 0;
 const ui = {
+  /** What the user is writing on the steps of the plan, before it is sent: step id -> question id (or "note") -> text. */
+  brief: {},
+  briefSeen: 0,
   tab: null,
   tabChosen: false,
   /** The record tab: what the server last said, and whether it is being asked. */
@@ -350,7 +353,15 @@ function renderPreview(numbers) {
     ui.tabChosen = false;
   }
 
-  const label = { start: T('시작 질문'), plan: T('기획서'), pieces: T('조각'), api: 'API', record: T('기록') };
+  // A fifth time: to the plan, each time the Worker puts a step of it to me.
+  const rounds = (state.brief ?? []).reduce((n, x) => n + x.round, 0);
+  if (rounds > ui.briefSeen) {
+    const first = ui.briefSeen === 0 && !document.hidden;
+    ui.briefSeen = rounds;
+    if (tabs.includes('plan') && ui.tab !== 'app' && (ui.tab !== 'start' || state.profile || first)) ui.tab = 'plan';
+  }
+  const asked = planning() ? (state.brief ?? []).filter((x) => x.status === 'asked').length : 0;
+  const label = { start: T('시작 질문'), plan: asked ? T('기획서 · 답할 것 {n}', { n: asked }) : T('기획서'), pieces: T('조각'), api: 'API', record: T('기록') };
   setHtml($('tabs'), tabs
     .flatMap((id) => {
       if (id === 'app') {
@@ -384,7 +395,10 @@ function renderPreview(numbers) {
   let st;
   if (state.finished) st = T('완료|상태');
   else if (state.resting) st = T('쉬는 중');
-  else if (planning()) st = state.profile ? T('기획서 쓰는 중') : T('기획서 쓰는 중 · 답하지 않아도 진행합니다');
+  else if (planning() && state.settings.planning === 'deep') {
+    const asked = (state.brief ?? []).filter((x) => x.status === 'asked').length;
+    st = asked ? T('기획 중 · 답을 기다립니다') : T('기획 중 · 다음 단계를 쓰고 있습니다');
+  } else if (planning()) st = state.profile ? T('기획서 쓰는 중') : T('기획서 쓰는 중 · 답하지 않아도 진행합니다');
   else if (state.stage === 'done') st = working ? T('메모를 반영하는 중') : T('다 만들었습니다');
   else st = mine.length && done === mine.length ? T('다듬는 중') : T('{stage} 중', { stage: STAGE_NAMES[state.stage] });
   const stagesWithPieces = ['design', 'develop'].filter((s) => state.pieces.some((p) => p.stage === s));
@@ -407,7 +421,7 @@ function renderPreview(numbers) {
     if (!ui.record.data && !ui.record.loading) loadRecord();
     else refreshRecord();
   }
-  setHtml(body, ui.tab === 'start' ? startSheet() : ui.tab === 'plan' ? planSheet(numbers) : ui.tab === 'record' ? recordSheet() : ui.tab === 'api' ? apiSheet() : boardSheet(numbers, stage));
+  if (setHtml(body, ui.tab === 'start' ? startSheet() : ui.tab === 'plan' ? planSheet(numbers) : ui.tab === 'record' ? recordSheet() : ui.tab === 'api' ? apiSheet() : boardSheet(numbers, stage)) && ui.tab === 'plan') fillBrief();
   if (changedTab) body.scrollTop = 0;
 }
 
@@ -423,7 +437,12 @@ function boardStage() {
 
 function startSheet() {
   const count = state.settings.agents;
-  return `<div class="doc"><div class="doc-h"><h1>${T('작업은 이미 시작됐습니다')}</h1><p>${T('세 가지를 알려 주시면 대리인이 그 기준으로 고릅니다. 답하지 않아도 진행합니다.')}</p></div>
+  const deep = state.settings.planning === 'deep';
+  const how = planning()
+    ? `<section class="sec"><h3>${T('기획 방식')}</h3><div class="q"><b id="q-planning">${T('기획을 어떻게 할까요?')}</b><div class="choice" role="group" aria-labelledby="q-planning"><button type="button" data-planning="deep" aria-pressed="${deep}">${T('단계별로 함께 (깊게)')}</button><button type="button" data-planning="quick" aria-pressed="${!deep}">${T('작업자가 혼자 (빠르게)')}</button></div><small>${deep ? T('기획이 가장 오래 걸리고 가장 중요한 작업입니다. 열 단계 이상을 하나씩 쓰고, 묻고, 승인받은 뒤에야 만들기 시작합니다.') : T('작업자가 짧은 기획을 혼자 쓰고 바로 만들기 시작합니다. 결정은 대리인이 대신합니다.')}</small></div></section>`
+    : '';
+  return `<div class="doc"><div class="doc-h"><h1>${deep ? T('기획부터 함께 합니다') : T('작업은 이미 시작됐습니다')}</h1><p>${deep ? T('기획서 탭에 단계가 하나씩 올라옵니다. 읽고, 답하고, 승인해 주세요. 아래 세 가지는 만들 때의 기준입니다.') : T('세 가지를 알려 주시면 대리인이 그 기준으로 고릅니다. 답하지 않아도 진행합니다.')}</p></div>
+    ${how}
     ${QUESTIONS.map((q, i) => `<section class="sec"><h3>${T('질문 {n}', { n: i + 1 })}</h3><div class="q"><b id="q-${q.key}">${q.title}</b><div class="choice" role="group" aria-labelledby="q-${q.key}">${[...q.options, ['auto', T('알아서')]]
       .map(([value, text]) => `<button type="button" data-q="${q.key}" data-v="${value}" aria-pressed="${ui.answers[q.key] === value}">${text}</button>`)
       .join('')}</div><small>${q.use}</small></div></section>`).join('')}
@@ -438,10 +457,81 @@ function planMarks(label, numbers) {
     .map((t) => `<i class="no${t.status === 'done' ? ' done' : ''}" title="${T('메모 {n}', { n: numbers.get(t.id) })}">${numbers.get(t.id)}</i>${t.status === 'done' ? '' : `<span class="new">${T('메모 {n}', { n: numbers.get(t.id) })} ${t.status === 'working' ? T('반영 중') : T('기다리는 중')}</span>`}`)
     .join('');
 }
+/** A step's text as the Worker wrote it: "## " lines are headings, "- " lines a list, the rest paragraphs. */
+function briefBody(text) {
+  const out = [];
+  let list = [];
+  const flush = () => { if (list.length) out.push(`<ul>${list.map((x) => `<li>${esc(x)}</li>`).join('')}</ul>`); list = []; };
+  for (const raw of String(text).split('\n')) {
+    const line = raw.trim();
+    if (line.startsWith('- ')) { list.push(line.slice(2)); continue; }
+    flush();
+    if (!line) continue;
+    out.push(line.startsWith('## ') ? `<h4>${esc(line.slice(3))}</h4>` : `<p>${esc(line)}</p>`);
+  }
+  flush();
+  return out.join('');
+}
+function briefPanels(panels) {
+  if (!panels.length) return '';
+  const long = panels.some((p) => p.seconds);
+  return `<div class="bf-pn"><table><thead><tr><th>#</th><th>${T('어디')}</th><th>${T('보이는 것')}</th><th>${T('하는 것')}</th><th>${T('느낌과 글')}</th>${long ? `<th>${T('길이')}</th>` : ''}</tr></thead><tbody>${panels
+    .map((p) => `<tr><td class="n">${esc(p.n)}</td><td>${esc(p.where)}</td><td>${esc(p.sees)}</td><td>${esc(p.does)}</td><td>${p.feels ? esc(p.feels) : ''}${p.words ? `<q>${esc(p.words)}</q>` : ''}</td>${long ? `<td class="n">${p.seconds ? T('{n}초', { n: p.seconds }) : ''}</td>` : ''}</tr>`)
+    .join('')}</tbody></table></div>`;
+}
+/** The deep plan: its steps in order, each with what the Worker asks and a place to answer. */
+function briefSheet() {
+  const steps = state.brief ?? [];
+  const open = planning();
+  const tops = steps.filter((x) => !x.id.includes('-'));
+  const approved = steps.filter((x) => x.status === 'approved').length;
+  const secs = steps.reduce((n, x) => n + x.panels.reduce((m, p) => m + (p.seconds || 0), 0), 0);
+  const panels = steps.reduce((n, x) => n + x.panels.length, 0);
+  const head = `<div class="doc-h"><h1>${T('기획')}</h1><p>${T('기획이 가장 오래 걸리고 가장 중요한 작업입니다. 단계마다 읽고, 답하고, 승인해 주세요. 열 단계 이상이 모두 승인돼야 만들기 시작합니다.')}</p><p class="bf-sum">${T('단계 {n}', { n: tops.length })} · ${T('승인 {n}', { n: `${approved}/${steps.length}` })}${panels ? ` · ${T('콘티 {n}컷', { n: panels })}` : ''}${secs ? ` · ${T('{n}분 분량', { n: Math.round(secs / 6) / 10 })}` : ''}</p></div>`;
+  const one = (x) => {
+    const sub = x.id.includes('-');
+    const mine = open && x.status !== 'approved';
+    const word = x.status === 'approved' ? T('승인함') : x.status === 'answered' ? T('답함 · 작업자가 다시 쓰는 중') : T('답을 기다립니다');
+    const draft = ui.brief[x.id] ?? {};
+    const qs = x.questions
+      .map((q) => {
+        if (!mine) return `<div class="bf-q"><b>${esc(q.text)}</b><p class="bf-a">${q.answer ? esc(q.answer) : `<i>${T('답하지 않음')}</i>`}</p></div>`;
+        const now = draft[q.id] ?? q.answer ?? '';
+        const opts = (q.options ?? []).map((o) => `<button type="button" data-bf-step="${esc(x.id)}" data-bf-q="${esc(q.id)}" data-bf-opt="${esc(o)}" aria-pressed="${now === o}">${esc(o)}</button>`).join('');
+        return `<div class="bf-q"><b id="bfl-${esc(x.id)}-${esc(q.id)}">${esc(q.text)}</b>${opts ? `<div class="choice" role="group" aria-labelledby="bfl-${esc(x.id)}-${esc(q.id)}">${opts}</div>` : ''}<textarea id="bf-${esc(x.id)}-${esc(q.id)}" data-bf-step="${esc(x.id)}" data-bf-q="${esc(q.id)}" rows="2" aria-labelledby="bfl-${esc(x.id)}-${esc(q.id)}" placeholder="${esc(opts ? T('직접 쓰기') : T('답을 써 주세요'))}"></textarea></div>`;
+      })
+      .join('');
+    const note = mine
+      ? `<div class="bf-q"><b id="bfl-${esc(x.id)}-note">${T('이 단계에 더 하고 싶은 말')}</b><textarea id="bf-${esc(x.id)}-note" data-bf-step="${esc(x.id)}" data-bf-q="note" rows="2" aria-labelledby="bfl-${esc(x.id)}-note" placeholder="${esc(T('고칠 곳, 빠진 것, 더 깊게 다뤘으면 하는 것'))}"></textarea></div><div class="go"><button type="button" class="ok" data-bf-send="${esc(x.id)}" data-bf-approve="1">${T('이 단계 승인')}</button><button type="button" class="tb" data-bf-send="${esc(x.id)}">${T('승인하지 않고 답만 보내기')}</button></div>`
+      : x.note
+        ? `<div class="bf-q"><b>${T('내가 남긴 말')}</b><p class="bf-a">${esc(x.note)}</p></div>`
+        : '';
+    return `<section class="sec bf s-${x.status}${sub ? ' sub' : ''}" data-step="${esc(x.id)}"><h3>${T('단계 {n}', { n: esc(x.id) })}<small>${word}</small></h3><div><h2>${esc(x.title)}</h2><div class="bf-b">${briefBody(x.body)}</div>${briefPanels(x.panels)}${qs}${note}</div></section>`;
+  };
+  const writing = open && !state.finished && !state.resting && !steps.some((x) => x.status === 'asked') ? `<section class="sec"><h3></h3><div><p class="writing">${T('작업자가 다음 단계를 쓰는 중')}</p></div></section>` : '';
+  return `${head}${steps.map(one).join('')}${writing}`;
+}
+/** What the user was writing is put back after the sheet is drawn again. */
+function fillBrief() {
+  for (const el of document.querySelectorAll('#body textarea[data-bf-step]')) {
+    const text = ui.brief[el.dataset.bfStep]?.[el.dataset.bfQ];
+    if (text !== undefined && el.value !== text) el.value = text;
+    else if (text === undefined && el.dataset.bfQ !== 'note') {
+      const q = (state.brief ?? []).find((x) => x.id === el.dataset.bfStep)?.questions.find((o) => o.id === el.dataset.bfQ);
+      if (q?.answer && !(q.options ?? []).includes(q.answer)) el.value = q.answer;
+    }
+  }
+}
 function planSheet(numbers) {
   const plan = state.plan;
   const writing = planning() && !state.finished && !state.resting ? `<p class="writing">${T('작업자가 쓰는 중')}</p>` : '';
+  const brief = state.settings.planning === 'deep' || (state.brief ?? []).length ? briefSheet() : '';
+  if (brief && !plan) return `<div class="doc">${brief}</div>`;
+  if (brief) return `<div class="doc">${brief}<section class="sec bf-end"><h3></h3><div><h2>${T('기획 요약')}</h2></div></section>${planSummary(plan, numbers, writing)}</div>`;
   if (!plan) return `<div class="doc"><section class="sec"><h3>${T('한 줄 정의')}</h3><div>${writing || `<p class="writing">${T('기획서가 없습니다')}</p>`}</div></section></div>`;
+  return `<div class="doc">${planSummary(plan, numbers, writing)}</div>`;
+}
+function planSummary(plan, numbers, writing) {
   const row = (group, text, i) => {
     const label = `${T('기획서')} › ${group} › ${text}`.slice(0, 120);
     const picked = ui.target?.label === label;
@@ -452,13 +542,13 @@ function planSheet(numbers) {
   const must = plan.features.filter((f) => f.status === 'must').map((f) => f.label);
   const out = plan.features.filter((f) => f.status === 'excluded').map((f) => f.label);
   const checks = plan.checks.map((c) => `<dt>“${esc(c.quote)}”</dt><dd>${esc(c.reflectedAs)}</dd>`).join('');
-  return `<div class="doc">
+  return `
     <section class="sec"><h3>${T('한 줄 정의')}</h3><div>${plan.summary ? `<p class="sum">${esc(plan.summary)}</p>` : writing}</div></section>
     <section class="sec"><h3>${T('만드는 틀')}</h3><div><p class="kit">${plan.scene3d ? T('3D 장면 키트') : plan.story ? T('스크롤 이야기 키트') : plan.game ? T('게임 키트') : T('일반 앱 (키트 없음)')}${(plan.api ?? []).length ? ` · ${T('서버 포함')}` : ''}</p></div></section>
     ${list(T('화면'), T('화면'), plan.screens)}${list(T('넣을 것'), T('넣을 것'), must)}${list(T('이번에는 뺄 것'), T('이번에는 뺄 것'), out, ' out')}
     ${list(T('저장하는 것'), T('저장하는 것'), plan.data ?? [])}${list('API', 'API', (plan.api ?? []).map((r) => `${r.method} ${r.path} · ${r.what}`), ' api')}
     ${checks || writing ? `<section class="sec"><h3>${T('요청 대조')}<small>${T('요청의 말 → 기획')}</small></h3><div>${checks ? `<dl class="chk">${checks}</dl>` : ''}${checks ? '' : writing}</div></section>` : ''}
-    ${checks && writing ? `<section class="sec"><h3></h3><div>${writing}</div></section>` : ''}</div>`;
+    ${checks && writing ? `<section class="sec"><h3></h3><div>${writing}</div></section>` : ''}`;
 }
 
 function boardSheet(numbers, stage) {
@@ -789,7 +879,8 @@ function renderTimeline(numbers) {
       if (n === 0) {
         const task = state.tasks.find((t) => t.status === 'working' && t.agent === 0);
         const open = state.spans.findLast((s) => s.agent === 0 && s.to === null);
-        const st = task ? (task.kind === 'memo' ? T('메모 {n} 반영하는 중', { n: numbers.get(task.id) }) : T('바뀐 결정대로 고치는 중')) : state.plan ? T('기획서를 고쳐 쓰는 중') : T('기획서를 쓰는 중');
+        const asked = state.settings.planning === 'deep' && (state.brief ?? []).some((x) => x.status === 'asked');
+        const st = task ? (task.kind === 'memo' ? T('메모 {n} 반영하는 중', { n: numbers.get(task.id) }) : T('바뀐 결정대로 고치는 중')) : asked ? T('기획 단계의 답을 기다리는 중') : state.plan ? T('기획서를 고쳐 쓰는 중') : T('기획서를 쓰는 중');
         const saves = state.spans.filter((s) => s.agent === 0 && s.kind === 'plan').reduce((sum, s) => sum + s.edits.length, 0);
         return `<button type="button" class="ag lead-row${task ? ' is-memo' : ''}${open ? '' : ' is-idle'}" data-a="0"><i class="sw"></i><span class="nn">00</span><span class="nm">${T('작업자')}</span><span class="st">${open ? st : state.stage === 'start' ? T('시작하는 중') : plans ? T('쉬는 중') : T('끝냈습니다')}</span><span class="pg">${plans && saves ? T('저장 {n}', { n: saves }) : ''}</span></button>`;
       }
@@ -903,6 +994,9 @@ function feedWords(item, numbers) {
       return { head: T('요청|처음'), line: d.text };
     case 'stage':
       return { line: (d.stage === 'done' ? T('모든 조각을 다 만들었습니다. 메모는 계속 받습니다.') : T('{stage} 단계를 시작합니다.', { stage: STAGE_NAMES[d.stage] })) + extra };
+    case 'brief':
+      if (item.who === 'user') return { head: T('기획 {n}단계', { n: d.step }), line: (d.approved ? T('‘{title}’ 단계를 승인했습니다.', { title: d.title }) : T('‘{title}’ 단계에 답했습니다. 더 다듬어 주세요.', { title: d.title })) + extra };
+      return { line: d.round > 1 ? T('기획 {n}단계 ‘{title}’을 다시 썼습니다. 확인해 주세요.', { n: d.step, title: d.title }) : T('기획 {n}단계 ‘{title}’을 썼습니다. 읽고 답해 주세요.', { n: d.step, title: d.title }) };
     case 'split':
       return { line: T('‘{screen}’ 화면을 조각 {n}개로 나눴습니다.', { screen: d.screen, n: d.pieces.length }) + extra, sub: d.pieces.join(' · ') };
     case 'say':
@@ -2416,6 +2510,10 @@ $('composer').addEventListener('submit', (event) => {
   );
 });
 
+document.addEventListener('input', (event) => {
+  const el = event.target;
+  if (el instanceof HTMLTextAreaElement && el.dataset.bfStep) (ui.brief[el.dataset.bfStep] ??= {})[el.dataset.bfQ] = el.value;
+});
 document.addEventListener('click', (event) => {
   const el = event.target.closest('button');
   if (!el || !state) return;
@@ -2500,6 +2598,18 @@ document.addEventListener('click', (event) => {
   } else if (el.id === 'dmore') {
     ui.allDecisions = !ui.allDecisions;
     render();
+  } else if (d.planning) {
+    act(post('/api/settings', { planning: d.planning }));
+  } else if (d.bfOpt !== undefined) {
+    (ui.brief[d.bfStep] ??= {})[d.bfQ] = d.bfOpt;
+    render();
+    fillBrief();
+  } else if (d.bfSend) {
+    const step = (state.brief ?? []).find((x) => x.id === d.bfSend);
+    const draft = ui.brief[d.bfSend] ?? {};
+    const answers = {};
+    for (const q of step?.questions ?? []) if ((draft[q.id] ?? '').trim()) answers[q.id] = draft[q.id].trim();
+    act(post('/api/brief', { step: d.bfSend, answers, note: draft.note ?? '', approve: d.bfApprove === '1' }).then(() => { delete ui.brief[d.bfSend]; }));
   } else if (d.q) {
     ui.answers[d.q] = d.v;
     render();

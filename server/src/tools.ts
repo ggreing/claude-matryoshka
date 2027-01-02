@@ -5,7 +5,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { Project, ProjectError, referenceView, type NextWork } from './store.js';
 import { gist, type Trace } from './trace.js';
-import { MAX_AGENTS, type Decision, type Piece, type Task } from './types.js';
+import { MAX_AGENTS, MIN_BRIEF_STEPS, type Decision, type Piece, type Task } from './types.js';
 
 export interface ToolContext {
   project: Project;
@@ -207,7 +207,7 @@ function forAsker(d: Decision) {
 }
 
 function pieceView(p: Piece) {
-  return { id: p.id, stage: p.stage, screen: p.screen, name: p.name, file: p.file, brief: p.brief, status: p.status, agent: p.agent };
+  return { id: p.id, stage: p.stage, screen: p.screen, name: p.name, file: p.file, brief: p.brief, status: p.status, agent: p.agent, ...(p.panels?.length ? { panels: p.panels } : {}) };
 }
 
 /** The element the user pressed to leave a memo, for the agent that has to find it in the file. */
@@ -399,7 +399,20 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
         // On resume a tab is usually still open: do not pile up new ones.
         if ((await ctx.uiClients()) === 0) ctx.openBrowser(url);
         const s = project.snapshot();
-        return { resumed, workspace: url, stage: s.stage, request: s.request, agents: s.settings.agents, profile: s.profile };
+        const deep = project.deep();
+        return {
+          resumed,
+          workspace: url,
+          stage: s.stage,
+          request: s.request,
+          agents: s.settings.agents,
+          profile: s.profile,
+          planning: deep ? 'deep' : 'quick',
+          planning_says: deep
+            ? `The plan is made step by step with the user: at least ${MIN_BRIEF_STEPS} steps, each written with plan_step, asked about and approved by them, before anything is built. It is the longest and the most important part of the work. Follow "Planning with the user" in the planning skill.`
+            : 'The user chose a quick plan: write it alone and go on, as "A quick plan" in the planning skill says.',
+          ...(deep && resumed ? { plan_steps: (s.brief ?? []).map((x) => ({ id: x.id, title: x.title, status: x.status })) } : {}),
+        };
       }),
   );
 
@@ -419,6 +432,8 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
           agents: s.settings.agents,
           paused: s.paused,
           plan: s.plan,
+          planning: project.deep() ? 'deep' : 'quick',
+          plan_steps: s.brief ?? [],
           shared_instructions: s.briefs,
           pieces: s.pieces.map(pieceView),
           open_tasks: s.tasks.filter((t) => t.status !== 'done').map((t) => ({ ...taskView(t), status: t.status, for: t.for, agent: t.agent })),
@@ -498,6 +513,105 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
   );
 
   server.registerTool(
+    'plan_step',
+    {
+      description:
+        `WORKER, planning stage, deep plan. Write one step of the plan down and put it to the user: what you worked out (the step's part of the planning document), what you ask them, and for a storyboard step its panels. The user reads it in the workspace, answers, and approves it or asks for more. Then call wait_for_answers. A step written again replaces the one before and is asked again. Number the steps "1", "2", ...; a step that needs more depth gets steps "4-1", "4-2" under it. Nothing is built until at least ${MIN_BRIEF_STEPS} steps, and every step under them, are approved.`,
+      inputSchema: {
+        id: z.string().describe('"1" to "99", or "4-1" for a step that goes deeper into step 4.'),
+        title: z.string().max(80).describe("The step's name, in the user's language."),
+        body: z.string().max(12000).describe("What you worked out in this step, written for the user to read and correct, in their language: specific, with the reasons. Plain text; short lines starting with \"- \" are shown as a list, lines starting with \"## \" as a heading."),
+        questions: z
+          .array(
+            z.object({
+              id: z.string().optional(),
+              text: z.string().describe('One thing only the user can say: a question a non-developer can answer.'),
+              options: z.array(z.string()).max(6).optional().describe('Ready answers to pick from, when there are natural ones. The user can always write their own.'),
+            }),
+          )
+          .min(1)
+          .max(8),
+        panels: z
+          .array(
+            z.object({
+              n: z.string().describe('"1", "2", ... in the order they are met; "3.1" for a moment inside panel 3.'),
+              where: z.string().describe('The screen, the place or the chapter.'),
+              sees: z.string().describe('What is on the screen: the layout, the things, the light.'),
+              does: z.string().describe('What the user or the player does here, and what answers it.'),
+              feels: z.string().optional().describe('What it should feel like, and why this moment is there.'),
+              words: z.string().optional().describe('The words on it: the copy, the lines of talk, the caption. The real words, not a description of them.'),
+              seconds: z.number().min(0).max(3600).optional().describe('How long it lasts, for a game or a film.'),
+            }),
+          )
+          .max(80)
+          .optional()
+          .describe('The storyboard panels written in this step. Later the pieces name the panels they build.'),
+      },
+    },
+    (input) =>
+      run(() => {
+        const step = project.putBriefStep(input);
+        const open = project.briefOpen();
+        return {
+          ok: true,
+          step: { id: step.id, title: step.title, round: step.round, questions: step.questions.length, panels: step.panels.length },
+          plan_so_far: open,
+          next: 'The user is reading it. Call wait_for_answers, and keep calling it until they answer: do not go on to the next step before this one is approved, and do not answer for them.',
+        };
+      }),
+  );
+
+  server.registerTool(
+    'wait_for_answers',
+    {
+      description:
+        'WORKER, planning stage, deep plan. Wait for what the user says about the steps you put to them. It blocks until they answer or approve a step, or until the time is up; call it again then. The user is thinking: planning takes as long as it takes.',
+      inputSchema: { timeout_sec: timeoutSec },
+    },
+    ({ timeout_sec }, extra) =>
+      run(async () => {
+        // Being here is being at work: a rest ends, and the waker has someone to wake later.
+        const mine = () => project.snapshot().tasks.some((t) => t.for === 'worker' && t.status === 'waiting');
+        if (!project.briefHasNews() && !mine()) await project.waitFor(() => project.briefHasNews() || mine() || project.snapshot().finished, waitMs(timeout_sec), extra.signal);
+        project.workerAtPlan();
+        if (mine() && !project.briefHasNews()) {
+          return { status: 'memo_for_you', instructions: 'The user left a memo about the plan while you waited. Call wait_for_work with timeout_sec 1, do what it gives you (a memo about the plan is usually a step to write again with plan_step), resolve it, then call wait_for_answers again.' };
+        }
+        const said = project.takeBriefNews();
+        const open = project.briefOpen();
+        if (said.length === 0) {
+          if (project.snapshot().finished) return { status: 'finished', instructions: 'The user pressed finish. Tell them in one line that the plan is kept as far as it got, and stop.' };
+          idleSince ??= now();
+          if (now() - idleSince >= ctx.restAfterSec * 1000) {
+            idleSince = null;
+            project.rest();
+            return { status: 'rest', instructions: 'The user has been away for a while. Stop here. Tell them in one line that the plan waits for their answer in the workspace, and that answering there (or typing anything here) continues it.' };
+          }
+          return {
+            status: 'waiting',
+            plan_so_far: open,
+            instructions: 'The user has not answered yet. Call wait_for_answers again. Do not answer for them, do not start building, and do not end your turn: the plan is theirs to approve.',
+          };
+        }
+        idleSince = null;
+        return {
+          status: 'answered',
+          steps: said.map((x) => ({
+            id: x.id,
+            title: x.title,
+            approved: x.status === 'approved',
+            answers: x.questions.map((q) => ({ question: q.text, answer: q.answer ?? '(not answered: decide it the way that fits what they said elsewhere, and say in the next step what you assumed)' })),
+            ...(x.note ? { the_user_wrote: x.note } : {}),
+          })),
+          plan_so_far: open,
+          instructions:
+            'For each step: approved means it stands, with its answers taken in; carry them into every later step and into save_plan. Not approved means the user wants more: write the step again with plan_step, or when the step itself is right but not deep enough, go deeper in steps under it ("4-1", "4-2"), each with its own questions. ' +
+            `When at least ${MIN_BRIEF_STEPS} steps and every step under them are approved, save the plan and call set_stage with design.`,
+        };
+      }),
+  );
+
+  server.registerTool(
     'set_stage',
     {
       description: 'WORKER. Move to the next stage: planning, design, develop, then done. Stages do not wait for approval.',
@@ -566,6 +680,7 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
               name: z.string().describe("A short name a non-developer understands, in the user's language."),
               file: z.string().describe('The one file this piece owns, relative to the project folder.'),
               brief: z.string().describe('What to build in that file: content, layout, behaviour. The agent sees only this and the shared instructions.'),
+              panels: z.array(z.string()).optional().describe('The storyboard panels this piece builds, by number ("3", "3.2"). The agent is given them word for word. With a deep plan, every panel belongs to some piece.'),
             }),
           )
           .min(1),
@@ -580,11 +695,16 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
       run(() => {
         const created = project.addPieces(stage, screen, pieces, { shared: shared_instructions, note });
         const list = created.map((p) => ({ id: p.id, name: p.name, file: p.file }));
+        // What was planned is what is built: the panels nobody builds yet are said each time.
+        const built = new Set(project.snapshot().pieces.flatMap((p) => p.panels ?? []));
+        const left = project.panels().map((p) => p.n).filter((n) => !built.has(n));
+        const owed = left.length > 0 ? { panels_no_piece_builds_yet: left, panels_say: 'Every panel of the storyboard is built by some piece of the design or the develop stage. Give these to pieces before the stage is called done.' } : {};
         // The agents for this screen go now: they build it while the Worker writes the next one down.
         const spawn = project.spawnNow();
-        if (!spawn) return { pieces: list, next: 'Register the next screen of this stage with add_pieces, if there is one. When every screen is registered, call wait_for_work.' };
+        if (!spawn) return { pieces: list, ...owed, next: 'Register the next screen of this stage with add_pieces, if there is one. When every screen is registered, call wait_for_work.' };
         return {
           pieces: list,
+          ...owed,
           status: 'start_agents',
           agents: spawn.agents,
           next:
@@ -654,6 +774,11 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
         if (extra.signal.aborted) return { status: 'waiting' };
         work = project.workerWork();
         if (work) return shape(work);
+        // Woken from a rest by the user's word on a step of the plan: back to the planning.
+        if (project.snapshot().stage === 'planning' && project.deep() && project.briefHasNews()) {
+          idleSince = null;
+          return { status: 'plan_answers', instructions: 'The user answered a step of the plan. Call wait_for_answers now and go on with the planning from there.' };
+        }
 
         if (project.busy()) idleSince = null;
         else {
@@ -705,7 +830,15 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
       description: 'AGENT. Get your next work: a user memo, a piece to build, or a piece to polish. Call it after join and after finishing each thing.',
       inputSchema: { agent: agentNo },
     },
-    ({ agent }) => run(() => workView(project.nextTask(agent))),
+    ({ agent }) =>
+      run(() => {
+        const work = project.nextTask(agent);
+        const view = workView(work);
+        // The piece's part of the storyboard, word for word: what the user approved is what is built.
+        const numbers = work.kind === 'piece' || work.kind === 'polish' ? (work.piece.panels ?? []) : [];
+        if (numbers.length === 0) return view;
+        return { ...view, storyboard: project.panels(numbers), storyboard_says: 'These panels are the part of the plan this piece builds, as the user approved them. Build what they say: what is seen, what is done, the words, the feeling and the length. Your brief says how; where the two differ, the panels win.' };
+      }),
   );
 
   server.registerTool(

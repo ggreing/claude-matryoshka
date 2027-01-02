@@ -26,6 +26,68 @@ export interface Settings {
   agents: number;
   /** Off by default: an unsure decision is applied and shown, and nothing waits for the user. */
   stopOnLowConfidence: boolean;
+  /**
+   * How the plan is made. `deep`: step by step with the user, each step written down, asked about
+   * and approved before anything is built. `quick`: the Worker writes a short plan alone and goes on.
+   * Absent in projects from before: quick.
+   */
+  planning?: Planning;
+}
+
+export type Planning = 'deep' | 'quick';
+/** A deep plan has at least this many steps, each approved by the user. */
+export const MIN_BRIEF_STEPS = 10;
+
+/** One thing a step of the plan asks the user. */
+export interface BriefQuestion {
+  id: string;
+  text: string;
+  /** Ready answers to pick from. The user may always write their own instead. */
+  options?: string[];
+  answer: string | null;
+}
+
+/**
+ * One panel of the storyboard: a moment of the app as the user meets it. A page's section, a
+ * beat of a game's story, a shot of a scene. Pieces name the panels they build.
+ */
+export interface Panel {
+  /** "3" or "3.2": the order they are met in. */
+  n: string;
+  /** The screen, the place or the chapter it belongs to. */
+  where: string;
+  /** What is on the screen. */
+  sees: string;
+  /** What the user or the player does, and what answers it. */
+  does: string;
+  /** What it should feel like, and why it is there. */
+  feels?: string;
+  /** The words on it: copy, a line of talk, a caption. */
+  words?: string;
+  /** How long it lasts, where that matters (a game, a film). */
+  seconds?: number;
+}
+
+export type BriefStatus = 'asked' | 'answered' | 'approved';
+
+/** One step of a deep plan: what the Worker worked out, what it asks, and what the user said. */
+export interface BriefStep {
+  /** "4", or "4-1" for a step that goes deeper into step 4. */
+  id: string;
+  title: string;
+  /** The step's part of the planning document. */
+  body: string;
+  questions: BriefQuestion[];
+  panels: Panel[];
+  status: BriefStatus;
+  /** What the user wrote about the step as a whole. */
+  note: string | null;
+  /** How many times it has been put to the user. */
+  round: number;
+  /** The user's last word on it has not been handed to the Worker yet. */
+  fresh: boolean;
+  askedAt: string;
+  answeredAt: string | null;
 }
 
 export interface DecisionOption {
@@ -143,6 +205,8 @@ export interface Piece {
   edits: number;
   lastEditAt: string | null;
   summary: string | null;
+  /** The storyboard panels this piece builds, by number. */
+  panels?: string[];
   createdAt: string;
   doneAt: string | null;
 }
@@ -292,6 +356,7 @@ export type FeedKind =
   | 'request'
   | 'stage'
   | 'split'
+  | 'brief'
   | 'say'
   | 'ask'
   | 'memo'
@@ -356,6 +421,8 @@ export interface ProjectState {
   /** The Worker stopped waiting after a long idle time. A terminal input wakes it. */
   resting: boolean;
   plan: Plan | null;
+  /** The steps of a deep plan, in the order they were written. Absent: the plan was made quickly. */
+  brief?: BriefStep[];
   /** Shared instructions per build stage (tokens, conventions), handed to every agent. */
   briefs: Partial<Record<BuildStage, string>>;
   pieces: Piece[];

@@ -40963,6 +40963,7 @@ import path2 from "node:path";
 var MIN_AGENTS = 1;
 var MAX_AGENTS = 20;
 var DEFAULT_AGENTS = 10;
+var MIN_BRIEF_STEPS = 10;
 var WORKER_FILES = [
   "src/api/contract.ts",
   "src/api/client.ts",
@@ -41295,6 +41296,10 @@ function routeFileFor(requestPath) {
 }
 var ProjectError = class extends Error {
 };
+var stepOrder = (id) => {
+  const [a, b] = id.split("-").map(Number);
+  return (a ?? 0) * 100 + (b ?? 0);
+};
 var PROFILE_LABELS = {
   pace: { fast: "finish quickly", balanced: "balanced", quality: "polish over speed", auto: "no preference" },
   mood: { warm: "warm and friendly", minimal: "clean and minimal", bold: "vivid and bold", auto: "no preference" },
@@ -41335,6 +41340,7 @@ var Project = class extends EventEmitter {
   clock;
   staleMs;
   settleMs;
+  planning;
   /** When each file was last edited, by anyone the hooks saw. Not kept across restarts. */
   editedAt = /* @__PURE__ */ new Map();
   /** A shared file of the server as it was when the Worker began editing it. */
@@ -41352,6 +41358,7 @@ var Project = class extends EventEmitter {
     this.clock = opts.now ?? Date.now;
     this.staleMs = opts.staleMs ?? 10 * 6e4;
     this.settleMs = opts.settleMs ?? CHECK_SETTLE_MS;
+    this.planning = opts.planning ?? "quick";
     const file2 = path2.join(this.metaDir, "state.json");
     if (fs2.existsSync(file2)) {
       const parsed = JSON.parse(fs2.readFileSync(file2, "utf8"));
@@ -41428,7 +41435,7 @@ var Project = class extends EventEmitter {
       request: text,
       stage: "planning",
       profile: null,
-      settings: { agents: DEFAULT_AGENTS, stopOnLowConfidence: false },
+      settings: { agents: DEFAULT_AGENTS, stopOnLowConfidence: false, planning: this.planning },
       paused: false,
       finished: false,
       resting: false,
@@ -41475,6 +41482,11 @@ var Project = class extends EventEmitter {
       }
     }
     if (patch.stopOnLowConfidence !== void 0) s.settings.stopOnLowConfidence = patch.stopOnLowConfidence;
+    if (patch.planning !== void 0 && patch.planning !== (s.settings.planning ?? "quick")) {
+      if (patch.planning !== "deep" && patch.planning !== "quick") throw new ProjectError('Planning is "deep" or "quick".');
+      if (s.stage !== "planning") throw new ProjectError("How the plan is made can be changed only while it is being made.");
+      s.settings.planning = patch.planning;
+    }
     this.commit({ type: "settings", settings: s.settings });
   }
   setPaused(on) {
@@ -41600,9 +41612,118 @@ var Project = class extends EventEmitter {
     this.markEdit(0);
     this.commit({ type: "plan_saved" });
   }
+  /** Is the plan being made step by step with the user? */
+  deep() {
+    return (this.require().settings.planning ?? "quick") === "deep";
+  }
+  /**
+   * Writes a step of the deep plan down and puts it to the user. A step written again replaces
+   * what was there and is asked again; an answer to a question that did not change is kept.
+   */
+  putBriefStep(input2) {
+    const s = this.require();
+    if (s.stage !== "planning") throw new ProjectError("The plan is closed: its steps are written in the planning stage. A change now is a memo for the piece it touches.");
+    const id = input2.id.trim();
+    const at = /^([1-9]\d?)(?:-([1-9]\d?))?$/.exec(id);
+    if (!at) throw new ProjectError('A step is numbered "1" to "99", or "4-1" for a step that goes deeper into step 4.');
+    const steps = s.brief ??= [];
+    if (at[2] && !steps.some((x) => x.id === at[1])) throw new ProjectError(`Step ${id} goes deeper into step ${at[1]}, which is not written yet.`);
+    const title = input2.title.trim();
+    const body = input2.body.trim();
+    if (!title || !body) throw new ProjectError("A step needs a title and what you worked out in it.");
+    const asked = input2.questions.map((q) => ({ ...q, text: q.text.trim() })).filter((q) => q.text);
+    if (asked.length === 0) throw new ProjectError("Every step asks the user at least one thing. A step they are only told about is not planned with them.");
+    const panels = (input2.panels ?? []).map((p) => ({ ...p, n: String(p.n).trim(), where: p.where.trim(), sees: p.sees.trim(), does: p.does.trim() }));
+    const numbers = /* @__PURE__ */ new Set();
+    for (const p of panels) {
+      if (!p.n || !p.where || !p.sees || !p.does) throw new ProjectError("A panel needs its number, where it is, what is seen and what is done.");
+      if (numbers.has(p.n) || steps.some((x) => x.id !== id && x.panels.some((o) => o.n === p.n))) throw new ProjectError(`Panel ${p.n} is there twice. Each panel has a number of its own.`);
+      numbers.add(p.n);
+    }
+    const before = steps.find((x) => x.id === id);
+    const now = this.iso();
+    const step = {
+      id,
+      title,
+      body,
+      questions: asked.map((q, i) => {
+        const qid = q.id?.trim() || `q${i + 1}`;
+        const was = before?.questions.find((o) => o.id === qid && o.text === q.text);
+        return { id: qid, text: q.text, ...q.options?.length ? { options: q.options.map((o) => o.trim()).filter(Boolean).slice(0, 6) } : {}, answer: was?.answer ?? null };
+      }),
+      panels,
+      status: "asked",
+      note: null,
+      round: (before?.round ?? 0) + 1,
+      fresh: false,
+      askedAt: now,
+      answeredAt: null
+    };
+    if (before) steps[steps.indexOf(before)] = step;
+    else steps.push(step);
+    steps.sort((a, b) => stepOrder(a.id) - stepOrder(b.id));
+    this.say("worker", "brief", { step: id, title, round: step.round, questions: step.questions.length, panels: panels.length });
+    this.markEdit(0);
+    this.commit({ type: "brief_step", step: id, round: step.round });
+    return structuredClone(step);
+  }
+  /** The user's word on a step: answers, a note on the whole of it, and whether it stands. */
+  answerBrief(id, input2) {
+    const s = this.require();
+    const step = s.brief?.find((x) => x.id === id);
+    if (!step) throw new ProjectError(`There is no step ${id} in the plan.`);
+    if (s.stage !== "planning") throw new ProjectError("The plan is closed. Leave a memo on what should change.");
+    for (const q of step.questions) {
+      const said = input2.answers?.[q.id];
+      if (typeof said === "string" && said.trim()) q.answer = said.trim().slice(0, 2e3);
+    }
+    const note = input2.note?.trim().slice(0, 4e3) || null;
+    if (note) step.note = note;
+    step.status = input2.approve ? "approved" : "answered";
+    step.fresh = true;
+    step.answeredAt = this.iso();
+    this.say("user", "brief", { step: id, title: step.title, approved: step.status === "approved", ...note ? { text: note } : {} });
+    this.commit({ type: "brief_answer", step: id, approved: step.status === "approved" });
+    return structuredClone(step);
+  }
+  /** What the user said since the Worker last asked, handed over once. */
+  takeBriefNews() {
+    const fresh = (this.require().brief ?? []).filter((x) => x.fresh);
+    if (fresh.length === 0) return [];
+    const out = structuredClone(fresh);
+    for (const x of fresh) x.fresh = false;
+    this.commit(null);
+    return out;
+  }
+  briefHasNews() {
+    return (this.state?.brief ?? []).some((x) => x.fresh);
+  }
+  /** What still stands between a deep plan and the design stage. Empty: nothing. */
+  briefOpen() {
+    const steps = this.require().brief ?? [];
+    return {
+      steps: steps.filter((x) => !x.id.includes("-")).length,
+      need: MIN_BRIEF_STEPS,
+      waiting: steps.filter((x) => x.status === "asked").map((x) => x.id),
+      to_revise: steps.filter((x) => x.status === "answered").map((x) => x.id)
+    };
+  }
+  /** The panels of the storyboard, whole or by number. */
+  panels(numbers) {
+    const all = (this.require().brief ?? []).flatMap((x) => x.panels);
+    return structuredClone(numbers ? all.filter((p) => numbers.includes(p.n)) : all);
+  }
   setStage(stage, note) {
     const s = this.require();
     if (s.stage === stage) return;
+    if (s.stage === "planning" && stage !== "planning" && this.deep()) {
+      const open2 = this.briefOpen();
+      if (open2.steps < open2.need || open2.waiting.length > 0 || open2.to_revise.length > 0) {
+        throw new ProjectError(
+          `The plan is not finished, and nothing is built before it is. It has ${open2.steps} of at least ${open2.need} steps` + (open2.waiting.length ? `; the user has not answered step ${open2.waiting.join(", ")} (call wait_for_answers)` : "") + (open2.to_revise.length ? `; step ${open2.to_revise.join(", ")} was answered and not approved: write it again with what they said, or go deeper in a step ${open2.to_revise[0]}-1` : "") + ". Planning is the longest and the most important part of the work: do not hurry it."
+        );
+      }
+    }
     s.stage = stage;
     this.say("worker", "stage", { stage, ...note?.trim() ? { text: note.trim() } : {} });
     this.commit({ type: "stage", stage });
@@ -41626,10 +41747,14 @@ var Project = class extends EventEmitter {
         throw new ProjectError(`"${file2}" already belongs to another piece of the ${stage} stage. One file, one piece.`);
       }
       seen.add(file2);
-      return { name, file: file2, brief: input2.brief.trim() };
+      const panels = [...new Set((input2.panels ?? []).map((n) => String(n).trim()).filter(Boolean))];
+      const known = new Set((s.brief ?? []).flatMap((x) => x.panels.map((p) => p.n)));
+      const unknown2 = panels.filter((n) => !known.has(n));
+      if (unknown2.length > 0) throw new ProjectError(`"${name}" names panel ${unknown2.join(", ")}, which the storyboard does not have.`);
+      return { name, file: file2, brief: input2.brief.trim(), panels };
     });
     const created = [];
-    for (const { name, file: file2, brief } of checked) {
+    for (const { name, file: file2, brief, panels } of checked) {
       const piece = {
         id: `pc_${String(s.pieces.length + 1).padStart(3, "0")}`,
         stage,
@@ -41643,6 +41768,7 @@ var Project = class extends EventEmitter {
         edits: 0,
         lastEditAt: null,
         summary: null,
+        ...panels.length > 0 ? { panels } : {},
         createdAt: now,
         doneAt: null
       };
@@ -42430,6 +42556,16 @@ ${this.memoLine(t)}`).join("")
   workerActive() {
     this.turnEnded = false;
   }
+  /** The Worker is waiting on the plan's steps: it is here, so a rest is over and it can be woken again. */
+  workerAtPlan() {
+    this.attended = true;
+    this.turnEnded = false;
+    this.userTurn = false;
+    if (this.state?.resting) {
+      this.state.resting = false;
+      this.commit(null);
+    }
+  }
   /** The user typed in the terminal. `own`: their own words, not the command that starts Matryoshka. */
   userPrompt(own2) {
     this.userTurn = own2;
@@ -42514,6 +42650,7 @@ ${this.memoLine(t)}`).join("")
   workerHasWork() {
     const s = this.require();
     if (s.finished) return true;
+    if (s.stage === "planning" && this.briefHasNews()) return true;
     if (s.tasks.some((t) => t.for === "worker" && t.status === "waiting" && !t.capturing)) return true;
     if (this.agentsToSpawn().length > 0) return true;
     const stage = this.buildStage();
@@ -42972,9 +43109,18 @@ data: ${JSON.stringify(payload())}
     if (route === "POST /api/settings") {
       project2.setSettings({
         ...typeof body.agents === "number" ? { agents: body.agents } : {},
-        ...typeof body.stopOnLowConfidence === "boolean" ? { stopOnLowConfidence: body.stopOnLowConfidence } : {}
+        ...typeof body.stopOnLowConfidence === "boolean" ? { stopOnLowConfidence: body.stopOnLowConfidence } : {},
+        ...body.planning === "deep" || body.planning === "quick" ? { planning: body.planning } : {}
       });
       return json2(res, 200, { ok: true });
+    }
+    if (route === "POST /api/brief") {
+      const answers = {};
+      if (body.answers && typeof body.answers === "object") {
+        for (const [k, v] of Object.entries(body.answers)) if (typeof v === "string") answers[k] = v;
+      }
+      const step = project2.answerBrief(String(body.step ?? ""), { answers, note: typeof body.note === "string" ? body.note : void 0, approve: body.approve === true });
+      return json2(res, 200, { ok: true, status: step.status });
     }
     if (route === "POST /api/memos") {
       const text = String(body.text ?? "");
@@ -44313,7 +44459,7 @@ function forAsker(d) {
   };
 }
 function pieceView(p) {
-  return { id: p.id, stage: p.stage, screen: p.screen, name: p.name, file: p.file, brief: p.brief, status: p.status, agent: p.agent };
+  return { id: p.id, stage: p.stage, screen: p.screen, name: p.name, file: p.file, brief: p.brief, status: p.status, agent: p.agent, ...p.panels?.length ? { panels: p.panels } : {} };
 }
 function pressed(t) {
   const lines = t.anchor?.source ? /:(\d+):(\d+)$/.exec(t.anchor.source) : null;
@@ -44462,7 +44608,18 @@ function registerTools(plain, ctx) {
       const url2 = await ctx.ensureUi();
       if (await ctx.uiClients() === 0) ctx.openBrowser(url2);
       const s = project2.snapshot();
-      return { resumed, workspace: url2, stage: s.stage, request: s.request, agents: s.settings.agents, profile: s.profile };
+      const deep = project2.deep();
+      return {
+        resumed,
+        workspace: url2,
+        stage: s.stage,
+        request: s.request,
+        agents: s.settings.agents,
+        profile: s.profile,
+        planning: deep ? "deep" : "quick",
+        planning_says: deep ? `The plan is made step by step with the user: at least ${MIN_BRIEF_STEPS} steps, each written with plan_step, asked about and approved by them, before anything is built. It is the longest and the most important part of the work. Follow "Planning with the user" in the planning skill.` : 'The user chose a quick plan: write it alone and go on, as "A quick plan" in the planning skill says.',
+        ...deep && resumed ? { plan_steps: (s.brief ?? []).map((x) => ({ id: x.id, title: x.title, status: x.status })) } : {}
+      };
     })
   );
   server2.registerTool(
@@ -44480,6 +44637,8 @@ function registerTools(plain, ctx) {
         agents: s.settings.agents,
         paused: s.paused,
         plan: s.plan,
+        planning: project2.deep() ? "deep" : "quick",
+        plan_steps: s.brief ?? [],
         shared_instructions: s.briefs,
         pieces: s.pieces.map(pieceView),
         open_tasks: s.tasks.filter((t) => t.status !== "done").map((t) => ({ ...taskView(t), status: t.status, for: t.for, agent: t.agent })),
@@ -44531,6 +44690,89 @@ function registerTools(plain, ctx) {
         ...heard,
         ...kit && guide ? { [kit.guideKey]: guide } : {},
         app: { added, note: [kit && kitFiles.length > 0 ? kit.note : "", backend.length > 0 ? BACKEND_NOTE : ""].filter(Boolean).join(" ") }
+      };
+    })
+  );
+  server2.registerTool(
+    "plan_step",
+    {
+      description: `WORKER, planning stage, deep plan. Write one step of the plan down and put it to the user: what you worked out (the step's part of the planning document), what you ask them, and for a storyboard step its panels. The user reads it in the workspace, answers, and approves it or asks for more. Then call wait_for_answers. A step written again replaces the one before and is asked again. Number the steps "1", "2", ...; a step that needs more depth gets steps "4-1", "4-2" under it. Nothing is built until at least ${MIN_BRIEF_STEPS} steps, and every step under them, are approved.`,
+      inputSchema: {
+        id: external_exports.string().describe('"1" to "99", or "4-1" for a step that goes deeper into step 4.'),
+        title: external_exports.string().max(80).describe("The step's name, in the user's language."),
+        body: external_exports.string().max(12e3).describe('What you worked out in this step, written for the user to read and correct, in their language: specific, with the reasons. Plain text; short lines starting with "- " are shown as a list, lines starting with "## " as a heading.'),
+        questions: external_exports.array(
+          external_exports.object({
+            id: external_exports.string().optional(),
+            text: external_exports.string().describe("One thing only the user can say: a question a non-developer can answer."),
+            options: external_exports.array(external_exports.string()).max(6).optional().describe("Ready answers to pick from, when there are natural ones. The user can always write their own.")
+          })
+        ).min(1).max(8),
+        panels: external_exports.array(
+          external_exports.object({
+            n: external_exports.string().describe('"1", "2", ... in the order they are met; "3.1" for a moment inside panel 3.'),
+            where: external_exports.string().describe("The screen, the place or the chapter."),
+            sees: external_exports.string().describe("What is on the screen: the layout, the things, the light."),
+            does: external_exports.string().describe("What the user or the player does here, and what answers it."),
+            feels: external_exports.string().optional().describe("What it should feel like, and why this moment is there."),
+            words: external_exports.string().optional().describe("The words on it: the copy, the lines of talk, the caption. The real words, not a description of them."),
+            seconds: external_exports.number().min(0).max(3600).optional().describe("How long it lasts, for a game or a film.")
+          })
+        ).max(80).optional().describe("The storyboard panels written in this step. Later the pieces name the panels they build.")
+      }
+    },
+    (input2) => run(() => {
+      const step = project2.putBriefStep(input2);
+      const open2 = project2.briefOpen();
+      return {
+        ok: true,
+        step: { id: step.id, title: step.title, round: step.round, questions: step.questions.length, panels: step.panels.length },
+        plan_so_far: open2,
+        next: "The user is reading it. Call wait_for_answers, and keep calling it until they answer: do not go on to the next step before this one is approved, and do not answer for them."
+      };
+    })
+  );
+  server2.registerTool(
+    "wait_for_answers",
+    {
+      description: "WORKER, planning stage, deep plan. Wait for what the user says about the steps you put to them. It blocks until they answer or approve a step, or until the time is up; call it again then. The user is thinking: planning takes as long as it takes.",
+      inputSchema: { timeout_sec: timeoutSec }
+    },
+    ({ timeout_sec }, extra) => run(async () => {
+      const mine = () => project2.snapshot().tasks.some((t) => t.for === "worker" && t.status === "waiting");
+      if (!project2.briefHasNews() && !mine()) await project2.waitFor(() => project2.briefHasNews() || mine() || project2.snapshot().finished, waitMs(timeout_sec), extra.signal);
+      project2.workerAtPlan();
+      if (mine() && !project2.briefHasNews()) {
+        return { status: "memo_for_you", instructions: "The user left a memo about the plan while you waited. Call wait_for_work with timeout_sec 1, do what it gives you (a memo about the plan is usually a step to write again with plan_step), resolve it, then call wait_for_answers again." };
+      }
+      const said = project2.takeBriefNews();
+      const open2 = project2.briefOpen();
+      if (said.length === 0) {
+        if (project2.snapshot().finished) return { status: "finished", instructions: "The user pressed finish. Tell them in one line that the plan is kept as far as it got, and stop." };
+        idleSince ??= now();
+        if (now() - idleSince >= ctx.restAfterSec * 1e3) {
+          idleSince = null;
+          project2.rest();
+          return { status: "rest", instructions: "The user has been away for a while. Stop here. Tell them in one line that the plan waits for their answer in the workspace, and that answering there (or typing anything here) continues it." };
+        }
+        return {
+          status: "waiting",
+          plan_so_far: open2,
+          instructions: "The user has not answered yet. Call wait_for_answers again. Do not answer for them, do not start building, and do not end your turn: the plan is theirs to approve."
+        };
+      }
+      idleSince = null;
+      return {
+        status: "answered",
+        steps: said.map((x) => ({
+          id: x.id,
+          title: x.title,
+          approved: x.status === "approved",
+          answers: x.questions.map((q) => ({ question: q.text, answer: q.answer ?? "(not answered: decide it the way that fits what they said elsewhere, and say in the next step what you assumed)" })),
+          ...x.note ? { the_user_wrote: x.note } : {}
+        })),
+        plan_so_far: open2,
+        instructions: `For each step: approved means it stands, with its answers taken in; carry them into every later step and into save_plan. Not approved means the user wants more: write the step again with plan_step, or when the step itself is right but not deep enough, go deeper in steps under it ("4-1", "4-2"), each with its own questions. When at least ${MIN_BRIEF_STEPS} steps and every step under them are approved, save the plan and call set_stage with design.`
       };
     })
   );
@@ -44587,7 +44829,8 @@ function registerTools(plain, ctx) {
           external_exports.object({
             name: external_exports.string().describe("A short name a non-developer understands, in the user's language."),
             file: external_exports.string().describe("The one file this piece owns, relative to the project folder."),
-            brief: external_exports.string().describe("What to build in that file: content, layout, behaviour. The agent sees only this and the shared instructions.")
+            brief: external_exports.string().describe("What to build in that file: content, layout, behaviour. The agent sees only this and the shared instructions."),
+            panels: external_exports.array(external_exports.string()).optional().describe('The storyboard panels this piece builds, by number ("3", "3.2"). The agent is given them word for word. With a deep plan, every panel belongs to some piece.')
           })
         ).min(1),
         shared_instructions: external_exports.string().optional().describe("Handed to every agent of this stage: where the tokens are, naming and styling conventions, what not to touch. Replaces the earlier text for the stage."),
@@ -44597,10 +44840,14 @@ function registerTools(plain, ctx) {
     ({ stage, screen, pieces, shared_instructions, note }) => run(() => {
       const created = project2.addPieces(stage, screen, pieces, { shared: shared_instructions, note });
       const list = created.map((p) => ({ id: p.id, name: p.name, file: p.file }));
+      const built = new Set(project2.snapshot().pieces.flatMap((p) => p.panels ?? []));
+      const left = project2.panels().map((p) => p.n).filter((n) => !built.has(n));
+      const owed = left.length > 0 ? { panels_no_piece_builds_yet: left, panels_say: "Every panel of the storyboard is built by some piece of the design or the develop stage. Give these to pieces before the stage is called done." } : {};
       const spawn4 = project2.spawnNow();
-      if (!spawn4) return { pieces: list, next: "Register the next screen of this stage with add_pieces, if there is one. When every screen is registered, call wait_for_work." };
+      if (!spawn4) return { pieces: list, ...owed, next: "Register the next screen of this stage with add_pieces, if there is one. When every screen is registered, call wait_for_work." };
       return {
         pieces: list,
+        ...owed,
         status: "start_agents",
         agents: spawn4.agents,
         next: 'Start these agents now, before anything else: one matryoshka:builder subagent per number, all in a single message, in the background, each with the prompt exactly "You are agent <number>." and nothing else. They build this screen while you go on. Then register the next screen of this stage with add_pieces, if there is one. When every screen is registered, call wait_for_work.'
@@ -44652,6 +44899,10 @@ function registerTools(plain, ctx) {
       if (extra.signal.aborted) return { status: "waiting" };
       work = project2.workerWork();
       if (work) return shape(work);
+      if (project2.snapshot().stage === "planning" && project2.deep() && project2.briefHasNews()) {
+        idleSince = null;
+        return { status: "plan_answers", instructions: "The user answered a step of the plan. Call wait_for_answers now and go on with the planning from there." };
+      }
       if (project2.busy()) idleSince = null;
       else {
         idleSince ??= now();
@@ -44694,7 +44945,13 @@ function registerTools(plain, ctx) {
       description: "AGENT. Get your next work: a user memo, a piece to build, or a piece to polish. Call it after join and after finishing each thing.",
       inputSchema: { agent: agentNo }
     },
-    ({ agent }) => run(() => workView(project2.nextTask(agent)))
+    ({ agent }) => run(() => {
+      const work = project2.nextTask(agent);
+      const view = workView(work);
+      const numbers = work.kind === "piece" || work.kind === "polish" ? work.piece.panels ?? [] : [];
+      if (numbers.length === 0) return view;
+      return { ...view, storyboard: project2.panels(numbers), storyboard_says: "These panels are the part of the plan this piece builds, as the user approved them. Build what they say: what is seen, what is done, the words, the feeling and the length. Your brief says how; where the two differ, the panels win." };
+    })
   );
   server2.registerTool(
     "report",
@@ -44905,7 +45162,7 @@ var uiDir = path9.resolve(here, "../ui");
 var maxWaitSec = Math.min(110, Math.max(1, Number(process.env.MATRYOSHKA_MAX_WAIT_SEC) || 100));
 var restAfterSec = Math.max(1, Number(process.env.MATRYOSHKA_REST_AFTER_SEC) || 180);
 var checkAfterMs = Math.max(100, Number(process.env.MATRYOSHKA_CHECK_AFTER_MS) || 6e3);
-var project = new Project(projectDir, { settleMs: checkAfterMs });
+var project = new Project(projectDir, { settleMs: checkAfterMs, planning: process.env.MATRYOSHKA_PLANNING === "quick" ? "quick" : "deep" });
 var trace = /^(1|true|on)$/i.test(process.env.MATRYOSHKA_TRACE ?? "") ? fileTrace(project.metaDir) : void 0;
 var ui = null;
 var captureWith = captureBrowser();

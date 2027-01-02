@@ -44,11 +44,12 @@ With plain Claude Code you describe an app, wait until the whole build is done, 
 
 <p align="center"><img src="docs/assets/how-it-works.en.svg" width="100%" alt="You start it; the Worker plans and splits the screens; agents build one file each; the workspace shows the app; memos go back to the agents"></p>
 
-1. **`/matryoshka:start "…"`** asks you three quick questions about taste, then the main session (the *Worker*) writes a plan you can watch being written.
-2. **The Worker splits each screen into pieces, one component file each,** writes the shared files itself, and starts agents in the background. A hook refuses an edit to a file another agent holds, so ten agents never collide.
-3. **Agents pull their own work** from a local server: waiting memos first, then pieces, then a polish pass. When a choice is yours to make, they ask the proxy instead of you.
-4. **The server runs your app** (a pinned React, Vite and Tailwind template) and the workspace shows it. Hooks report which file and line each agent edits, so its pointer lands on that element.
-5. **You press, write, and keep watching.** The memo goes to the agent on that file, or to whoever is free first. Its number stays on the element until it is done.
+1. **`/matryoshka:start "…"`** starts with the plan, and the plan is made with you. Planning is the longest and the most important part of the work: the main session (the *Worker*) writes it in at least ten steps (purpose, audience, references, core idea, scope and length, structure, content, storyboard, rules, look, sound and motion, data, how it is built), asks you about each one in the workspace, and goes deeper in steps 4-1, 4-2, … where one pass is not enough. Nothing is built until you have approved every step. (Want a short plan written without you? Choose "The Worker alone" on the start sheet.)
+2. **The storyboard is the contract.** Every moment of the thing is a panel: what is seen, what is done, the real words, how long it lasts. Each piece handed to an agent names the panels it builds, and the server says which panels no piece builds yet.
+3. **The Worker splits each screen into pieces, one component file each,** writes the shared files itself, and starts agents in the background. A hook refuses an edit to a file another agent holds, so ten agents never collide.
+4. **Agents pull their own work** from a local server: waiting memos first, then pieces, then a polish pass. When a choice is yours to make, they ask the proxy instead of you.
+5. **The server runs your app** (a pinned React, Vite and Tailwind template) and the workspace shows it. Hooks report which file and line each agent edits, so its pointer lands on that element.
+6. **You press, write, and keep watching.** The memo goes to the agent on that file, or to whoever is free first. Its number stays on the element until it is done.
 
 The detailed version, with every rule: [docs/REFERENCE.md](docs/REFERENCE.md).
 
@@ -200,6 +201,7 @@ The workspace opens as its own window if Chrome or Edge is installed, otherwise 
 | `MATRYOSHKA_OPEN` | `tab` always opens a browser tab, `none` opens nothing and prints the address |
 | `MATRYOSHKA_PREVIEW=off` | Copies, installs and runs nothing; you see the piece board only |
 | `MATRYOSHKA_PREVIEW_PORT` | The port for your app's dev server |
+| `MATRYOSHKA_PLANNING=quick` | New projects start with the short plan the Worker writes alone, instead of the plan made with you step by step |
 | `MATRYOSHKA_REST_AFTER_SEC` | Idle seconds before the Worker rests (180) |
 | `MATRYOSHKA_CAPTURE=off` | Takes no pictures of websites named in memos |
 | `MATRYOSHKA_CAPTURE_BROWSER` | The browser to take them with |

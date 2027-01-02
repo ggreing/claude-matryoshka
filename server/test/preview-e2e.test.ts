@@ -38,7 +38,7 @@ describe('from an empty folder to a running app', () => {
       new StdioClientTransport({
         command: process.execPath,
         args: [bundle],
-        env: { ...(process.env as Record<string, string>), MATRYOSHKA_PROJECT_DIR: dir, MATRYOSHKA_NO_OPEN: '1', MATRYOSHKA_TRACE: '1' },
+        env: { ...(process.env as Record<string, string>), MATRYOSHKA_PROJECT_DIR: dir, MATRYOSHKA_PLANNING: 'quick', MATRYOSHKA_NO_OPEN: '1', MATRYOSHKA_TRACE: '1' },
       }),
     );
     const call = async (name: string, args: Record<string, unknown> = {}): Promise<any> => {

@@ -205,8 +205,15 @@ export async function startHttp(project: Project, opts: { uiDir: string; port?: 
       project.setSettings({
         ...(typeof body.agents === 'number' ? { agents: body.agents } : {}),
         ...(typeof body.stopOnLowConfidence === 'boolean' ? { stopOnLowConfidence: body.stopOnLowConfidence } : {}),
+        ...(body.planning === 'deep' || body.planning === 'quick' ? { planning: body.planning } : {}),
       });
       return json(res, 200, { ok: true });
+    }
+    if (route === 'POST /api/brief') {
+      const answers: Record<string, string> = {};
+      if (body.answers && typeof body.answers === 'object') for (const [k, v] of Object.entries(body.answers as Record<string, unknown>)) if (typeof v === 'string') answers[k] = v;
+      const step = project.answerBrief(String(body.step ?? ''), { answers, note: typeof body.note === 'string' ? body.note : undefined, approve: body.approve === true });
+      return json(res, 200, { ok: true, status: step.status });
     }
     if (route === 'POST /api/memos') {
       const text = String(body.text ?? '');

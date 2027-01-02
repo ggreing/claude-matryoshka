@@ -27,7 +27,20 @@ Matryoshka server (local, MCP + HTTP on 127.0.0.1)
   puts the app template in the folder, installs it, runs its dev server ──▶ the preview
 ```
 
-The pieces that make "no waiting" work:
+### The plan comes first, and it is made with the user
+
+Planning is the longest and the most important part of the work, and unless the user chooses otherwise it is done with them:
+
+- The Worker writes the plan **one step at a time** with `plan_step`: a title, what it worked out (for the user to read and correct), and at least one question. The workspace's Plan tab shows the step with a place to answer, a place for a note, and two buttons: approve, or send the answers without approving. `wait_for_answers` blocks until the user does one of them.
+- **At least ten steps**, following how such things are really made: purpose, audience, references, core idea, scope and length, structure, content, storyboard, rules and systems, look, sound and motion, data and limits, how it is built. The planning skill says what each means for a site, a game and a story told in time.
+- **A step that needs more goes deeper**: steps `4-1`, `4-2`, … under step 4, each with its own questions. A step the user answered without approving is written again or deepened. There is no limit to how many.
+- **The storyboard**: a step can carry `panels`, each one moment as the user meets it (`where`, `sees`, `does`, `feels`, `words`, `seconds`). A game's panels add up to its play time; a site has one for every section and every state.
+- **The gate**: `set_stage` refuses to leave planning until there are ten top-level steps and every step, the ones under them included, is approved by the user. After that the plan is closed, and a change is a memo.
+- **What was planned is what is built**: `add_pieces` takes the `panels` each piece builds and answers with the panels no piece builds yet; `next_task` gives the agent its panels word for word, and where a brief and a panel differ the panel wins.
+
+The quick plan of earlier versions is still there: "The Worker alone" on the start sheet (or `MATRYOSHKA_PLANNING=quick` before starting Claude Code) has the Worker write a short plan by itself, with the proxy settling its decision points, and go on without waiting. A project begun before this stays on the quick plan.
+
+The pieces that make "no waiting" work once the plan stands:
 
 1. **One file, one piece.** The Worker splits along component files and writes the shared files itself first, so ten agents can edit at once without colliding. A hook refuses an edit to a file another agent holds.
 2. **Agents pull their own work.** After each piece an agent asks the server for the next thing. Waiting memos come before waiting pieces, so a memo is picked up by whoever finishes first. A memo about a file that is still being built goes to the agent building it, and an agent that finds its memo needs such a file passes the memo on instead of closing it.

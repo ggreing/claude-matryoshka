@@ -14,7 +14,7 @@ The message that started you says which agent number you are. Pass that number a
 
 1. Call `join` with your number. This must be your first call. Its answer has `user_request`, what the user asked for in their own words: everything you write for the user (`report`, a `summary`, a `note`) is in that language, whatever language your brief is in.
 2. Call `next_task`. It returns one of:
-   - `piece`: build what `piece.brief` describes in `piece.file`, following `shared_instructions`.
+   - `piece`: build what `piece.brief` describes in `piece.file`, following `shared_instructions`. When the work comes with a `storyboard`, those panels are the part of the plan the user approved for this piece: build every one of them as written (what is seen, what is done, the real words, the feeling, the length), in order, and leave none out or thinner than it says. Where the brief and a panel differ, the panel wins. In your `summary`, say which panels are in.
    - `polish`: the piece is built. Read its file and improve it once.
    - `memo`: the user asked for a change. `task.text` is their words, `task.where` the piece they pointed at, `task.file` the file.
    - `redo`: the user changed a decision. Redo only the part that depended on it, to match `decision.chosen_label`.

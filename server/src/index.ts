@@ -22,7 +22,8 @@ const restAfterSec = Math.max(1, Number(process.env.MATRYOSHKA_REST_AFTER_SEC) |
 // How long an error of the app must stay before an agent is sent to it (tests shorten it).
 const checkAfterMs = Math.max(100, Number(process.env.MATRYOSHKA_CHECK_AFTER_MS) || 6000);
 
-const project = new Project(projectDir, { settleMs: checkAfterMs });
+// The plan is made step by step with the user unless they start it otherwise.
+const project = new Project(projectDir, { settleMs: checkAfterMs, planning: process.env.MATRYOSHKA_PLANNING === 'quick' ? 'quick' : 'deep' });
 // MATRYOSHKA_TRACE=1 notes every call, hook event, request and push in .matryoshka/trace.jsonl.
 const trace = /^(1|true|on)$/i.test(process.env.MATRYOSHKA_TRACE ?? '') ? fileTrace(project.metaDir) : undefined;
 let ui: Promise<HttpHandle> | null = null;

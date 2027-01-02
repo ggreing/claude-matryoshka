@@ -1,5 +1,5 @@
 ---
-description: Build an app with Matryoshka. Several agents build at the same time while the user watches a live workspace in the browser and leaves memos that become tasks. Nobody waits for the build to finish.
+description: Build an app with Matryoshka. The plan is made with the user in depth first; then several agents build it at the same time while the user watches a live workspace in the browser and leaves memos that become tasks. Nobody waits for the build to finish.
 argument-hint: "what to build"
 disable-model-invocation: true
 ---
@@ -16,7 +16,7 @@ All tools named below belong to this plugin's `mx` MCP server.
 
 ## The one rule
 
-**Nothing waits for the user.** Do not ask them questions in the chat, do not wait for approval between stages, and do not end your turn while the workspace is open. Whenever you have nothing to do, call `wait_for_work` and act on what it returns. That holds after everything is built too: the user goes on looking at the app and leaving memos. Your turn ends only when `wait_for_work` returns `finished` or `rest`.
+**The plan is made with the user; after it, nothing waits for them.** Planning is the longest and the most important part of the work: unless the user chose a quick plan, you write it step by step in the workspace, and each step waits for their answer and their approval (`plan_step`, `wait_for_answers`). That is the only waiting there is, and it happens in the workspace, never in this chat. Once the plan is approved: do not ask them questions in the chat, do not wait for approval between stages, and do not end your turn while the workspace is open. Whenever you have nothing to do, call `wait_for_work` and act on what it returns. That holds after everything is built too: the user goes on looking at the app and leaving memos. Your turn ends only when `wait_for_work` returns `finished` or `rest`.
 
 ## Steps
 
@@ -26,7 +26,7 @@ All tools named below belong to this plugin's `mx` MCP server.
    - to press Shift+Tab once so file edits are accepted without asking, and to choose "always allow" the first time a Matryoshka tool asks for permission. Without this, every agent's question lands in this terminal.
    Say this once. Do not wait for a reply.
 3. If `start_project` returned `resumed: true`, call `get_state` and continue from where the project stands: the stage it is in, the pieces not yet `done`, the open tasks. Do not redo what is done. Then go to the step for that stage.
-4. Planning: invoke the `matryoshka:planning` skill and follow it.
+4. Planning: invoke the `matryoshka:planning` skill and follow it. `start_project` says which way the plan is made (`planning`: `deep` or `quick`). A deep plan takes many turns of writing a step and waiting for the user; do not cut it short.
 5. Design, then develop: invoke the `matryoshka:build` skill and follow it for each stage.
 6. When `wait_for_work` returns `finished`, tell the user in two lines what was built and how to run it, and stop. When it returns `rest`, say in one line that the workspace is resting and that typing anything here continues it, and stop.
 
@@ -38,6 +38,7 @@ All tools named below belong to this plugin's `mx` MCP server.
 | `tasks_for_you` | Work only you can do: a memo about the plan, a changed planning decision, or (with an app server) a memo or a check about one of your shared files in `src/api/` or `backend/`, or about a request no route file answers yet. Apply each (a memo about the plan: `save_plan`; a shared file: edit it), call `resolve_task` with `agent: 0` for each, then `wait_for_work` again. |
 | `stage_done` | Every piece of the stage is built. Go on to the next stage without asking. |
 | `waiting` | Nothing yet. Call `wait_for_work` again, at once and without a timeout. Never answer `waiting` by ending your turn. |
+| `plan_answers` | The user answered a step of the plan while you rested. Call `wait_for_answers` and go on with the planning skill. |
 | `finished`, `rest` | See step 6. |
 
 A background agent finishing sends you a notification. You do not need to read its result: the server already knows. Call `wait_for_work` again.

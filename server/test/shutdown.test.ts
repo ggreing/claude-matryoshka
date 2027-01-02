@@ -12,7 +12,7 @@ describe('when Claude Code goes away', () => {
     const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mx-end-')));
     const child = spawn(process.execPath, [bundle], {
       cwd: dir,
-      env: { ...process.env, MATRYOSHKA_PROJECT_DIR: dir, MATRYOSHKA_NO_OPEN: '1', MATRYOSHKA_PREVIEW: 'off', MATRYOSHKA_PORT: '0' },
+      env: { ...process.env, MATRYOSHKA_PROJECT_DIR: dir, MATRYOSHKA_PLANNING: 'quick', MATRYOSHKA_NO_OPEN: '1', MATRYOSHKA_PREVIEW: 'off', MATRYOSHKA_PORT: '0' },
       stdio: ['pipe', 'ignore', 'pipe'],
     });
     try {

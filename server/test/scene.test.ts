@@ -31,7 +31,7 @@ beforeAll(async () => {
       command: process.execPath,
       args: [bundle],
       cwd: dir,
-      env: { ...(process.env as Record<string, string>), MATRYOSHKA_PROJECT_DIR: dir, MATRYOSHKA_NO_OPEN: '1', MATRYOSHKA_PREVIEW: 'off', MATRYOSHKA_PORT: '0' },
+      env: { ...(process.env as Record<string, string>), MATRYOSHKA_PROJECT_DIR: dir, MATRYOSHKA_PLANNING: 'quick', MATRYOSHKA_NO_OPEN: '1', MATRYOSHKA_PREVIEW: 'off', MATRYOSHKA_PORT: '0' },
     }),
   );
 });
@@ -93,7 +93,7 @@ describe('a plan without a 3D scene', () => {
   it('is given no 3D guide', async () => {
     const other = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'mx-scene-')));
     const c = new Client({ name: 'scene-test', version: '0' });
-    await c.connect(new StdioClientTransport({ command: process.execPath, args: [bundle], cwd: other, env: { ...(process.env as Record<string, string>), MATRYOSHKA_PROJECT_DIR: other, MATRYOSHKA_NO_OPEN: '1', MATRYOSHKA_PREVIEW: 'off', MATRYOSHKA_PORT: '0' } }));
+    await c.connect(new StdioClientTransport({ command: process.execPath, args: [bundle], cwd: other, env: { ...(process.env as Record<string, string>), MATRYOSHKA_PROJECT_DIR: other, MATRYOSHKA_PLANNING: 'quick', MATRYOSHKA_NO_OPEN: '1', MATRYOSHKA_PREVIEW: 'off', MATRYOSHKA_PORT: '0' } }));
     const ask = async (name: string, args: Record<string, unknown>) => JSON.parse(((await c.callTool({ name, arguments: args })) as { content: { text: string }[] }).content[0]!.text);
     try {
       await ask('start_project', { request: 'A bakery site' });

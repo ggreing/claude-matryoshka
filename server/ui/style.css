@@ -633,3 +633,30 @@ button.aw:hover span { color: var(--t1); }
   .blank { position: fixed; }
 }
 @media (prefers-reduced-motion: reduce) { .writing::before { animation: none; } }
+
+/* The deep plan: its steps, what each asks, and the storyboard. */
+.bf-sum { color: var(--t3); font-size: 12px; font-variant-numeric: tabular-nums; }
+.bf h2, .bf-end h2 { margin: 0 0 8px; font-size: 15px; font-weight: 650; letter-spacing: -.02em; }
+.bf > h3 small { color: var(--t3); }
+.bf.s-asked > h3 small { color: var(--warn); }
+.bf.s-approved > h3 small { color: var(--ok); }
+.bf.sub > h3 { padding-left: 12px; }
+.bf-b { max-width: 640px; color: var(--t1); font-size: 13px; line-height: 1.62; }
+.bf-b p { margin: 0 0 8px; }
+.bf-b h4 { margin: 14px 0 5px; color: var(--t2); font-size: 12px; font-weight: 600; }
+.bf-b ul { margin: 0 0 8px; padding-left: 16px; }
+.bf-b li { margin: 2px 0; }
+.bf.s-approved .bf-b { color: var(--t2); }
+.bf-pn { margin: 10px 0 4px; overflow-x: auto; }
+.bf-pn table { width: 100%; border-collapse: collapse; font-size: 12px; line-height: 1.5; }
+.bf-pn th { padding: 5px 10px 5px 0; border-bottom: 1px solid var(--ln2); color: var(--t3); font-weight: 500; text-align: left; white-space: nowrap; }
+.bf-pn td { padding: 7px 10px 8px 0; border-bottom: 1px solid var(--ln); vertical-align: top; overflow-wrap: anywhere; }
+.bf-pn td.n { color: var(--t3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.bf-pn q { display: block; margin-top: 3px; color: var(--t2); quotes: none; }
+.bf-q { display: grid; gap: 6px; justify-items: start; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--ln); }
+.bf-q b { font-size: 13px; font-weight: 600; }
+.bf-q textarea { width: 100%; max-width: 640px; min-height: 52px; padding: 7px 9px; background: var(--b1); border: 1px solid var(--ln2); color: var(--t1); font: inherit; font-size: 13px; line-height: 1.5; resize: vertical; }
+.bf-q textarea:focus-visible { outline: 1px solid var(--me); outline-offset: -1px; }
+.bf-a { margin: 0; padding-left: 9px; border-left: 2px solid var(--me); color: var(--t1); font-size: 13px; line-height: 1.55; white-space: pre-wrap; }
+.bf-a i { color: var(--t3); font-style: normal; }
+.bf .go { margin-top: 14px; }
