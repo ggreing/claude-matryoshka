@@ -61,6 +61,26 @@ Four more things that are always wanted in 3D:
 - **The player can read depth.** Everything casts a shadow, and the shadow under a jumping character is how the player aims a landing: never turn shadows off. Make platforms wide (twice the character at least) and gaps clearly smaller than the jump.
 - **A mistake costs a moment, not the run.** A fall puts the player back where they last stood (`world.hear('fell', ...)` and `world.place`), a blow throws them back and leaves them safe for a second.
 
+## Pictures, surfaces and shapes made with the user
+
+What the kit's shapes and grains cannot make is made with the user, a sketch first. Call `list_sketches` at the start of the design stage: it says what the user drew themselves (`sketches/`), what was made already, and whether ComfyUI is running on their computer. Without ComfyUI, everything is built of the kit's own shapes and grains, and that is a whole game.
+
+With ComfyUI running, each thing goes through the same four steps, and the user decides at the second:
+
+| Step | Tool | What comes of it |
+|---|---|---|
+| 1. A sketch | `draw_sketch` with words, or the user's own drawing | A line drawing of one thing in `sketches/`, in two or three candidates. |
+| 2. The user looks | In a deep plan: `plan_step` with `pictures`, one per candidate, and a question (which, and what to change). Otherwise ask in your reply. | Their pick (`draw_sketch` with `pick`) or their change (`draw_sketch` with `from` and their words). Nothing is made of a sketch they have not approved. |
+| 3. What is made of it | A surface: `make_art` with kind `texture` (from words with `comfy`, or from a photo or drawing of theirs). A shape: `make_model` from the approved sketch, with a few words. | `/art/<name>.png`, repeating without a seam; `/art/<name>.glb`, a shape without colours. |
+| 4. Into the game | `skin('/art/cliff.png')` in place of a colour or a grain; `model('/art/golem.glb', { size, surface })` in place of a box. | The thing in the game, where a memo on it reaches the part that placed it. |
+
+- **The greybox does not wait for any of this.** A thing that will be a model is a box of its final size in the greybox (`model` shows exactly that box until its file is there), and the box is what is solid. The shape arrives in the art pass and nothing moves.
+- **A shape is for what boxes cannot say**: the hero, a creature, a statue, a gnarled tree. Walls, floors, platforms and anything the player stands on stay the kit's boxes and ground, with a `grain` or a `skin`.
+- **A shape made of one sketch guesses the back.** Look at it in the game from all sides. When it is wrong, draw the sketch again plainer or from another side and make it `again`. Tell the user what you see; they may prefer the kit's shapes.
+- `make_model` can take minutes and says when it is still being made: go on with other work and call it again with the same name.
+- One set of style words for every surface (`"hand-painted, soft, muted colours"`), so that they look like one world.
+- Never edit the files in `public/art/` or `sketches/` yourself. Tell each agent in its piece which file its part uses (`/art/golem.glb`) and the size of its box.
+
 ## How the game is split
 
 You write the agreement and the skeleton; the agents write the parts.
@@ -138,6 +158,7 @@ What you are given, as `c` (take what you need: `({ scene, world, keys, cam, fee
   - `ground(shapers, { grain, bands, size, cells })` is ground with real relief, made of shapers applied in order: `{ kind: 'hills', rise, across }` (rolling ground), `{ kind: 'dent', x, z, radius, depth, rim }` (a crater, a pond's bed), `{ kind: 'mound', ... }`, `{ kind: 'level', x, z, radius, y }` (level ground where the game is played or a house stands), `{ kind: 'way', from, to, wide, y }` (a road, a river bed), `{ kind: 'ripples', height, every }` (dunes, furrows). It is coloured by height and steepness (`bands`: sand below, grass, stone above; steep faces are bare) and takes a `grain`. It returns `{ mesh, height }`: `scene.add(land.mesh); world.ground(land.height)`, and every body walks on exactly what is seen. Put a thing on it at `land.height(x, z)`. The shapers are the level's numbers: they belong in the agreement, and a memo ("a deeper pond", "a hill behind the shrine") is one shaper changed.
   - `water({ y, color, swell, every })` is a sheet of water whose surface swells and ripples. It is not solid: decide in the rules what wading into it means.
   - `lumpy(mesh, by, across)` gives any shape an uneven surface: a ball becomes a boulder, a tube a gnarled trunk, a box a worn block.
+  - `model('/art/golem.glb', { size: [w, h, d], surface, turn })` is a thing whose shape comes from a file (made with `make_model`, or put in `public/` by the user). It is a plain box of `size` until the file has loaded and is fitted inside that box after, standing on its floor; a shape without colours takes `surface`. `world.solid(thing)` makes the box solid.
   - `grain(kind, { color, mark, depth, repeat })` is a surface with grain and relief that catches the light, in place of a plain colour, for `'stone' | 'grass' | 'sand' | 'earth' | 'wood' | 'brick' | 'metal' | 'cloth' | 'snow'`: `box(4, 1, 4, grain('brick', { repeat: [2, 1] }))`. `skin('/art/cliff.png', { depth, repeat })` is the same from a picture file of the app (one the user drew, or one made from a sketch): its light and dark are read as relief.
   - These cost pixels, not parts: on a weak machine the picture slows as it grows. Keep `cells` at 128 or less.
 - `world`: what the parts share.

@@ -1155,9 +1155,10 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
     'make_model',
     {
       description:
-        'Has the ComfyUI on the user\'s computer make a 3D shape of one picture, and writes it to public/art/<name>.glb (served at /art/<name>.glb): for a thing of a 3D game or a 3D page that the kit\'s own shapes cannot make (a statue, a creature, a twisted tree). The picture is an approved sketch or a picture made of one, showing one thing whole on a plain ground. The shape has no colours: the kit gives it its surface. It can take minutes: when the answer says it is still being made, go on with other work and call again with the same name later. Needs a Hunyuan3D model in ComfyUI; the answer says so when it is missing.',
+        'Has the ComfyUI on the user\'s computer make a 3D shape of a sketch and a few words, and writes it to public/art/<name>.glb (served at /art/<name>.glb): for a thing of a 3D game or a 3D page that the kit\'s own shapes cannot make (a statue, a creature, a twisted tree). The sketch is one the user approved: a dark line drawing on white of one thing, whole. The shape has no colours: the kit gives it its surface. It can take minutes: when the answer says it is still being made, go on with other work and call again with the same name later. Needs the ComfyUI-TripoSG node pack in ComfyUI; the answer says so when it is missing.',
       inputSchema: {
-        from: z.string().describe('The picture it is made of: the name of a picture make_art made ("golem"), or a file of sketches/ ("golem.png").'),
+        from: z.string().describe('The sketch it is made of: a file of sketches/ ("golem.png"). (The name of a picture make_art made is taken too, but a line sketch gives the better shape.)'),
+        prompt: z.string().max(300).optional().describe('What the thing is, in a few words: "a stone golem with a lantern for a head". It settles what the lines leave open.'),
         name: z.string().optional().describe('The name of the shape. Otherwise the picture\'s.'),
         again: z.boolean().optional().describe('Make it anew although there is one of this name.'),
       },

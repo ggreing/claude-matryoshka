@@ -11927,6 +11927,18 @@ async function withModels(url2, flow) {
   }
   return out;
 }
+async function missingNodes(url2, flow) {
+  const kinds = [...new Set(Object.values(flow).map((node2) => node2?.class_type).filter((k) => typeof k === "string"))];
+  const there = await Promise.all(kinds.map(async (kind) => {
+    try {
+      const r = await ask(`${url2}/object_info/${encodeURIComponent(kind)}`);
+      return r.ok && kind in await r.json();
+    } catch {
+      return false;
+    }
+  }));
+  return kinds.filter((_, i) => !there[i]);
+}
 async function upload(url2, pic) {
   const k = Math.min(1, 1024 / Math.max(pic.width, pic.height));
   const round8 = (v) => Math.max(64, Math.round(v * k / 8) * 8);
@@ -12038,6 +12050,7 @@ function readModels(projectDir2) {
   }
 }
 function pictureFor(projectDir2, from) {
+  if (KINDS.test(from) && fs.existsSync(path.join(projectDir2, SKETCHES, from))) return decode(fs.readFileSync(sketchFile(projectDir2, from)));
   const made = readManifest(projectDir2)[from.replace(/\.(png|jpe?g)$/i, "").toLowerCase()];
   if (made && fs.existsSync(path.join(projectDir2, made.file))) {
     const pic = decode(fs.readFileSync(path.join(projectDir2, made.file)));
@@ -12061,9 +12074,11 @@ async function makeModel(projectDir2, o, comfyUrl) {
   if (!record2?.id || o.again || record2.file) {
     const found = flowFor(projectDir2, "shape");
     if (!found) throw new ArtError(`Matryoshka's workflow for shapes (comfy/shape.json) is not there. Put one of your own in ${SKETCHES}/workflows/shape.json.`);
+    const lacking = await missingNodes(comfyUrl, found.flow);
+    if (lacking.length) throw new ArtError(`This ComfyUI has no node ${lacking.map((k) => `"${k}"`).join(", ")}, which the workflow for shapes uses. ${found.own ? "Install the node pack your workflow is made of." : "Install the ComfyUI-TripoSG node pack and restart ComfyUI: comfy/README.md of Matryoshka says how."} Until then, build the thing of the kit's own shapes.`);
     const flow = await withModels(comfyUrl, found.flow);
     const image = await upload(comfyUrl, pictureFor(projectDir2, o.from));
-    const id = await queue(comfyUrl, fillWorkflow(flow, { image, prompt: name.replace(/-/g, " "), seed: Math.floor(Math.random() * 2 ** 31) }));
+    const id = await queue(comfyUrl, fillWorkflow(flow, { image, prompt: o.prompt?.trim() || name.replace(/-/g, " "), seed: Math.floor(Math.random() * 2 ** 31) }));
     record2 = write({ name, file: null, from: o.from, bytes: 0, id, startedAt: (/* @__PURE__ */ new Date()).toISOString() });
   }
   let file2;
@@ -45410,9 +45425,10 @@ function registerTools(plain, ctx) {
   server2.registerTool(
     "make_model",
     {
-      description: "Has the ComfyUI on the user's computer make a 3D shape of one picture, and writes it to public/art/<name>.glb (served at /art/<name>.glb): for a thing of a 3D game or a 3D page that the kit's own shapes cannot make (a statue, a creature, a twisted tree). The picture is an approved sketch or a picture made of one, showing one thing whole on a plain ground. The shape has no colours: the kit gives it its surface. It can take minutes: when the answer says it is still being made, go on with other work and call again with the same name later. Needs a Hunyuan3D model in ComfyUI; the answer says so when it is missing.",
+      description: "Has the ComfyUI on the user's computer make a 3D shape of a sketch and a few words, and writes it to public/art/<name>.glb (served at /art/<name>.glb): for a thing of a 3D game or a 3D page that the kit's own shapes cannot make (a statue, a creature, a twisted tree). The sketch is one the user approved: a dark line drawing on white of one thing, whole. The shape has no colours: the kit gives it its surface. It can take minutes: when the answer says it is still being made, go on with other work and call again with the same name later. Needs the ComfyUI-TripoSG node pack in ComfyUI; the answer says so when it is missing.",
       inputSchema: {
-        from: external_exports.string().describe('The picture it is made of: the name of a picture make_art made ("golem"), or a file of sketches/ ("golem.png").'),
+        from: external_exports.string().describe('The sketch it is made of: a file of sketches/ ("golem.png"). (The name of a picture make_art made is taken too, but a line sketch gives the better shape.)'),
+        prompt: external_exports.string().max(300).optional().describe('What the thing is, in a few words: "a stone golem with a lantern for a head". It settles what the lines leave open.'),
         name: external_exports.string().optional().describe("The name of the shape. Otherwise the picture's."),
         again: external_exports.boolean().optional().describe("Make it anew although there is one of this name.")
       }

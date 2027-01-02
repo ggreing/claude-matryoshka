@@ -524,6 +524,13 @@ export async function withModels(url: string, flow: Flow): Promise<Flow> {
   return out;
 }
 
+/** The kinds of node a workflow uses that this ComfyUI does not have. */
+export async function missingNodes(url: string, flow: Flow): Promise<string[]> {
+  const kinds = [...new Set(Object.values(flow).map((node) => node?.class_type).filter((k): k is string => typeof k === 'string'))];
+  const there = await Promise.all(kinds.map(async (kind) => { try { const r = await ask(`${url}/object_info/${encodeURIComponent(kind)}`); return r.ok && kind in ((await r.json()) as object); } catch { return false; } }));
+  return kinds.filter((_, i) => !there[i]);
+}
+
 async function upload(url: string, pic: Pic): Promise<string> {
   // The model is given the picture on white, no larger than 1024 on its long side, in sizes it can work with.
   const k = Math.min(1, 1024 / Math.max(pic.width, pic.height));
@@ -661,8 +668,9 @@ export function readModels(projectDir: string): Record<string, ModelRecord> {
   try { return JSON.parse(fs.readFileSync(modelsFile(projectDir), 'utf8')) as Record<string, ModelRecord>; } catch { return {}; }
 }
 
-/** The picture a shape is made of: a picture that was made (`hero`), or a sketch (`hero.png`). */
+/** The picture a shape is made of: a sketch (`hero.png`), or a picture that was made (`hero`). */
 function pictureFor(projectDir: string, from: string): Pic {
+  if (KINDS.test(from) && fs.existsSync(path.join(projectDir, SKETCHES, from))) return decode(fs.readFileSync(sketchFile(projectDir, from)));
   const made = readManifest(projectDir)[from.replace(/\.(png|jpe?g)$/i, '').toLowerCase()];
   if (made && fs.existsSync(path.join(projectDir, made.file))) {
     const pic = decode(fs.readFileSync(path.join(projectDir, made.file)));
@@ -677,7 +685,7 @@ function pictureFor(projectDir: string, from: string): Pic {
  * record says it is still being made, and the next call for the same name waits for the same
  * run instead of starting another.
  */
-export async function makeModel(projectDir: string, o: { from: string; name?: string; again?: boolean; waitMs?: number }, comfyUrl: string): Promise<ModelRecord> {
+export async function makeModel(projectDir: string, o: { from: string; name?: string; prompt?: string; again?: boolean; waitMs?: number }, comfyUrl: string): Promise<ModelRecord> {
   const name = safeName(o.name ?? o.from);
   const models = readModels(projectDir);
   const write = (record: ModelRecord) => { models[name] = record; fs.mkdirSync(path.join(projectDir, MADE), { recursive: true }); fs.writeFileSync(modelsFile(projectDir), `${JSON.stringify(models, null, 2)}\n`); return record; };
@@ -687,9 +695,11 @@ export async function makeModel(projectDir: string, o: { from: string; name?: st
   if (!record?.id || o.again || record.file) {
     const found = flowFor(projectDir, 'shape');
     if (!found) throw new ArtError(`Matryoshka's workflow for shapes (comfy/shape.json) is not there. Put one of your own in ${SKETCHES}/workflows/shape.json.`);
+    const lacking = await missingNodes(comfyUrl, found.flow);
+    if (lacking.length) throw new ArtError(`This ComfyUI has no node ${lacking.map((k) => `"${k}"`).join(', ')}, which the workflow for shapes uses. ${found.own ? 'Install the node pack your workflow is made of.' : 'Install the ComfyUI-TripoSG node pack and restart ComfyUI: comfy/README.md of Matryoshka says how.'} Until then, build the thing of the kit's own shapes.`);
     const flow = await withModels(comfyUrl, found.flow);
     const image = await upload(comfyUrl, pictureFor(projectDir, o.from));
-    const id = await queue(comfyUrl, fillWorkflow(flow, { image, prompt: name.replace(/-/g, ' '), seed: Math.floor(Math.random() * 2 ** 31) }));
+    const id = await queue(comfyUrl, fillWorkflow(flow, { image, prompt: o.prompt?.trim() || name.replace(/-/g, ' '), seed: Math.floor(Math.random() * 2 ** 31) }));
     record = write({ name, file: null, from: o.from, bytes: 0, id, startedAt: new Date().toISOString() });
   }
   let file: Buffer | null;

@@ -45,8 +45,9 @@ describe("the workflows that come with Matryoshka", () => {
       expect(kinds).toContain(purpose === 'shape' ? 'SaveGLB' : 'SaveImage');
       // A picture goes in where one is needed, and words where they are.
       expect(kinds.includes('LoadImage')).toBe(purpose === 'illustrate' || purpose === 'shape');
-      expect(JSON.stringify(flow).includes('{prompt}')).toBe(purpose !== 'shape');
-      expect(JSON.stringify(flow)).toContain('{model');
+      expect(JSON.stringify(flow)).toContain('{prompt}');
+      // The pictures are drawn with whatever checkpoint ComfyUI has; the shape with the one model its node pack loads.
+      expect(JSON.stringify(flow).includes('{model')).toBe(purpose !== 'shape');
     }
     // The illustration's file is the graph the code falls back on.
     expect(JSON.parse(fs.readFileSync(path.join(flowsDir, 'illustrate.json'), 'utf8'))).toEqual(defaultWorkflow('{model}'));
@@ -125,17 +126,18 @@ describe('from words to a sketch, a surface and a shape', () => {
     await expect(makeArt(dir, { name: 'rock', kind: 'sprite', with: 'comfy' }, fake.address)).rejects.toThrow(/Only a texture/);
   });
 
-  it('makes a shape of a picture, waits for the same run when it takes long, and says which model is missing', async () => {
+  it('makes a shape of a sketch and words, waits for the same run when it takes long, and says which node pack is missing', async () => {
     const fake = await stand({ pollsBeforeDone: 2 });
     const dir = folder();
     fs.writeFileSync(path.join(dir, 'sketches/golem.png'), drawn);
     // Not done in the time given: it says so, and the run is remembered.
-    const first = await makeModel(dir, { from: 'golem.png', waitMs: 0 }, fake.address);
+    const first = await makeModel(dir, { from: 'golem.png', prompt: 'a stone golem', waitMs: 0 }, fake.address);
     expect(first).toMatchObject({ name: 'golem', file: null, from: 'golem.png' });
     expect(first.id).toBe('p1');
     expect(fake.queued).toHaveLength(1);
-    expect(fake.queued[0]!['1']!.inputs.ckpt_name).toBe('hunyuan3d-dit-v2-mini.safetensors');
+    expect(fake.queued[0]!['1']!.inputs.model).toBe('VAST-AI/TripoSG-scribble');
     expect(fake.queued[0]!['2']!.inputs.image).toBe('up.png');
+    expect(fake.queued[0]!['3']!.inputs.prompt).toBe('a stone golem');
     // Asked again: the same run, no second one.
     const done = await makeModel(dir, { from: 'golem.png' }, fake.address);
     expect(fake.queued).toHaveLength(1);
@@ -148,9 +150,10 @@ describe('from words to a sketch, a surface and a shape', () => {
     expect(fake.seen.length).toBe(before);
     await makeModel(dir, { from: 'golem.png', again: true }, fake.address);
     expect(fake.queued).toHaveLength(2);
-    // A ComfyUI without the shape model.
-    const bare = await stand({ models: { ImageOnlyCheckpointLoader: ['svd.safetensors'] } });
-    await expect(makeModel(dir, { from: 'golem.png', name: 'other' }, bare.address)).rejects.toThrow(/name contains "hunyuan3d".*svd\.safetensors/);
+    // A ComfyUI without the node pack: nothing is sent to it.
+    const bare = await stand({ without: ['TripoSGInference', 'TripoSGConditioning'] });
+    await expect(makeModel(dir, { from: 'golem.png', name: 'other' }, bare.address)).rejects.toThrow(/no node "TripoSGConditioning", "TripoSGInference".*ComfyUI-TripoSG/);
+    expect(bare.queued).toHaveLength(0);
     await expect(makeModel(dir, { from: 'golem.png', name: 'third' }, 'http://127.0.0.1:9')).rejects.toThrow(/did not answer/);
   });
 });
@@ -165,7 +168,6 @@ describe('the check the user runs on their computer', () => {
     expect(looked.code).toBe(0);
     for (const purpose of PURPOSES) expect(looked.out).toContain(`[${purpose}] ready`);
     expect(looked.out).toContain('stand-in card');
-    expect(looked.out).toContain('hunyuan3d-dit-v2-mini.safetensors');
     expect(fake.queued).toHaveLength(0);
     const ran = await check(fake.address, ['--run'], dir);
     expect(ran.code).toBe(0);
@@ -177,12 +179,12 @@ describe('the check the user runs on their computer', () => {
   }, 30_000);
 
   it('names the node or the model a ComfyUI lacks, and says so when none is running', async () => {
-    const old = await stand({ without: ['Hunyuan3Dv2Conditioning'], models: { CheckpointLoaderSimple: [] } });
+    const old = await stand({ without: ['TripoSGInference'], models: { CheckpointLoaderSimple: [] } });
     const dir = folder();
     const looked = await check(old.address, [], dir);
     expect(looked.code).toBe(1);
     expect(looked.out).toContain('[shape] NOT READY');
-    expect(looked.out).toContain('no node "Hunyuan3Dv2Conditioning"');
+    expect(looked.out).toContain('no node "TripoSGInference"');
     expect(looked.out).toContain('[sketch] NOT READY');
     expect(looked.out).toMatch(/no model file at all for "ckpt_name"/);
     const none = await check('http://127.0.0.1:9', [], dir);

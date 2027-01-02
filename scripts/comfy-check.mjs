@@ -87,7 +87,7 @@ async function fits(flow) {
   const filled = JSON.parse(JSON.stringify(flow));
   for (const [id, node] of Object.entries(filled)) {
     const spec = await info(node.class_type);
-    if (!spec) { problems.push(`node ${id}: this ComfyUI has no node "${node.class_type}" (it may be older than the workflow: update ComfyUI)`); continue; }
+    if (!spec) { problems.push(`node ${id}: this ComfyUI has no node "${node.class_type}" (${/^TripoSG|^TrimeshToMESH$/.test(node.class_type) ? 'install the ComfyUI-TripoSG node pack: comfy/README.md says how' : 'it may be older than the workflow: update ComfyUI'})`); continue; }
     const known = new Set([...Object.keys(spec.input?.required ?? {}), ...Object.keys(spec.input?.optional ?? {})]);
     for (const [key, value] of Object.entries(node.inputs ?? {})) {
       if (!known.has(key)) { problems.push(`node ${id} (${node.class_type}): it has no input "${key}" here (its inputs: ${[...known].join(', ')})`); continue; }
