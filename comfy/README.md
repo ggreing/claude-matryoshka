@@ -39,7 +39,8 @@ A ControlNet model that follows line drawings, made for the same family as your 
 `shape.json` runs TripoSG-scribble: a sketch and a few words become a 3D shape. It is the one workflow here that needs something installed into ComfyUI:
 
 1. The node pack **ComfyUI-TripoSG** (`https://github.com/tungnguyensipher/ComfyUI-TripoSG`): clone it into ComfyUI's `custom_nodes` folder and install its `requirements.txt` with ComfyUI's Python, then restart ComfyUI.
-2. The model downloads itself into `models/3D/TripoSG-scribble` the first time the workflow runs, so the first run takes long.
+2. On a ComfyUI newer than the pack (it was last changed in July 2025), the pack does not start: its install list pins an old numpy and needs `diso`, which has to be compiled, and it names things newer libraries no longer have. Install its `requirements.txt` without the `numpy`, `diso` and `pymeshlab` lines, then run `node scripts/triposg-fix.mjs "<ComfyUI>/custom_nodes/ComfyUI-TripoSG"`, which makes the few small changes to the pack's files that it needs (undo them with `git checkout .` in the pack's folder).
+3. The model downloads itself into `models/3D/TripoSG-scribble` the first time the workflow runs, so the first run takes long.
 
 TripoSG's code and model weights are under the MIT licence. Its authors give 8 GB of graphics memory as the least it needs.
 

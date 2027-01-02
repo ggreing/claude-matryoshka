@@ -36,6 +36,7 @@
     "template-game3d/",
     "comfy/",
     "scripts/comfy-check.mjs",
+    "scripts/triposg-fix.mjs",
     "README.md",
     "CHANGELOG.md",
     "LICENSE"
