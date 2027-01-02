@@ -134,10 +134,20 @@ async function runOne(purpose, filled) {
   const { prompt_id: id } = await queued.json();
   const want = purpose === 'shape' ? /\.glb$/i : /\.(png|jpe?g|webp)$/i;
   let least = Infinity;
+  let silent = 0;
+  let silentSince = 0;
   for (;;) {
     const mem = await memory();
     if (mem && typeof mem.free === 'number') least = Math.min(least, mem.free);
-    const entry = (await (await ask(`/history/${id}`)).json())[id];
+    // While ComfyUI loads a large model or builds a shape it may not answer for a while: that is not a failure.
+    let entry;
+    try { entry = (await (await ask(`/history/${id}`)).json())[id]; silent = 0; } catch {
+      if (silent === 0) silentSince = Date.now();
+      silent++;
+      if (Date.now() - started > waitMinutes * 60000) throw new Error(`ComfyUI has not answered for ${Math.round((Date.now() - silentSince) / 1000)} s and the ${waitMinutes} minutes are over. If its window closed or shows an error, that is the reason.`);
+      await new Promise((done) => setTimeout(done, 3000));
+      continue;
+    }
     if (entry?.status?.status_str === 'error') {
       const why = (entry.status.messages ?? []).filter((m) => m[0] === 'execution_error').map((m) => `${m[1]?.node_type}: ${m[1]?.exception_message}`).join(' | ');
       throw new Error(`ComfyUI could not run it${why ? `: ${why.slice(0, 900)}` : '. Its own window says why.'}`);

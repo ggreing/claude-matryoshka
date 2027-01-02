@@ -11981,7 +11981,14 @@ async function queue(url2, prompt) {
 var WANTED = { picture: /\.(png|jpe?g)$/i, shape: /\.glb$/i };
 async function saved(url2, id, want, until, every = 500) {
   for (; ; ) {
-    const history = await (await ask(`${url2}/history/${id}`)).json();
+    let history;
+    try {
+      history = await (await ask(`${url2}/history/${id}`)).json();
+    } catch {
+      if (Date.now() > until) return null;
+      await new Promise((done) => setTimeout(done, Math.max(every, 1e3)));
+      continue;
+    }
     const entry = history[id];
     if (entry?.status?.status_str === "error") throw new ArtError("ComfyUI could not run the workflow. Its own window says why.");
     if (entry?.outputs) {

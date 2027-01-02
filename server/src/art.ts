@@ -584,7 +584,13 @@ const WANTED = { picture: /\.(png|jpe?g)$/i, shape: /\.glb$/i };
 async function saved(url: string, id: string, want: keyof typeof WANTED, until: number, every = 500): Promise<Buffer | null> {
   type File = { filename: string; subfolder?: string; type?: string };
   for (;;) {
-    const history = (await (await ask(`${url}/history/${id}`)).json()) as Record<string, { outputs?: Record<string, Record<string, unknown>>; status?: { status_str?: string } }>;
+    // While ComfyUI loads a large model or builds a shape it may not answer for a while: that is not a failure.
+    let history: Record<string, { outputs?: Record<string, Record<string, unknown>>; status?: { status_str?: string } }>;
+    try { history = (await (await ask(`${url}/history/${id}`)).json()) as typeof history; } catch {
+      if (Date.now() > until) return null;
+      await new Promise((done) => setTimeout(done, Math.max(every, 1000)));
+      continue;
+    }
     const entry = history[id];
     if (entry?.status?.status_str === 'error') throw new ArtError('ComfyUI could not run the workflow. Its own window says why.');
     if (entry?.outputs) {
