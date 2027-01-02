@@ -65,6 +65,14 @@ At least these thirteen, in this order, each adapted to what is being made. The 
 | 12 | **Data and limits** | What is kept and for whom (`data`, `api`), and what is a stand-in: see "1. Write the plan, in the open". Say these limits to the user here, as limits | the same, and what the drawn style cannot do | the same |
 | 13 | **Building it** | How it will be split into pieces, the order, and what "done" means for each panel: what you will check by using the finished thing | the same, with how long a first play must take and what must happen in it | the same |
 
+**A 3D game** takes the game column, with what 3D adds. These follow how studios make 3D games (the three Cs settled first, the level blocked out in grey and played before any art, then an art pass and a light pass):
+
+- **Step 6, structure**: each place of the level as a map seen from above (a small drawing in letters or a list of platforms with sizes in metres), the way through it, and the landmark the player walks towards.
+- **Step 8, storyboard**: each panel also says where the camera is and what the player sees ahead (`sees`): in 3D a moment is a view.
+- **Step 9, rules**: begins with **the three Cs**. Character: how tall, how fast (metres a second), how high and how far it jumps, what else it does. Camera: from behind or from above, how far, how it behaves at walls. Controls: every verb and its key. Ask the user about these as you would about a site's main page: they are the first minute of the game.
+- **Step 10, the look**: the hand things are made in (low-poly and faceted, soft and rounded, chunky pixels), the light and the time of day, and what the one "look piece" will show (the hero, one enemy, one corner of the world in final quality) for the user to approve before the look is spread over the level.
+- **Step 13, building it**: the order is greybox, play, art, light, feel. Say when the user will be asked to play the grey version and what to look at then (the route, the jumps, the camera), and that changes to the layout are cheap then and dear later.
+
 Add steps the request needs (a shop needs a step for its catalogue; a game with a shop, one for its economy). A request that clearly has no sound still gets step 11: the user decides that it has none.
 
 ### The storyboard
@@ -123,6 +131,7 @@ The app is a React front end (Vite, Tailwind). It gets a small server of its own
 | a 3D page that shows a thing or a place | 3D page | `scene3d` |
 | a page whose drawn animation follows the scroll | scroll story | `story` |
 | a game to play in the browser | game | `game` |
+| a game in 3D | 3D game | `game3d` |
 
 A server (data kept and shared: `data` and `api`) is not a path of its own: it is added to whichever path the app is on. The paragraphs below say when each applies.
 
@@ -133,6 +142,8 @@ Set `scene3d: true` in the plan only when the user asked for 3D in so many words
 Set `story: true` in the plan only when the user asked for a page whose animation follows the scroll: a scroll-driven story, scrollytelling, "scrolling moves through time", a drawn or cartoon world that moves on as the page is scrolled, one continuous animation from the top of the page to the bottom. Such an app is one long page over one drawn picture, so plan one screen with four to six chapters, and say in the summary what travels through the picture and what each chapter shows. A request that only wants animations, a landing page or a modern look is not a story: leave it out. When the user asked for 3D as well, set `scene3d` alone.
 
 Set `game: true` in the plan only when the user asked for a game to play: a platformer, a puzzle, a shooter, a tower defence, an arcade or card game, "a game where...". Such an app is one screen with the game on it, so plan one screen, and write the features as what the player can do, what stands in the way, and how the game is won and lost. Keep it small enough to finish: one level that plays well from title to ending. (That is the size of a quick plan. In a deep plan the game is as long as the user approved in step 5, and its storyboard covers all of it.) A site about a game, a leaderboard, or a tool for players is not a game: leave it out. The game is drawn in a simple hand (pictures made in code, or the user's own files): if the user asks for realistic characters or the look of a named game, say before planning that it will be an original game in a drawn style.
+
+Set `game3d: true` (alone, without `game` or `scene3d`) only when the user asked for a game in 3D in so many words: a 3D platformer, a third-person adventure, a 3D maze or arena, "a 3D game". A game that does not say 3D is `game`. What is said of a game above holds, and three things are added, because a 3D game is made in a different order from a drawn one: **it is built in grey boxes first, played, and only then given its art and its light** (the build skill and its guide hold you to this). So the plan of a 3D game says, in the steps below: the three Cs (step 9: the character's speed and jump in metres, the camera, the controls); the level as a map seen from above, with its sizes (step 6); and in step 13 that the user will be shown a playable greybox before any art, and asked to play it. Say its limits in step 12: solid things are boxes along the world's axes, characters are made of simple shapes and are not photoreal people, and it is played on the keyboard (with a drag to turn the camera).
 
 The server runs on the user's computer only, with a SQLite file. So:
 

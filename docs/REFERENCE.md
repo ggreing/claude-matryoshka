@@ -99,6 +99,8 @@ When the request is for a 3D page, the plan carries `scene3d`, and from the desi
 
 ### An app that is a game
 
+When the request is for a game in 3D, the plan carries `game3d`, and from the design stage on the app has three.js installed and a 3D game kit in `src/play3d/`. Such a game is built in the order studios build them: the design stage is the greybox (the level in plain boxes, playable from the title to the ending, with one small piece in its final look), it is played, and the develop stage is the art pass, the light pass and the feel pass, in which nothing solid moves. The guide is `skills/build/design-game3d.md`.
+
 When the request is for a game to play, the plan carries `game`, and from the design stage on the app has the game engine installed and a game kit in `src/play/`.
 
 - **Stages and parts.** A game is `<Game stages={{ title: [...], play: [...] }} />`. A stage is a list of parts, and a part is one file with a name and `preload`, `create` and `update`: the level, the player, a kind of enemy, the HUD. One part is one agent's piece.
@@ -151,6 +153,7 @@ To see what the server is asked, set `MATRYOSHKA_TRACE=1`. It then writes one li
 | `template/` | The app every project starts from: React 19, Vite 8, Tailwind 4, TypeScript, every version pinned, with a small router and a list of screens |
 | `template-3d/` | What an app gets when its plan has a 3D scene: three.js, React Three Fiber and post-processing pinned on top of the template's packages, and the scene kit in `src/three/` (stage, camera path, materials, parts, shapes, motion). |
 | `template-story/` | What an app gets when its plan is a scroll story: the story kit in `src/story/` (the stage and the camera, the clock, the views, motion, drawing parts, the page's chapters and bar) and its two fonts. No packages. |
+| `template-game3d/` | What an app gets when its plan is a 3D game: the app template's packages with three.js added, and the 3D game kit in `src/play3d/` (the game as an element of the page, parts and the world they share with bodies, solids and ground, keys, the camera, levels drawn as letters, shapes, surfaces, sky and light made in code, a HUD, sound, and the effects and the mover that give a game its feel). |
 | `template-game/` | What an app gets when its plan is a game: the app template's packages with the game engine (Phaser) added, and the game kit in `src/play/` (the game as an element of the page, parts and the world they share, keys, level grids, pictures and sound made in code, and the effects and movers that give a game its feel). |
 | `template-backend/` | The server an app gets when its plan has an API: Hono routes under `backend/routes/`, a SQLite database rebuilt from `schema.sql` and `seed.ts` when the schema changes, local only |
 | `server/src/preview.ts` | Copies the template, installs it, runs and stops the dev server, and reports why when it cannot |

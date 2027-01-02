@@ -544,7 +544,7 @@ function planSummary(plan, numbers, writing) {
   const checks = plan.checks.map((c) => `<dt>“${esc(c.quote)}”</dt><dd>${esc(c.reflectedAs)}</dd>`).join('');
   return `
     <section class="sec"><h3>${T('한 줄 정의')}</h3><div>${plan.summary ? `<p class="sum">${esc(plan.summary)}</p>` : writing}</div></section>
-    <section class="sec"><h3>${T('만드는 틀')}</h3><div><p class="kit">${plan.scene3d ? T('3D 장면 키트') : plan.story ? T('스크롤 이야기 키트') : plan.game ? T('게임 키트') : T('일반 앱 (키트 없음)')}${(plan.api ?? []).length ? ` · ${T('서버 포함')}` : ''}</p></div></section>
+    <section class="sec"><h3>${T('만드는 틀')}</h3><div><p class="kit">${plan.game3d ? T('3D 게임 키트') : plan.scene3d ? T('3D 장면 키트') : plan.story ? T('스크롤 이야기 키트') : plan.game ? T('게임 키트') : T('일반 앱 (키트 없음)')}${(plan.api ?? []).length ? ` · ${T('서버 포함')}` : ''}</p></div></section>
     ${list(T('화면'), T('화면'), plan.screens)}${list(T('넣을 것'), T('넣을 것'), must)}${list(T('이번에는 뺄 것'), T('이번에는 뺄 것'), out, ' out')}
     ${list(T('저장하는 것'), T('저장하는 것'), plan.data ?? [])}${list('API', 'API', (plan.api ?? []).map((r) => `${r.method} ${r.path} · ${r.what}`), ' api')}
     ${checks || writing ? `<section class="sec"><h3>${T('요청 대조')}<small>${T('요청의 말 → 기획')}</small></h3><div>${checks ? `<dl class="chk">${checks}</dl>` : ''}${checks ? '' : writing}</div></section>` : ''}
@@ -1432,7 +1432,7 @@ function renderApp() {
 
   // An app with a 3D scene, or one that is a scroll story, is shown as a window unless I chose otherwise: its picture is fixed to the window.
   if (!pv.tallChosen) {
-    const want = state?.plan?.scene3d || state?.plan?.story || state?.plan?.game ? 'window' : 'page';
+    const want = state?.plan?.scene3d || state?.plan?.story || state?.plan?.game || state?.plan?.game3d ? 'window' : 'page';
     if (want !== pv.tall) Object.assign(pv, { tall: want, height: 0, stale: true });
   }
   const screen = screenNow();

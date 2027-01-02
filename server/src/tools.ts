@@ -23,13 +23,15 @@ export interface ToolContext {
   /** With nothing to do for this long, the Worker stops waiting. */
   restAfterSec: number;
   /** Puts the app template in place (with the server's files when it has one) and starts installing and running it. Returns the files it added. */
-  beginPreview?: (options: { backend: boolean; scene: boolean; story: boolean; game: boolean }) => string[];
+  beginPreview?: (options: { backend: boolean; scene: boolean; story: boolean; game: boolean; game3d: boolean }) => string[];
   /** The plan became a 3D one after building began: put the scene's packages and starting files in place. Returns the files it added or changed. */
   addScene?: () => string[];
   /** The plan became a scroll story after building began: put the story kit in place. Returns the files it added. */
   addStory?: () => string[];
   /** The plan became a game after building began: put the game kit and its package in place. Returns the files it added or changed. */
   addGame?: () => string[];
+  /** The plan became a 3D game after building began: put the 3D game kit and its package in place. Returns the files it added or changed. */
+  addGame3d?: () => string[];
   /** The plan got an API after building began: put the server's starting files in place. Returns the files it added. */
   addBackend?: () => string[];
   /** The design guide (skills/build/design.md): all of it for the Worker, its building part for the agents. */
@@ -40,6 +42,8 @@ export interface ToolContext {
   storyGuide?: () => string;
   /** The guide for an app that is a game (skills/build/design-game.md), given along with the design guide when the plan is one. */
   gameGuide?: () => string;
+  /** The guide for an app that is a 3D game (skills/build/design-game3d.md), given along with the design guide when the plan is one. */
+  game3dGuide?: () => string;
   /** Where each call is noted, with what it was given and the gist of what it answered. */
   trace?: Trace;
   now?: () => number;
@@ -64,11 +68,11 @@ export function buildingPart(guide: string): string {
  * for both is built as the first.
  */
 export interface Kit {
-  id: 'scene' | 'story' | 'game';
+  id: 'game3d' | 'scene' | 'story' | 'game';
   /** Whether the plan asks for it. */
-  asked: (plan: { scene3d?: boolean; story?: boolean; game?: boolean }) => boolean;
+  asked: (plan: { scene3d?: boolean; story?: boolean; game?: boolean; game3d?: boolean }) => boolean;
   /** The key its guide is given under. */
-  guideKey: 'design_guide_3d' | 'design_guide_story' | 'design_guide_game';
+  guideKey: 'design_guide_game3d' | 'design_guide_3d' | 'design_guide_story' | 'design_guide_game';
   /** Where an agent's part of the guide begins: from this heading to the end. */
   building: string;
   /** The folder whose files show the kit was put in place. */
@@ -81,6 +85,19 @@ export interface Kit {
 }
 
 export const KITS: Kit[] = [
+  {
+    // First: a game in 3D is a game, whatever else the plan says of 3D.
+    id: 'game3d',
+    asked: (plan) => plan.game3d === true,
+    guideKey: 'design_guide_game3d',
+    building: '## Building a part of the game',
+    dir: 'src/play3d/',
+    note:
+      'The plan is a 3D game, so its package (three) and the 3D game kit are in place: src/play3d/ (Game3D for the page, Part and Ctx, World with bodies, solids, the ground and groups, Store, Keys, Cam for the camera that follows, Mover and steer for movement, Plan for levels drawn as letters, box, ball, tube, pill, join, look, paint, sky and hills for things made in code, Hud for the words on the screen, sfx and tone for sound, and Feel for blows, sparks and the camera\'s shake). ' +
+      'Only you may edit src/play3d/. The game is built from that kit, greybox first: read design_guide_game3d before the tokens.',
+    add: (ctx) => ctx.addGame3d?.() ?? [],
+    guide: (ctx) => ctx.game3dGuide?.(),
+  },
   {
     id: 'scene',
     asked: (plan) => plan.scene3d === true,
@@ -120,7 +137,7 @@ export const KITS: Kit[] = [
 ];
 
 /** The kit a plan is built with: one at most. */
-export const kitOf = (plan: { scene3d?: boolean; story?: boolean; game?: boolean } | null | undefined): Kit | undefined => (plan ? KITS.find((kit) => kit.asked(plan)) : undefined);
+export const kitOf = (plan: { scene3d?: boolean; story?: boolean; game?: boolean; game3d?: boolean } | null | undefined): Kit | undefined => (plan ? KITS.find((kit) => kit.asked(plan)) : undefined);
 
 /**
  * The router: which of the paths a plan is built on. It is decided once, from the plan, before
@@ -128,7 +145,7 @@ export const kitOf = (plan: { scene3d?: boolean; story?: boolean; game?: boolean
  * is an ordinary app, built exactly as before any kit existed; a server is added to any path
  * when the plan has an API.
  */
-export type RouteKind = 'app' | 'scene' | 'story' | 'game';
+export type RouteKind = 'app' | 'scene' | 'story' | 'game' | 'game3d';
 export interface Route {
   kind: RouteKind;
   /** The app has a server of its own (the plan has an API). */
@@ -141,8 +158,9 @@ const ROUTE_SAYS: Record<RouteKind, string> = {
   scene: 'A 3D page: one long page over a 3D scene that shows a thing or a place, built from the scene kit with design_guide_3d.',
   story: 'A scroll story: one drawn world the scroll moves through, built from the story kit with design_guide_story.',
   game: 'A game played in the browser: stages made of parts (player, enemies, level, HUD, rules), built from the game kit with design_guide_game.',
+  game3d: 'A 3D game played in the browser: stages made of parts in a 3D world with a camera that follows, built greybox first from the 3D game kit with design_guide_game3d.',
 };
-export function routeOf(plan: { scene3d?: boolean; story?: boolean; game?: boolean; api?: unknown[] } | null | undefined): Route {
+export function routeOf(plan: { scene3d?: boolean; story?: boolean; game?: boolean; game3d?: boolean; api?: unknown[] } | null | undefined): Route {
   const kit = kitOf(plan);
   const kind: RouteKind = kit?.id ?? 'app';
   const server = (plan?.api?.length ?? 0) > 0;
@@ -488,6 +506,12 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
           .describe(
             'true only when the user asked for a game to play in the browser: a platformer, a puzzle, a shooter, a tower defence, an arcade game (see the planning skill). Leave it out otherwise: a site about a game is not a game.',
           ),
+        game3d: z
+          .boolean()
+          .optional()
+          .describe(
+            'true only when the user asked for a game in 3D: a 3D platformer, a third-person adventure, a 3D arena or maze, "a 3D game" in so many words (see the planning skill). Set it alone, without game or scene3d. A game that does not say 3D is `game`.',
+          ),
       },
     },
     (plan) =>
@@ -642,7 +666,7 @@ export function registerTools(plain: McpServer, ctx: ToolContext): void {
         };
         if ((stage !== 'design' && stage !== 'develop') || !ctx.beginPreview) return { ok: true, ...withGuide };
         const backend = (project.snapshot().plan?.api?.length ?? 0) > 0;
-        const added = ctx.beginPreview({ backend, scene: kit?.id === 'scene', story: kit?.id === 'story', game: kit?.id === 'game' });
+        const added = ctx.beginPreview({ backend, scene: kit?.id === 'scene', story: kit?.id === 'story', game: kit?.id === 'game', game3d: kit?.id === 'game3d' });
         const withKit = kit !== undefined && added.some((f) => f.startsWith(kit.dir));
         const withServer = added.some((f) => f.startsWith('backend/'));
         // Asked for, and not there: a project whose packages do not include the server's, or a Node too old for it.

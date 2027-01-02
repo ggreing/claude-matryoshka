@@ -40988,6 +40988,19 @@ var WORKER_FILES = [
   "src/three/shots.tsx",
   "src/three/world.tsx",
   // The kit every piece of a scroll story is built from.
+  // The kit every part of a 3D game is built from.
+  "src/play3d/index.ts",
+  "src/play3d/Game.tsx",
+  "src/play3d/part.ts",
+  "src/play3d/world.ts",
+  "src/play3d/keys.ts",
+  "src/play3d/camera.ts",
+  "src/play3d/hud.ts",
+  "src/play3d/level.ts",
+  "src/play3d/make.ts",
+  "src/play3d/sound.ts",
+  "src/play3d/feel.ts",
+  "src/play3d/own.ts",
   // The kit every part of a game is built from.
   "src/play/index.ts",
   "src/play/Game.tsx",
@@ -43473,6 +43486,7 @@ var Preview = class extends EventEmitter2 {
       if (options.scene) copied = [.../* @__PURE__ */ new Set([...copied, ...this.addScene()])];
       if (options.story) copied = [...copied, ...this.addStory()];
       if (options.game) copied = [.../* @__PURE__ */ new Set([...copied, ...this.addGame()])];
+      if (options.game3d) copied = [.../* @__PURE__ */ new Set([...copied, ...this.addGame3d()])];
       if (options.backend) copied = [...copied, ...this.addBackend()];
     } catch (err) {
       this.fail("start", `Could not copy the app template: ${message(err)}`);
@@ -43546,14 +43560,21 @@ var Preview = class extends EventEmitter2 {
    * already up is brought up again, so the engine is installed.
    */
   addGame() {
-    const { projectDir: projectDir2, templateDir, gameTemplateDir } = this.opts;
+    return this.addEngineKit(this.opts.gameTemplateDir, "phaser");
+  }
+  /** The app is a 3D game: the same, with three and the 3D game kit. */
+  addGame3d() {
+    return this.addEngineKit(this.opts.game3dTemplateDir, "three");
+  }
+  addEngineKit(gameTemplateDir, engine) {
+    const { projectDir: projectDir2, templateDir } = this.opts;
     if (!gameTemplateDir) return [];
     const pkgFile = path5.join(projectDir2, "package.json");
     const lockFile = path5.join(projectDir2, "package-lock.json");
     const pkg = readJson2(pkgFile);
     if (!pkg) return [];
     const changed = [];
-    if (!dependsOn(pkg, "phaser")) {
+    if (!dependsOn(pkg, engine)) {
       const withGame = readJson2(path5.join(gameTemplateDir, "package.json"));
       const plain = hashOf(lockFile) === hashOf(path5.join(templateDir, "package-lock.json")) && sameDependencies(pkg, readJson2(path5.join(templateDir, "package.json")));
       if (!plain || !withGame) return [];
@@ -43623,7 +43644,7 @@ var Preview = class extends EventEmitter2 {
     return copyTree(templateDir, projectDir2);
   }
   async steps(run2) {
-    const { projectDir: projectDir2, templateDir, sceneTemplateDir, gameTemplateDir } = this.opts;
+    const { projectDir: projectDir2, templateDir, sceneTemplateDir, gameTemplateDir, game3dTemplateDir } = this.opts;
     const stale = () => run2 !== this.run;
     this.log = [];
     const node2 = this.opts.nodeVersion ?? process.versions.node;
@@ -43632,7 +43653,7 @@ var Preview = class extends EventEmitter2 {
     if (!pkg) return this.fail("not_vite", "There is no package.json in the project folder.");
     if (!dependsOn(pkg, "vite")) return this.fail("not_vite", "The package.json in the project folder does not use Vite.");
     const lock = hashOf(path5.join(projectDir2, "package-lock.json"));
-    const ours = lock !== null && [templateDir, ...sceneTemplateDir ? [sceneTemplateDir] : [], ...gameTemplateDir ? [gameTemplateDir] : []].some(
+    const ours = lock !== null && [templateDir, ...sceneTemplateDir ? [sceneTemplateDir] : [], ...gameTemplateDir ? [gameTemplateDir] : [], ...game3dTemplateDir ? [game3dTemplateDir] : []].some(
       (dir) => lock === hashOf(path5.join(dir, "package-lock.json")) && sameDependencies(pkg, readJson2(path5.join(dir, "package.json")))
     );
     const marker = path5.join(projectDir2, META, "preview.json");
@@ -44377,6 +44398,17 @@ function buildingPart(guide) {
 }
 var KITS = [
   {
+    // First: a game in 3D is a game, whatever else the plan says of 3D.
+    id: "game3d",
+    asked: (plan) => plan.game3d === true,
+    guideKey: "design_guide_game3d",
+    building: "## Building a part of the game",
+    dir: "src/play3d/",
+    note: "The plan is a 3D game, so its package (three) and the 3D game kit are in place: src/play3d/ (Game3D for the page, Part and Ctx, World with bodies, solids, the ground and groups, Store, Keys, Cam for the camera that follows, Mover and steer for movement, Plan for levels drawn as letters, box, ball, tube, pill, join, look, paint, sky and hills for things made in code, Hud for the words on the screen, sfx and tone for sound, and Feel for blows, sparks and the camera's shake). Only you may edit src/play3d/. The game is built from that kit, greybox first: read design_guide_game3d before the tokens.",
+    add: (ctx) => ctx.addGame3d?.() ?? [],
+    guide: (ctx) => ctx.game3dGuide?.()
+  },
+  {
     id: "scene",
     asked: (plan) => plan.scene3d === true,
     guideKey: "design_guide_3d",
@@ -44412,7 +44444,8 @@ var ROUTE_SAYS = {
   app: "An ordinary web app or page: built from the app template with the design guide, screen by screen. No kit.",
   scene: "A 3D page: one long page over a 3D scene that shows a thing or a place, built from the scene kit with design_guide_3d.",
   story: "A scroll story: one drawn world the scroll moves through, built from the story kit with design_guide_story.",
-  game: "A game played in the browser: stages made of parts (player, enemies, level, HUD, rules), built from the game kit with design_guide_game."
+  game: "A game played in the browser: stages made of parts (player, enemies, level, HUD, rules), built from the game kit with design_guide_game.",
+  game3d: "A 3D game played in the browser: stages made of parts in a 3D world with a camera that follows, built greybox first from the 3D game kit with design_guide_game3d."
 };
 function routeOf(plan) {
   const kit = kitOf(plan);
@@ -44671,6 +44704,9 @@ function registerTools(plain, ctx) {
         ),
         game: external_exports.boolean().optional().describe(
           "true only when the user asked for a game to play in the browser: a platformer, a puzzle, a shooter, a tower defence, an arcade game (see the planning skill). Leave it out otherwise: a site about a game is not a game."
+        ),
+        game3d: external_exports.boolean().optional().describe(
+          'true only when the user asked for a game in 3D: a 3D platformer, a third-person adventure, a 3D arena or maze, "a 3D game" in so many words (see the planning skill). Set it alone, without game or scene3d. A game that does not say 3D is `game`.'
         )
       }
     },
@@ -44804,7 +44840,7 @@ function registerTools(plain, ctx) {
       };
       if (stage !== "design" && stage !== "develop" || !ctx.beginPreview) return { ok: true, ...withGuide };
       const backend = (project2.snapshot().plan?.api?.length ?? 0) > 0;
-      const added = ctx.beginPreview({ backend, scene: kit?.id === "scene", story: kit?.id === "story", game: kit?.id === "game" });
+      const added = ctx.beginPreview({ backend, scene: kit?.id === "scene", story: kit?.id === "story", game: kit?.id === "game", game3d: kit?.id === "game3d" });
       const withKit = kit !== void 0 && added.some((f) => f.startsWith(kit.dir));
       const withServer = added.some((f) => f.startsWith("backend/"));
       const noServer = backend && !withServer && !fs8.existsSync(path8.join(project2.dir, "backend", "main.ts"));
@@ -45175,6 +45211,7 @@ var preview = process.env.MATRYOSHKA_PREVIEW === "off" ? null : new Preview({
   sceneTemplateDir: path9.resolve(here, "../../template-3d"),
   storyTemplateDir: path9.resolve(here, "../../template-story"),
   gameTemplateDir: path9.resolve(here, "../../template-game"),
+  game3dTemplateDir: path9.resolve(here, "../../template-game3d"),
   runner: path9.resolve(here, "../preview/runner.mjs"),
   workspace: async () => new URL((await startUi()).url).origin,
   // A file that does not build is watched; it becomes a check task if it stays that way.
@@ -45213,7 +45250,8 @@ registerTools(server, {
     addBackend: () => preview.addBackend(),
     addScene: () => preview.addScene(),
     addStory: () => preview.addStory(),
-    addGame: () => preview.addGame()
+    addGame: () => preview.addGame(),
+    addGame3d: () => preview.addGame3d()
   } : {},
   ...trace ? { trace } : {},
   // Read when asked, from the plugin's own folder: the agents never have to open a file outside the project.
@@ -45227,6 +45265,13 @@ registerTools(server, {
   sceneGuide: () => {
     try {
       return fs9.readFileSync(path9.resolve(here, "../../skills/build/design-3d.md"), "utf8");
+    } catch {
+      return "";
+    }
+  },
+  game3dGuide: () => {
+    try {
+      return fs9.readFileSync(path9.resolve(here, "../../skills/build/design-game3d.md"), "utf8");
     } catch {
       return "";
     }

@@ -29,6 +29,9 @@ const ALWAYS = [
   'template-story/src/story/index.ts',
   'template-game/package.json',
   'template-game/src/play/index.ts',
+  'template-game3d/package.json',
+  'template-game3d/src/play3d/index.ts',
+  'skills/build/design-game3d.md',
 ];
 
 /** Whether a package's list of files takes this one in. */

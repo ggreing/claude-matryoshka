@@ -45,6 +45,7 @@ const preview =
         sceneTemplateDir: path.resolve(here, '../../template-3d'),
         storyTemplateDir: path.resolve(here, '../../template-story'),
         gameTemplateDir: path.resolve(here, '../../template-game'),
+        game3dTemplateDir: path.resolve(here, '../../template-game3d'),
         runner: path.resolve(here, '../preview/runner.mjs'),
         workspace: async () => new URL((await startUi()).url).origin,
         // A file that does not build is watched; it becomes a check task if it stays that way.
@@ -83,11 +84,12 @@ registerTools(server, {
   openBrowser: (url) => openWorkspace(url),
   ...(preview
     ? {
-        beginPreview: (options: { backend: boolean; scene: boolean; story: boolean; game: boolean }) => preview.begin(options),
+        beginPreview: (options: { backend: boolean; scene: boolean; story: boolean; game: boolean; game3d: boolean }) => preview.begin(options),
         addBackend: () => preview.addBackend(),
         addScene: () => preview.addScene(),
         addStory: () => preview.addStory(),
         addGame: () => preview.addGame(),
+        addGame3d: () => preview.addGame3d(),
       }
     : {}),
   ...(trace ? { trace } : {}),
@@ -102,6 +104,13 @@ registerTools(server, {
   sceneGuide: () => {
     try {
       return fs.readFileSync(path.resolve(here, '../../skills/build/design-3d.md'), 'utf8');
+    } catch {
+      return '';
+    }
+  },
+  game3dGuide: () => {
+    try {
+      return fs.readFileSync(path.resolve(here, '../../skills/build/design-game3d.md'), 'utf8');
     } catch {
       return '';
     }

@@ -4,6 +4,10 @@ What changed in each version published to npm.
 
 ## Unreleased
 
+- **3D games.** A plan with `game3d` is built on a new path with a kit of its own (`src/play3d/`, on three.js 0.187): stages made of parts as in a 2D game, a world with bodies, solids, ground and groups, a camera that follows and comes nearer at walls, forgiving movement, shapes, surfaces, sky and light made in code, a HUD of page elements, and the effects of a blow. A memo on a thing of the game, or on a word of its HUD, goes to the part that made it.
+- **A 3D game is made greybox first**, the way studios make them: the three Cs (character, camera, controls) as numbers, the whole level in plain boxes and playable in the design stage, then played, and only then the art pass, the light pass and the feel pass in the develop stage, with nothing solid moved. The deep plan asks for the three Cs, the level as a map and the look piece.
+- The 2D game, the 3D page, the scroll story and the ordinary app are built as before.
+
 ### Added
 
 - **The plan is made with you, in depth, before anything is built.** Planning is now the longest and the most important stage. The Worker writes the plan in at least ten steps (purpose, audience, references, core idea, scope and length, structure, content, storyboard, rules, look, sound and motion, data, how it is built), puts each to you in the workspace's Plan tab with its questions, and waits for your answer and your approval (`plan_step`, `wait_for_answers`). A step that needs more is written again or deepened in steps 4-1, 4-2, …. `set_stage` refuses to leave planning until ten steps and every step under them are approved.
